@@ -591,6 +591,8 @@ def plan_tags(u):
     elif u['mode'] == 'karakou':
         r = u['req']
         tags.append('%s كاراكو' % L.PART_AR.get(r['part'], r['part']))
+        if r.get('technique'):
+            tags.append(L.TECHNIQUE_AR.get(r['technique'], r['technique']))
         if r.get('width'):
             tags.append('%g سم' % round(r['width'] / 10, 1))
         for k, base in MOTIF_BASE.items():

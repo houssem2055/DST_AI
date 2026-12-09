@@ -63,8 +63,18 @@ def quality_of(path, qs):
     return qs[path]
 
 
-def pick_base(lib, part, rng, only_src=None):
+OTHER_GARMENT_NAMES = ('chaou', 'kbayl', 'kabyl', 'kabil', 'tergui', 'targui')
+
+
+def pick_base(lib, part, rng, only_src=None, technique=None):
     ds = [d for d in lib.designs if d['part'] == part] or ([d for d in lib.designs if d['part'] == 'sleeve'] if part == 'trousers' else [])
+    if technique and not only_src:
+        sel = [d for d in ds if d.get('technique') in technique]
+        if 'geometric' not in technique:
+            # كاراكو: لا قوالب ذات طابع هندسي (≥ 0.19؛ 90% من ملفات karak أقل من 0.18) ولا ملفات أزياء أخرى بالاسم
+            sel = [d for d in sel if (d.get('geo') or 0) < 0.19
+                   and not any(w in d['name'].lower() for w in OTHER_GARMENT_NAMES)] or sel
+        ds = sel or ds          # بدون تصنيف (لم يُشغَّل classify_styles) نبقى على كل القطع
     if only_src:
         sel = [d for d in lib.designs if only_src.lower() in d['name'].lower()]
         ds = sel or ds
@@ -133,10 +143,14 @@ def _sig(c):
 
 
 def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, only_src=None,
-          color='#b91c1c', accent=None, guides=True, keep_ratio=0.0, density=None, gen_share=None):
-    """يعيد (pattern, meta) أو None إن لم يوجد تصميم أساس مناسب."""
+          color='#b91c1c', accent=None, guides=True, keep_ratio=None, density=None, gen_share=None, technique=None):
+    """يعيد (pattern, meta) أو None إن لم يوجد تصميم أساس مناسب.
+    technique: مجموعة التقنيات المسموحة للقالب (fetla/terz/geometric/mixed). الزخارف البديلة تكون من تقنية القالب نفسها
+    فقط — خلط الفتلة (خطوط) بالطرز (ساتان) يكسّر شكل القطعة."""
+    if isinstance(technique, str):
+        technique = (technique,)
     rng = random.Random(seed)
-    base = pick_base(lib, part, rng, only_src)
+    base = pick_base(lib, part, rng, only_src, technique)
     if base is None:
         return None
     info = _analysis(base['path'])
@@ -145,7 +159,14 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
     comps = info['components']
     axis, sym = info['axis'], info['sym']
     weights = weights or {}
-    pool = composer.Pool(lib.motifs, part, rng, None, weights)
+    tech = base.get('technique')
+    motifs = lib.motifs
+    if tech:
+        same_tech = [m for m in motifs if m.get('technique') == tech]
+        motifs = same_tech if len(same_tech) >= 30 else motifs
+    if keep_ratio is None:            # نُبقي جزءاً من زخارف القالب الأصلية حتى يبقى الشكل متماسكاً
+        keep_ratio = 0.35 if tech else 0.0
+    pool = composer.Pool(motifs, part, rng, None, weights)
     good = lambda m: m['src'] != base['name'] and (m['kind'] == 'dot' or (m['fill'] >= 0.3 and m['n'] >= 80 and m.get('aspect', 1) < 2.6))
     pool.same = [m for m in pool.same if good(m)] or pool.same
     pool.all = [m for m in pool.all if good(m)] or pool.all
@@ -179,7 +200,7 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
     stats = {'kept': 0, 'replaced': 0, 'removed': 0, 'fallback': 0, 'generated': 0}
     import motifgen
     if gen_share is None:                 # مولّد الزخارف المدرَّب (إن وُجد models/motifgen.npz)
-        gen_share = 0.5 if motifgen.available() else 0.0
+        gen_share = 0.5 if motifgen.available() and tech in (None, 'terz') else 0.0
 
     def try_replace(c):
         key = _sig(c)
@@ -253,4 +274,4 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
         k = max(0.6, min(1.6, k))
         objs = [([s * k for s in segs], col) for segs, col in objs]
     pat = composer.build(objs, color, guides)
-    return pat, {'base': base['name'], 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}
+    return pat, {'base': base['name'], 'technique': tech, 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}

@@ -22,10 +22,13 @@ Egyptian, Gulf, French, English, Spanish, Turkish, German, Amazigh/Berber transl
 
 Two modes:
 1) KARAKOU garment piece built from the user's design library (Algerian karakou embroidery):
-{"mode":"karakou","part":"neck|sleeve|dfara|back|trousers","width_cm":number|null,"height_cm":number|null,
+{"mode":"karakou","part":"neck|sleeve|dfara|back|trousers","technique":"fetla|majboud|terz|geometric"|null,
+ "width_cm":number|null,"height_cm":number|null,
  "motifs":{"flower":0-3,"leaf":0-3,"dot":0-3,"swirl":0-3},   // 0 = none, 1 = normal, 3 = a lot
  "density":"simple|normal|dense","color":COLOR|null,"accent":COLOR|null,"fabric":FABRIC|null,
  "like_file":string|null,"guides":true|false}
+  technique: fetla = فتلة/ftla (couched cord, lines only), majboud = مجبود/medjboud (metallic satin over padding),
+  terz = طرز/satin, geometric = قبائلي/kabyle/هندسي; null when not said.
   neck = رقبة/col/encolure/yaka, sleeve = كم/manche, dfara = ضفيرة/braid/border/galon, back = ظهر/dos, trousers = سروال/pantalon.
 
 2) SIMPLE shapes and lettering:
@@ -82,6 +85,8 @@ def _from_llm(j):
         for key in ('color', 'accent'):
             if j.get(key) in dz.COLORS:
                 req[key] = j[key]
+        if j.get('technique') in ('fetla', 'majboud', 'terz', 'geometric'):
+            req['technique'] = j['technique']
         if j.get('like_file'):
             req['only_src'] = str(j['like_file'])
         if j.get('guides') is False:

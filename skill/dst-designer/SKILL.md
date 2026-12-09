@@ -49,14 +49,22 @@ Report template (Arabic example):
 جرّب التطريز على قطعة قماش أولاً.
 ```
 
-## 3. Production advice to add when relevant
+## 3. Techniques and threads
+- Technique words go **into the text** as the user said them: فتلة/ftla (gold cord, lines only), مجبود/medjboud
+  (raised metallic satin), طرز/satin, قبائلي/هندسي/kabyle (multicolour geometric). The summary line «التقنية: …» says
+  which was used. Karakou without a technique = terz or fetla, never geometric.
+- One piece = one technique. If the picture shows broken bits or mixed satin + bare lines, make it again.
+- Thread: metallic gold/silver for karakou; rayon/polyester #40 normally, #60 for small lettering
+  (smaller number = thicker). Details: `references/REFERENCE.md` → Techniques, Threads.
+
+## 4. Production advice to add when relevant
 - Velvet (karakou, fergani): water-soluble topping + firm backing. Metallic thread: 650–750 stitches/min, lighter top tension.
 - Design wider than the user's hoop (`warn` about size): needs a border/large frame or splitting.
 - Lettering under ~6 mm high embroiders poorly; suggest larger text or #60 thread.
 - EMB (Wilcom) cannot be written: give DST, the user opens it in Wilcom.
 - First colour in karakou files is the yellow guide frame + centre line (like the user's own files).
 
-## 4. Trained local models (automatic)
+## 5. Trained local models (automatic)
 - **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, trained on the user's effective designs): about
   half the motifs of a karakou/garment design are newly drawn; each is checked, weak ones fall back to library motifs.
 - **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, LM Studio or Ollama) understands the request first;
@@ -65,13 +73,13 @@ Report template (Arabic example):
 - Retrain both with `training/train_all_colab.ipynb` (README §28–29) after re-running `training/select_designs.py` and
   `training/extract_motifs.py` (both use all CPU cores).
 
-## 5. Limits — say them honestly
+## 6. Limits — say them honestly
 - Whole pieces are composed on templates from the user's library (plus generated motifs); not freehand drawing.
 - Image → embroidery is good for flat logos/drawings, poor for photographs.
 - Some library folders (MEGA, Telegram) contain other designers' files: use them only locally for learning; never
   publish, sell or upload them or anything that copies them.
 
-## 6. If something fails
+## 7. If something fails
 Read the error. Common: library still indexing (wait / run `index`), missing packages
 (`pip install numpy scipy pyembroidery`), unknown garment (call `garment` with no name for the catalogue).
 Fix real bugs in the DST_AI code and commit there. Details: `references/REFERENCE.md` (read only when needed).

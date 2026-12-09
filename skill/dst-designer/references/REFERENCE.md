@@ -15,6 +15,25 @@ Colours: any common colour in Arabic/darija/French/English/Spanish/Turkish/Germa
 "مثل <file>" / "like <file>" = use that library file as the base.
 "من الصفر" / "classic" = procedural composer instead of the learned template.
 
+## Techniques (never mix two in one piece)
+| key | words | what it is | in the DST |
+|---|---|---|---|
+| `fetla` | فتلة، ftla، fetla | gold/silver cord couched on the fabric | running lines only |
+| `majboud` | مجبود، medjboud | metallic thread over padding (raised) | wide satin (built from terz templates) |
+| `terz` | طرز، satin | machine satin/fill (karakou default) | dense zigzag satin, one colour |
+| `geometric` | قبائلي، هندسي، kabyle | Kabyle/Berber lozenges, many colours | satin at 0/45/90°, 3+ colours |
+Karakou with no technique named = terz or fetla templates, never geometric/Chaoui/Kabyle files.
+Replacement motifs always come from the template's own technique. Full guide: `docs/TECHNIQUES_AR.md`.
+
+## Threads
+| thread | use | weight / needle |
+|---|---|---|
+| Rayon (Madeira Classic) | shine, normal embroidery | #40 standard (65/9–75/11), #60 small lettering, #30 bold |
+| Polyester (Polyneon) | strong, bleach-safe | #40; #60 lettering ≥ 3 mm; #75 ≥ 2.5 mm |
+| Metallic (gold/silver) | karakou, fergani, chedda | 75/11 needle, 650–750 spm, lighter top tension, no tiny stitches |
+| Bobbin | under everything | white/black, #60 or finer |
+Smaller number = thicker thread (#30 > #40 > #60).
+
 ## Common darija / mixed requests → meaning
 | The user writes | Means |
 |---|---|
@@ -43,7 +62,8 @@ Colours: any common colour in Arabic/darija/French/English/Spanish/Turkish/Germa
 | `towel` | منشفة / قماش بوبر طويل |
 
 ## Verdict (quality.py)
-Scores symmetry, coverage, isolated fragments, trims per 1000 stitches and machine errors.
+Scores symmetry, coverage, broken pieces (small isolated fragments: originals have 0–2, more than 3 costs points),
+trims per 1000 stitches and machine errors.
 Pass = score ≥ 65 and no machine error. Generation already tries up to 4 layouts and keeps the best.
 
 ## Machine rules (rules.py)

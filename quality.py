@@ -29,6 +29,24 @@ def _raster(pat, cell=1.0):
     return m, P
 
 
+def broken_pieces(pat, ppm=2.0, min_px=40):
+    import embroidery_engine as eng
+    from scipy import ndimage
+    x0, y0, x1, y1 = pat.bounds()
+    W, H = int((x1 - x0) * ppm) + 10, int((y1 - y0) * ppm) + 10
+    if W * H > 25_000_000:                    # تصميم ضخم: دقة أقل
+        k = (W * H / 25_000_000) ** 0.5
+        ppm, min_px = ppm / k, max(8, int(min_px / k / k))
+        W, H = int((x1 - x0) * ppm) + 10, int((y1 - y0) * ppm) + 10
+    img = eng.rasterize(pat, W, H, ppm, 5 - x0 * ppm, 5 + y1 * ppm, bg=(255, 255, 255), width=1)
+    m = img.sum(2) < 700
+    lab, n = ndimage.label(m, structure=np.ones((3, 3)))
+    if not n:
+        return 0
+    sz = ndimage.sum(m, lab, range(1, n + 1))
+    return int((sz < min_px).sum())
+
+
 def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, symmetric=None, guides_color=0):
     """يعيد {'score', 'ok', 'reasons': [..], 'check': rules.check(...)}"""
     chk = R.check(pat, text_heights=text_heights, metallic=metallic, fabric=fabric)
@@ -84,14 +102,12 @@ def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, 
             score -= 10
             reasons.append('التصميم غير متوازن (جهة أثقل كثيراً من الأخرى).')
 
-    # قطع صغيرة معزولة (بقايا مقطوعة)
-    lab, n = ndimage.label(ndimage.binary_dilation(m, iterations=1))
-    if n:
-        sizes = ndimage.sum(np.ones_like(lab), lab, range(1, n + 1))
-        tiny = int((sizes < 6).sum())
-        if tiny > max(6, 0.15 * n):
-            score -= min(15, tiny * 0.3)
-            reasons.append('%d قطعة صغيرة جداً معزولة — تبدو كبقايا وتزيد القص.' % tiny)
+    # قطع مكسورة: نرسم الغرز خطوطاً (2 بكسل/مم) ونعدّ الأجزاء المنفصلة الأصغر من ≈10 مم².
+    # معايَر على مكتبة المستخدم: الملفات الأصلية 0–2 قطعة، والتصاميم المكسورة/المختلطة 4–150.
+    broken = broken_pieces(pat2)
+    if broken > 3:
+        score -= min(25, 1.5 * (broken - 3))
+        reasons.append('%d قطعة مكسورة صغيرة معزولة — تبدو كبقايا زخارف مقطوعة (الملفات الأصلية فيها 0–2).' % broken)
 
     # القص
     st = chk['stats']

@@ -62,6 +62,22 @@ KARAKOU = {'msa': ['كاراكو', 'للكاراكو'], 'dz': ['كاراكو', '
            'mix': ['karakou', 'كاراكو'], 'eg': ['كاراكو'], 'gulf': ['كاراكو'], 'fr': ['karakou', 'de karakou'],
            'en': ['karakou'], 'es': ['karakou'], 'tr': ['karakou'], 'de': ['karakou'], 'it': ['karakou']}
 
+# التقنية (docs/TECHNIQUES_AR.md): فتلة = خطوط فقط، مجبود = ساتان معدني فوق حشوة، طرز = ساتان، هندسي = قبائلي ملوّن
+TECH = {
+    'fetla': {'msa': ['بالفتلة', 'فتلة'], 'dz': ['بالفتلة', 'فتلة', 'تاع فتلة'], 'arabizi': ['ftla', 'b ftla', 'fetla'],
+              'mix': ['fetla', 'بالفتلة'], 'eg': ['فتلة'], 'gulf': ['فتلة'], 'fr': ['en fetla', 'fetla'], 'en': ['fetla', 'in fetla'],
+              'es': ['fetla'], 'tr': ['fetla'], 'de': ['fetla'], 'it': ['fetla']},
+    'majboud': {'msa': ['مجبود', 'بالمجبود'], 'dz': ['مجبود', 'بالمجبود', 'تاع مجبود'], 'arabizi': ['majboud', 'mjboud', 'medjboud'],
+                'mix': ['medjboud', 'مجبود'], 'eg': ['مجبود'], 'gulf': ['مجبود'], 'fr': ['en medjboud', 'medjboud'],
+                'en': ['medjboud', 'majboud'], 'es': ['medjboud'], 'tr': ['medjboud'], 'de': ['medjboud'], 'it': ['medjboud']},
+    'terz': {'msa': ['طرز', 'بالطرز'], 'dz': ['طرز', 'تاع طرز'], 'arabizi': ['terz', 'tarz'], 'mix': ['satin', 'طرز'],
+             'eg': ['طرز'], 'gulf': ['طرز'], 'fr': ['en satin', 'terz'], 'en': ['satin', 'terz'], 'es': ['satén'],
+             'tr': ['saten'], 'de': ['satin'], 'it': ['raso']},
+    'geometric': {'msa': ['قبائلي', 'هندسي'], 'dz': ['قبايلي', 'قبائلي'], 'arabizi': ['kbayli', 'kabyle'], 'mix': ['kabyle', 'قبائلي'],
+                  'eg': ['هندسي'], 'gulf': ['هندسي'], 'fr': ['kabyle', 'géométrique'], 'en': ['kabyle', 'geometric'],
+                  'es': ['geométrico'], 'tr': ['geometrik'], 'de': ['geometrisch'], 'it': ['geometrico']},
+}
+
 MOTIF = {
     'flower': {'msa': 'ورود', 'dz': 'نوار', 'arabizi': 'nwar', 'mix': 'fleurs', 'eg': 'ورد', 'gulf': 'ورد', 'fr': 'fleurs',
                'en': 'flowers', 'es': 'flores', 'tr': 'çiçekler', 'de': 'blumen', 'it': 'fiori'},
@@ -150,10 +166,14 @@ def noise(s, lang):
 # ---------------------------------------------------------------------------
 def gen_karakou(lang):
     part = random.choice(list(PARTS))
-    plan = {'mode': 'karakou', 'part': part, 'width_cm': None, 'motifs': {}, 'density': 'normal', 'color': None, 'accent': None, 'fabric': None}
+    plan = {'mode': 'karakou', 'part': part, 'technique': None, 'width_cm': None, 'motifs': {}, 'density': 'normal', 'color': None, 'accent': None, 'fabric': None}
     words = [pick(lang, OPEN), pick(lang, PARTS[part])]
     if random.random() < 0.6:
         words.append(pick(lang, KARAKOU))
+    if random.random() < 0.35:
+        t = random.choices(list(TECH), [4, 3, 2, 1])[0]
+        plan['technique'] = t
+        words.append(pick(lang, TECH[t]))
     if random.random() < 0.45:
         w = random.choice([20, 25, 28, 30, 35, 38, 40, 45, 60, 90])
         plan['width_cm'] = w
@@ -333,7 +353,7 @@ def main():
         with open(os.path.join(out, name + '.jsonl'), 'w', encoding='utf-8') as f:
             for r in part:
                 f.write(json.dumps(r, ensure_ascii=False) + '\n')
-    print('train %d, val %d → %s' % (a.n, a.val, out))
+    print('train %d, val %d -> %s' % (a.n, a.val, out))
 
 
 if __name__ == '__main__':

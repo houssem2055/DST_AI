@@ -5,6 +5,7 @@
 كل شيء محلي، والنتيجة تُحفظ في ملف cache حتى لا تُعاد القراءة كل مرة.
 """
 import hashlib
+import json
 import os
 import pickle
 import re
@@ -50,6 +51,38 @@ def style_of(name):
     if 'karak' in n:
         s.append('karakou')
     return s
+
+
+TECHNIQUES = ('fetla', 'terz', 'geometric', 'mixed')
+TECHNIQUE_AR = {'fetla': 'فتلة', 'terz': 'طرز', 'geometric': 'هندسي ملوّن', 'mixed': 'طرز ملوّن مختلط', 'majboud': 'مجبود'}
+
+
+def technique_of_label(label):
+    if 'فتلة' in label:
+        return 'fetla'
+    if 'هندسي' in label:
+        return 'geometric'
+    if 'كاراكو' in label:
+        return 'terz'
+    return 'mixed'
+
+
+def technique_map(root):
+    """{path أو name: (technique, geo)} من تصنيف_الأساليب/styles.json إن وُجد."""
+    f = os.path.join(root, 'تصنيف_الأساليب', 'styles.json')
+    if not os.path.exists(f):
+        return {}
+    try:
+        data = json.load(open(f, encoding='utf-8'))
+    except Exception:
+        return {}
+    out = {}
+    for d in data.get('designs', []):
+        t = d.get('technique') or technique_of_label(d.get('style', ''))
+        v = (t, d.get('geo'))
+        out[os.path.normcase(os.path.abspath(d['path']))] = v
+        out.setdefault(d['name'], v)
+    return out
 
 
 # ----------------------------------------------------------------------------
@@ -297,8 +330,22 @@ class Library:
         os.makedirs(os.path.dirname(CACHE), exist_ok=True)
         with open(CACHE, 'wb') as fh:
             pickle.dump({'v': VERSION, 'by_hash': by_hash}, fh)
+        self.attach_techniques()
         if progress:
             progress(len(files), len(files), '')
+        return self
+
+    def attach_techniques(self):
+        """التقنية لكل تصميم وزخرفة من تصنيف الأساليب (training/classify_styles.py ← تصنيف_الأساليب/styles.json).
+        fetla = خطوط فقط · terz = طرز ساتان منحني (كاراكو) · geometric = هندسي ملوّن (قبائلي) · mixed = مختلط."""
+        tm = technique_map(self.root)
+        for d in self.designs:
+            t, g = tm.get(os.path.normcase(os.path.abspath(d['path']))) or tm.get(d['name']) or (None, None)
+            d['technique'], d['geo'] = t, g
+        by_name = {d['name']: d['technique'] for d in self.designs}
+        for m in self.motifs:
+            m['technique'] = by_name.get(m['src'])
+        self.has_techniques = bool(tm)
         return self
 
     # --- إحصاءات "يتعلمها" من ملفاتك ---

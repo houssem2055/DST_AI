@@ -95,7 +95,7 @@ G = {
     'kabyle': {
         'ar': 'الجبة القبائلية', 'region': 'القبائل',
         'words': ['جبة قبائلية', 'الجبة القبائلية', 'قبائلية', 'القبائلية', 'قبايلية', 'robe kabyle', 'kabyle', 'kabyle dress', 'taqendurt'],
-        'fabric': 'woven', 'style': 'kabyle',
+        'fabric': 'woven', 'style': 'kabyle', 'technique': 'geometric',
         'note': 'ألوان زاهية ورموز أمازيغية هندسية (أشرطة)',
         'pieces': {
             'chest': {'ar': 'شريط الصدر', 'how': 'band', 'size': (320, 80)},
@@ -209,6 +209,8 @@ def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None):
             req['density'] = p['density']
         if not req.get('color'):
             req['color'] = g.get('color')
+        if g.get('technique') and not req.get('technique'):
+            req['technique'] = g['technique']
         if how == 'classic':
             req['engine'] = 'classic'
             req['width'], req['height'] = p['size']

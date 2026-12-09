@@ -50,6 +50,13 @@ def _merge_lexicon():
 
 _merge_lexicon()
 
+TECH_WORDS = {
+    'fetla': ['فتلة', 'الفتلة', 'فتله', 'بالفتلة', 'ftla', 'fetla', 'fatla', 'fetfla', 'cordonnet'],
+    'majboud': ['مجبود', 'المجبود', 'بالمجبود', 'مجبد', 'medjboud', 'majboud', 'mejboud', 'mjboud', 'madjboud'],
+    'terz': ['طرز', 'الطرز', 'طرزة', 'ساتان', 'terz', 'tarz', 'satin', 'remplissage'],
+    'geometric': ['قبائلي', 'قبائلية', 'هندسي', 'هندسية', 'بربري', 'امازيغي', 'kabyle', 'berbere', 'amazigh', 'geometrique', 'geometric'],
+}
+TECH_LOOKUP = {dz.norm(w): k for k, ws in TECH_WORDS.items() for w in ws}
 CLASSIC_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جديد كلياً', 'إجرائي', 'classic', 'scratch', 'nouveau complet']}
 
 
@@ -85,6 +92,9 @@ def understand(text):
             continue
         if t in DENSE:
             req['density'] = DENSE[t]
+            continue
+        if t in TECH_LOOKUP:
+            req['technique'] = TECH_LOOKUP[t]
             continue
         col, _ = dz._lookup(t, dz.COLOR_WORDS)
         if col:
@@ -127,6 +137,10 @@ def describe(req, meta):
             meta['base'], meta['kept'], meta['replaced'])
         if meta.get('generated'):
             s += '، منها %d زخرفة جديدة من مولّد الزخارف المدرَّب' % meta['generated']
+        if meta.get('technique'):
+            s += '\nالتقنية: %s — القالب والزخارف البديلة من نفس التقنية فقط' % L.TECHNIQUE_AR.get(meta['technique'], meta['technique'])
+            if req.get('technique') == 'majboud':
+                s += ' (مجبود: ساتان عريض بخيط معدني فوق حشوة)'
     elif meta.get('engine') == 'classic':
         s += '\nالطريقة: تركيب إجرائي على قالب عام'
     if req.get('color'):
@@ -136,6 +150,17 @@ def describe(req, meta):
     if req.get('only_src'):
         s += '\nالزخارف من ملف: ' + req['only_src']
     return s
+
+
+def technique_set(req):
+    """التقنيات المسموحة للقالب: المطلوبة، وإلا كاراكو = طرز أو فتلة (لا هندسي ولا مختلط).
+    المجبود يُبنى من قوالب الطرز (ساتان عريض) — يُطرَّز بخيط معدني فوق حشوة."""
+    t = req.get('technique')
+    if t == 'majboud':
+        return ('terz',)
+    if t:
+        return (t,)
+    return ('terz', 'fetla')
 
 
 def generate(lib, req, seed=None, progress=None, attempts=4):
@@ -158,7 +183,7 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
         if engine == 'remix':
             res = remix.remix(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
                               weights=req['weights'], only_src=req['only_src'], color=col, accent=acc, guides=req['guides'],
-                              density=req['density'])
+                              density=req['density'], technique=technique_set(req))
         if res is None:
             how = 'classic'
             res = composer.compose(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
