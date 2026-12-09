@@ -25,6 +25,17 @@ Colours: any common colour in Arabic/darija/French/English/Spanish/Turkish/Germa
 Karakou with no technique named = terz or fetla templates, never geometric/Chaoui/Kabyle files.
 Replacement motifs always come from the template's own technique. Full guide: `docs/TECHNIQUES_AR.md`.
 
+## Woman's size → width (approximate, `karakou.width_for_size`)
+| size | bust | neck/chest | back | sleeve end |
+|---|---|---|---|---|
+| 36 | 84 | 38 cm | 32 cm | 24 cm |
+| 38 | 88 | 40 cm | 34 cm | 25 cm |
+| 40 | 92 | 42 cm | 36 cm | 26 cm |
+| 42 | 96 | 44 cm | 38 cm | 27 cm |
+| 44 | 100 | 46 cm | 40 cm | 28 cm |
+| 46 | 104 | 48 cm | 42 cm | 29 cm |
+Embroidery is stitched on the fabric before the piece is cut and sewn: keep 1.5–2 cm from seam lines.
+
 ## Threads
 | thread | use | weight / needle |
 |---|---|---|

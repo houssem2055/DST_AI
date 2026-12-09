@@ -57,6 +57,10 @@ Report template (Arabic example):
 - Thread: metallic gold/silver for karakou; rayon/polyester #40 normally, #60 for small lettering
   (smaller number = thicker). Details: `references/REFERENCE.md` → Techniques, Threads.
 
+- **Woman's size:** "مقاس 38" / "taille 40" / "size 42" / "T44" / "ta9 46" sets the width automatically (neck/chest
+  ≈ 40 cm for 38, 48 cm for 46; sleeve and back too). An explicit width in cm wins over the size. Braid/trousers
+  follow the edge length, so size does not change them. Table and sewing-pattern notes: `docs/PATTERNS_AR.md`.
+
 ## 4. Production advice to add when relevant
 - Velvet (karakou, fergani): water-soluble topping + firm backing. Metallic thread: 650–750 stitches/min, lighter top tension.
 - Design wider than the user's hoop (`warn` about size): needs a border/large frame or splitting.

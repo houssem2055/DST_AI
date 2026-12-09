@@ -66,7 +66,7 @@ def quality_of(path, qs):
 OTHER_GARMENT_NAMES = ('chaou', 'kbayl', 'kabyl', 'kabil', 'tergui', 'targui')
 
 
-def pick_base(lib, part, rng, only_src=None, technique=None):
+def pick_base(lib, part, rng, only_src=None, technique=None, width=None):
     ds = [d for d in lib.designs if d['part'] == part] or ([d for d in lib.designs if d['part'] == 'sleeve'] if part == 'trousers' else [])
     if technique and not only_src:
         sel = [d for d in ds if d.get('technique') in technique]
@@ -79,6 +79,10 @@ def pick_base(lib, part, rng, only_src=None, technique=None):
         sel = [d for d in lib.designs if only_src.lower() in d['name'].lower()]
         ds = sel or ds
     ds = [d for d in ds if d['n_motifs'] >= 4]
+    if width and not only_src:
+        # قالب يمكن تكبيره/تصغيره إلى العرض المطلوب (حدود المقياس 0.6–1.6) — الأفضل قريب من 1
+        fit = [d for d in ds if d.get('w') and 0.75 <= width / d['w'] <= 1.35]
+        ds = fit or [d for d in ds if d.get('w') and 0.6 <= width / d['w'] <= 1.6] or ds
     if only_src and len(ds) <= 3:
         return ds[0] if ds else None
     rng.shuffle(ds)
@@ -150,7 +154,7 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
     if isinstance(technique, str):
         technique = (technique,)
     rng = random.Random(seed)
-    base = pick_base(lib, part, rng, only_src, technique)
+    base = pick_base(lib, part, rng, only_src, technique, width)
     if base is None:
         return None
     info = _analysis(base['path'])

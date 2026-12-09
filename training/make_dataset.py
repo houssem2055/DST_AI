@@ -78,6 +78,9 @@ TECH = {
                   'es': ['geométrico'], 'tr': ['geometrik'], 'de': ['geometrisch'], 'it': ['geometrico']},
 }
 
+SIZE = {'msa': 'مقاس {}', 'dz': 'مقاس {}', 'arabizi': 'ta9 {}', 'mix': 'taille {}', 'eg': 'مقاس {}', 'gulf': 'مقاس {}',
+        'fr': 'taille {}', 'en': 'size {}', 'es': 'talla {}', 'tr': 'beden {}', 'de': 'größe {}', 'it': 'taglia {}'}
+
 MOTIF = {
     'flower': {'msa': 'ورود', 'dz': 'نوار', 'arabizi': 'nwar', 'mix': 'fleurs', 'eg': 'ورد', 'gulf': 'ورد', 'fr': 'fleurs',
                'en': 'flowers', 'es': 'flores', 'tr': 'çiçekler', 'de': 'blumen', 'it': 'fiori'},
@@ -166,7 +169,7 @@ def noise(s, lang):
 # ---------------------------------------------------------------------------
 def gen_karakou(lang):
     part = random.choice(list(PARTS))
-    plan = {'mode': 'karakou', 'part': part, 'technique': None, 'width_cm': None, 'motifs': {}, 'density': 'normal', 'color': None, 'accent': None, 'fabric': None}
+    plan = {'mode': 'karakou', 'part': part, 'technique': None, 'size': None, 'width_cm': None, 'motifs': {}, 'density': 'normal', 'color': None, 'accent': None, 'fabric': None}
     words = [pick(lang, OPEN), pick(lang, PARTS[part])]
     if random.random() < 0.6:
         words.append(pick(lang, KARAKOU))
@@ -174,7 +177,11 @@ def gen_karakou(lang):
         t = random.choices(list(TECH), [4, 3, 2, 1])[0]
         plan['technique'] = t
         words.append(pick(lang, TECH[t]))
-    if random.random() < 0.45:
+    if random.random() < 0.2:
+        sz = random.choice([36, 38, 40, 42, 44, 46, 48])
+        plan['size'] = sz
+        words.append(SIZE[lang].format(sz))
+    if random.random() < (0.45 if 'size' not in plan else 0.1):
         w = random.choice([20, 25, 28, 30, 35, 38, 40, 45, 60, 90])
         plan['width_cm'] = w
         words.append(CM[lang].format(w))

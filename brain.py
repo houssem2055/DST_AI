@@ -23,11 +23,12 @@ Egyptian, Gulf, French, English, Spanish, Turkish, German, Amazigh/Berber transl
 Two modes:
 1) KARAKOU garment piece built from the user's design library (Algerian karakou embroidery):
 {"mode":"karakou","part":"neck|sleeve|dfara|back|trousers","technique":"fetla|majboud|terz|geometric"|null,
- "width_cm":number|null,"height_cm":number|null,
+ "size":34-56|null,"width_cm":number|null,"height_cm":number|null,
  "motifs":{"flower":0-3,"leaf":0-3,"dot":0-3,"swirl":0-3},   // 0 = none, 1 = normal, 3 = a lot
  "density":"simple|normal|dense","color":COLOR|null,"accent":COLOR|null,"fabric":FABRIC|null,
  "like_file":string|null,"guides":true|false}
   technique: fetla = فتلة/ftla (couched cord, lines only), majboud = مجبود/medjboud (metallic satin over padding),
+  size = the woman's clothing size (مقاس 38 / taille 40 / size 42 / T44), NOT centimetres.
   terz = طرز/satin, geometric = قبائلي/kabyle/هندسي; null when not said.
   neck = رقبة/col/encolure/yaka, sleeve = كم/manche, dfara = ضفيرة/braid/border/galon, back = ظهر/dos, trousers = سروال/pantalon.
 
@@ -73,6 +74,9 @@ def _from_llm(j):
     fabric = j.get('fabric') if j.get('fabric') in R.FABRICS else None
     if mode == 'karakou' and j.get('part') in ('neck', 'sleeve', 'dfara', 'back', 'trousers'):
         req = K.understand({'neck': 'رقبة', 'sleeve': 'كم', 'dfara': 'ضفيرة', 'back': 'ظهر', 'trousers': 'سروال'}[j['part']])
+        if isinstance(j.get('size'), (int, float)) and 32 <= j['size'] <= 60:
+            req['size'] = int(j['size'])
+            req['width'] = K.width_for_size(req['part'], req['size'])
         if j.get('width_cm'):
             req['width'] = float(j['width_cm']) * 10
         if j.get('height_cm'):

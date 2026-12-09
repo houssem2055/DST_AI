@@ -2,6 +2,7 @@
 """
 فهم طلبات الكاراكو: «رقبة 40 سم بورود ولفات كثيفة بالذهبي» → تصميم من مكتبتك.
 """
+import os
 import random
 import re
 
@@ -46,6 +47,29 @@ def _merge_lexicon():
     for v, ws in LX.DENSE.items():
         for w in ws:
             DENSE.setdefault(dz.norm(w), v)
+    # نفس مفردات بيانات تدريب «عقل الفهم» (training/make_dataset.py): الدارجة بالحروف اللاتينية وكل اللغات
+    try:
+        import importlib.util
+        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'training', 'make_dataset.py')
+        spec = importlib.util.spec_from_file_location('_dst_vocab', f)
+        V = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(V)
+    except Exception:
+        return
+    for k, langs in V.PARTS.items():
+        for ws in langs.values():
+            for w in ws:
+                if ' ' not in w:
+                    PART_LOOKUP.setdefault(dz.norm(w), k)
+    for k, langs in V.MOTIF.items():
+        for w in langs.values():
+            if ' ' not in w:
+                KIND_LOOKUP.setdefault(dz.norm(w), k)
+    NO_WORDS.update(dz.norm(w) for w in V.WITHOUT.values() if ' ' not in w)
+    for d, langs in V.DENS.items():
+        for w in langs.values():
+            if ' ' not in w:
+                DENSE.setdefault(dz.norm(w), {'simple': 0.30, 'dense': 0.55}[d])
 
 
 _merge_lexicon()
@@ -57,18 +81,42 @@ TECH_WORDS = {
     'geometric': ['قبائلي', 'قبائلية', 'هندسي', 'هندسية', 'بربري', 'امازيغي', 'kabyle', 'berbere', 'amazigh', 'geometrique', 'geometric'],
 }
 TECH_LOOKUP = {dz.norm(w): k for k, ws in TECH_WORDS.items() for w in ws}
+# مقاس المرأة (الأوروبي/الفرنسي 34–56) ← عرض التطريز (docs/PATTERNS_AR.md، تقريبي):
+# عرض الأمامين ≈ نصف محيط الصدر + 3 سم، ناقص ≈ 7 سم هوامش. محيط الصدر ≈ 84 + 2×(المقاس − 36).
+SIZE_WORDS = {dz.norm(w) for w in ['مقاس', 'المقاس', 'بمقاس', 'قياس', 'القياس', 'ميزور', 'taille', 'size', 'talla',
+                                   'beden', 'größe', 'grosse', 'taglia', 'tay', 'tai', 't', 'ta9', 't9', 'taille9']}
+
+
+def bust_of(size):
+    return 84 + 2 * (size - 36)
+
+
+def width_for_size(part, size):
+    """عرض القطعة بالمم لمقاس المرأة، أو None للقطع التي يتبع طولها الحافة (الضفيرة، السروال)."""
+    b = bust_of(size)
+    if part == 'neck':
+        return (b / 2 + 3 - 7) * 10
+    if part == 'back':
+        return (b / 2 - 10) * 10
+    if part == 'sleeve':
+        return (24 + 0.5 * (size - 36)) * 10      # طرف الكم مسطحاً قبل غلق الخياطة
+    return None
+
+
 CLASSIC_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جديد كلياً', 'إجرائي', 'classic', 'scratch', 'nouveau complet']}
 
 
 def understand(text):
     """يعيد dict للطلب، أو None إن لم يكن طلب قطعة كاراكو."""
-    raw = re.findall(r'[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+|\d+(?:[.,]\d+)?|[^\W\d_]+', text)
+    # كلمات العربيزي بأرقام (ta9، bwra9، 3la، m3amer) كلمة واحدة وليست رقماً
+    raw = re.findall(r'[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+|[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[0-9]+[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[379](?!cm|mm|m|cm)[a-zA-Z]{2,}[a-zA-Z0-9]*|\d+(?:[.,]\d+)?|[^\W\d_]+', text)
     toks = [dz.norm(t) for t in raw]
     req = {'part': None, 'width': None, 'height': None, 'density': 0.45,
            'weights': {'flower': 3, 'leaf': 4, 'dot': 2, 'swirl': 1, 'cluster': 0.5},
            'color': None, 'accent': None, 'only_src': None, 'guides': True}
     colors = []
     nums = []
+    skip = set()
     negate = False
     for i, t in enumerate(toks):
         if re.match(r'^\d+-', t) or re.match(r'^[a-z]+-[a-z0-9-]+$', t):
@@ -82,6 +130,8 @@ def understand(text):
             negate = True
             continue
         kind, _ = dz._lookup(t, KIND_LOOKUP)
+        if not kind and len(t) > 3 and t[0] in 'bwل':
+            kind, _ = dz._lookup(t[1:], KIND_LOOKUP)
         if kind:
             req['weights'][kind] = 0 if negate else req['weights'][kind] * 3
             negate = False
@@ -100,7 +150,17 @@ def understand(text):
         if col:
             colors.append(col)
             continue
-        if re.match(r'^\d', t):
+        if t in SIZE_WORDS and i + 1 < len(toks) and re.match(r'^\d{2}$', toks[i + 1]) and 32 <= int(toks[i + 1]) <= 60:
+            req['size'] = int(toks[i + 1])
+            skip.add(i + 1)
+            continue
+        m = re.match(r'^t(\d{2})$', t)
+        if m and 32 <= int(m.group(1)) <= 60:          # T38
+            req['size'] = int(m.group(1))
+            continue
+        if i in skip:
+            continue
+        if re.match(r'^\d+(?:[.,]\d+)?$', t):
             v = float(t.replace(',', '.'))
             nxt = toks[i + 1] if i + 1 < len(toks) else ''
             unit, _ = dz._lookup(nxt, dz.UNITS)
@@ -111,6 +171,8 @@ def understand(text):
         req['width'] = nums[0]
         if len(nums) > 1:
             req['height'] = nums[1]
+    elif req.get('size'):                     # المقاس يحدد العرض إن لم يُذكر عرض صريح بالسنتيمتر
+        req['width'] = width_for_size(req['part'], req['size'])
     if colors:
         req['color'] = colors[0]
         if len(colors) > 1:
@@ -126,6 +188,8 @@ def describe(req, meta):
     tops = [L.KIND_AR[k] for k, v in sorted(ws.items(), key=lambda kv: -kv[1]) if v > 1 and k in L.KIND_AR][:3]
     no = [L.KIND_AR[k] for k, v in ws.items() if v == 0]
     s = 'فهمت: %s مقاس %.0f × %.0f سم' % (L.PART_AR.get(req['part'], ''), meta['W'] / 10, meta['H'] / 10)
+    if req.get('size'):
+        s += ' — لمقاس المرأة %d (محيط صدر ≈ %d سم)' % (req['size'], bust_of(req['size']))
     if meta.get('repeat', 1) > 1:
         s += ' (%d وحدات مكررة)' % meta['repeat']
     s += '\nالزخارف: ' + ('، '.join(tops) if tops else 'متنوعة') + (' — بدون ' + '، '.join(no) if no else '')
