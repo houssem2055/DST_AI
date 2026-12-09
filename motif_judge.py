@@ -1,0 +1,200 @@
+"""حَكَم الشكل للزخارف المولَّدة: هل تشبه زخرفة حقيقية من مكتبتك من نفس النوع؟
+
+score_motif في motifgen.py يفحص صلاحية الماكينة والحجم فقط، فيعطي خربشة 91/100.
+هنا نصف كل زخرفة بخصائص شكلية لا تتأثر بالدوران والحجم (نسبة الساتان، فوضى الاتجاهات، التغطية،
+عدد القطع، الاستطالة...)، ونقارنها بأقرب 10 زخارف حقيقية من نفس النوع (k-NN).
+المرجع: مسافات زخارف المكتبة نفسها (مع إخفاء كل زخرفة عن نفسها) ← الدرجة = النسبة المئوية.
+درجة 100 = تشبه زخارفك تماماً، أقل من PASS = مرفوضة.
+
+    python motif_judge.py filter <bank.npz> [-o <out.npz>]   # تنقية بنك Colab قبل وضعه في models/
+    python motif_judge.py selftest                            # زخارف حقيقية ضد خربشات مصطنعة
+"""
+import math
+import os
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REF_PATH = os.path.join(HERE, 'cache', 'motif_ref.npz')
+KINDS = ['flower', 'leaf', 'swirl', 'dot', 'cluster']
+K_NN = 10
+NAMES = ['log_n', 'satin', 'stitch_len', 'log_pieces', 'cover', 'aspect', 'path', 'dir_entropy',
+         'main_piece', 'gaps', 'turn']
+
+
+def features(pieces):
+    """pieces: [(color, Nx2 array)] بالمم. يعيد متجه خصائص (لا يتأثر بالدوران ولا بالحجم)."""
+    ps = [np.asarray(p, float) for _, p in pieces if len(p) >= 2]
+    if not ps:
+        return None
+    P = np.vstack(ps)
+    n = len(P)
+    c = P - P.mean(0)
+    ev, evec = np.linalg.eigh(np.cov(c.T) + 1e-9 * np.eye(2))
+    size = max(float(np.ptp(P[:, 0])), float(np.ptp(P[:, 1])), 1e-3)
+    D = [np.diff(p, axis=0) for p in ps]
+    D = np.vstack([d for d in D if len(d)])
+    L = np.hypot(D[:, 0], D[:, 1])
+    ok = L > 1e-6
+    D, L = D[ok], L[ok]
+    if len(L) < 3:
+        return None
+    u = D / L[:, None]
+    cosn = (u[1:] * u[:-1]).sum(1)
+    satin = float((cosn < -0.5).mean())                  # ذهاب وإياب = ساتان
+    turn = float(np.mean(np.arccos(np.clip(cosn[cosn >= -0.5], -1, 1)))) if (cosn >= -0.5).any() else 0.0
+    ang = np.mod(np.arctan2(D[:, 1], D[:, 0]), math.pi)
+    h, _ = np.histogram(ang, bins=12, range=(0, math.pi), weights=L)
+    h = h / max(h.sum(), 1e-9)
+    ent = float(-(h[h > 0] * np.log(h[h > 0])).sum() / math.log(12))   # 1 = اتجاهات في كل مكان
+    # تغطية: نسبة خلايا الشبكة (16×16 داخل الإطار) التي تمر بها الغرز
+    g = 16
+    q = ((P - P.min(0)) / size * (g - 1e-6)).astype(int)
+    cover = len(np.unique(q[:, 0] * g + q[:, 1])) / float(g * g)
+    lens = np.array([len(p) for p in ps], float)
+    gaps = [np.hypot(*(ps[i + 1][0] - ps[i][-1])) for i in range(len(ps) - 1)]
+    return np.array([
+        math.log(n),
+        satin,
+        float(np.median(L)) / size,
+        math.log(len(ps)),
+        cover,
+        0.5 * math.log(max(ev[1], 1e-9) / max(ev[0], 1e-9)),
+        float(L.sum()) / size,
+        ent,
+        float(lens.max() / lens.sum()),
+        float(np.mean(gaps)) / size if gaps else 0.0,
+        turn,
+    ])
+
+
+def _library_motifs():
+    import library as L
+    root = os.path.dirname(HERE)
+    return L.Library(root).build().motifs
+
+
+def build_reference(motifs=None, per_kind=3000, seed=0):
+    motifs = motifs if motifs is not None else _library_motifs()
+    rng = np.random.default_rng(seed)
+    out = {}
+    for k in KINDS:
+        ms = [m for m in motifs if m['kind'] == k]
+        if len(ms) > per_kind:
+            ms = [ms[i] for i in rng.choice(len(ms), per_kind, replace=False)]
+        F = [features(m['pieces']) for m in ms]
+        F = np.array([f for f in F if f is not None and np.isfinite(f).all()])
+        mu, sd = F.mean(0), F.std(0) + 1e-6
+        Z = (F - mu) / sd
+        # مسافة كل زخرفة حقيقية إلى أقرب جيرانها (بدون نفسها) = توزيع «الطبيعي»
+        d = np.sqrt(((Z[:, None, :] - Z[None, :, :]) ** 2).sum(-1))
+        np.fill_diagonal(d, np.inf)
+        self_d = np.sort(d, 1)[:, :K_NN].mean(1)
+        out[k + '_Z'], out[k + '_mu'], out[k + '_sd'], out[k + '_self'] = Z, mu, sd, np.sort(self_d)
+    os.makedirs(os.path.dirname(REF_PATH), exist_ok=True)
+    np.savez_compressed(REF_PATH, **out)
+    return out
+
+
+_ref = None
+
+
+def _reference():
+    global _ref
+    if _ref is None:
+        _ref = dict(np.load(REF_PATH)) if os.path.exists(REF_PATH) else build_reference()
+    return _ref
+
+
+def realism(pieces, kind):
+    """0–100: نسبة زخارف المكتبة الحقيقية (من نفس النوع) التي تبعد عن جيرانها أكثر من هذه الزخرفة.
+    زخرفة عادية من مكتبتك ≈ 50، غريبة جداً ≈ 0."""
+    ref = _reference()
+    if kind + '_Z' not in ref:
+        return 0.0
+    f = features(pieces)
+    if f is None or not np.isfinite(f).all():
+        return 0.0
+    z = (f - ref[kind + '_mu']) / ref[kind + '_sd']
+    d = np.sqrt(((ref[kind + '_Z'] - z) ** 2).sum(1))
+    d = d[d > 1e-9]                     # زخرفة من المرجع نفسه لا تُقارن بنفسها
+    dk = float(np.sort(d)[:K_NN].mean())
+    self_d = ref[kind + '_self']
+    return 100.0 * (1.0 - np.searchsorted(self_d, dk) / len(self_d))
+
+
+MIN_REAL = 10      # أقل من هذا = أغرب من 90% من زخارفك الحقيقية ← مرفوضة
+
+
+def acceptable(pieces, kind):
+    return realism(pieces, kind) >= MIN_REAL
+
+
+# ----------------------------------------------------------------------------
+def _scribble(rng, kind):
+    """زخارف مصطنعة سيئة تشبه ما ظهر في Colab: خربشة، تهشير عشوائي، خطوط متفرقة."""
+    t = rng.integers(3)
+    if t == 0:          # خربشة دوائر متداخلة
+        s = np.cumsum(rng.normal(0, 1.2, (rng.integers(60, 200), 2)), 0)
+        return [(1, s)]
+    if t == 1:          # تهشير بخطوط طويلة متوازية متقطعة (مثل dot 13)
+        a = rng.uniform(0, math.pi)
+        out = []
+        for i in range(rng.integers(6, 14)):
+            o = np.array([math.cos(a + 1.57), math.sin(a + 1.57)]) * i * 1.5
+            L = rng.uniform(8, 20)
+            p = np.array([o, o + L * np.array([math.cos(a), math.sin(a)])])
+            out.append((1, np.vstack([p[0] + (p[1] - p[0]) * x for x in np.linspace(0, 1, 6)])))
+        return out
+    out = []             # خطوط منحنية متفرقة بلا علاقة
+    for i in range(rng.integers(3, 7)):
+        st = rng.uniform(-10, 10, 2)
+        ang = np.cumsum(rng.normal(0, 0.25, 15))
+        out.append((1, st + np.cumsum(np.c_[np.cos(ang), np.sin(ang)] * 1.2, 0)))
+    return out
+
+
+def selftest():
+    motifs = _library_motifs()
+    rng = np.random.default_rng(1)
+    build_reference(motifs, seed=0)
+    for k in KINDS:
+        ms = [m for m in motifs if m['kind'] == k]
+        real = [realism(ms[i]['pieces'], k) for i in rng.choice(len(ms), min(200, len(ms)), replace=False)]
+        fake = [realism(_scribble(rng, k), k) for _ in range(200)]
+        print('%-8s real pass %3.0f%%  median %3.0f | scribbles pass %3.0f%%  median %3.0f' % (
+            k, 100 * np.mean(np.array(real) >= MIN_REAL), np.median(real),
+            100 * np.mean(np.array(fake) >= MIN_REAL), np.median(fake)))
+
+
+def filter_bank(src, dst=None):
+    import motifgen as MG
+    z = np.load(src)
+    co, po, pc, mo = z['coords'], z['piece_off'], z['piece_col'], z['motif_off']
+    keep, stats = [], {k: [0, 0] for k in KINDS}
+    for i, ki in enumerate(z['kind']):
+        k = KINDS[int(ki)]
+        pcs = [(int(pc[j]), co[po[j]:po[j + 1]].astype(np.float64)) for j in range(mo[i], mo[i + 1])]
+        r = realism(pcs, k)
+        stats[k][1] += 1
+        if r >= MIN_REAL:
+            stats[k][0] += 1
+            keep.append((k, pcs, min(float(z['score'][i]), r)))
+    dst = dst or src.replace('.npz', '_filtered.npz')
+    if keep:
+        MG.save_bank(dst, keep)
+    for k, (a, b) in stats.items():
+        print('%-8s kept %5d / %5d' % (k, a, b))
+    print('-> %s' % dst)
+    return dst
+
+
+if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == 'selftest':
+        selftest()
+    elif len(sys.argv) > 2 and sys.argv[1] == 'filter':
+        out = sys.argv[sys.argv.index('-o') + 1] if '-o' in sys.argv else None
+        filter_bank(sys.argv[2], out)
+    else:
+        print(__doc__)

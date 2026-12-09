@@ -70,7 +70,9 @@ Report template (Arabic example):
 
 ## 5. Trained local models (automatic)
 - **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, trained on the user's effective designs): about
-  half the motifs of a karakou/garment design are newly drawn; each is checked, weak ones fall back to library motifs.
+  half the motifs of a terz karakou/garment design are newly drawn. Each must pass machine checks **and** the shape
+  judge (`motif_judge.py`: k-NN against the library's real motifs of the same kind; scribbles are rejected), else a
+  library motif is used. Filter a fresh Colab bank: `python motif_judge.py filter <motif_bank.npz>`.
 - **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, LM Studio or Ollama) understands the request first;
   without it the built-in multilingual parser is used. `understood_by` in the result says which one.
 - Status: `python -c "import brain, motifgen; print(brain.status()); print(motifgen.available())"`.

@@ -239,9 +239,16 @@ def _load_bank():
         if os.path.exists(BANK_PATH):
             z = np.load(BANK_PATH)
             co, po, pc, mo = z['coords'], z['piece_off'], z['piece_col'], z['motif_off']
+            import motif_judge as MJ
+            dropped = 0
             for i, k in enumerate(z['kind']):
                 pcs = [(int(pc[j]), co[po[j]:po[j + 1]].astype(np.float64)) for j in range(mo[i], mo[i + 1])]
-                _bank[KINDS[int(k)]].append(_as_motif(pcs, KINDS[int(k)], float(z['score'][i])))
+                kind = KINDS[int(k)]
+                if not MJ.acceptable(pcs, kind):     # حَكَم الشكل: لا تشبه زخارف المكتبة ← لا تُستعمل
+                    dropped += 1
+                    continue
+                _bank[kind].append(_as_motif(pcs, kind, float(z['score'][i])))
+            _bank['_dropped'] = dropped
     return _bank
 
 
@@ -264,7 +271,7 @@ def _as_motif(pcs, kind, score):
             'clean': True, 'fill': 0.5, 'cx': 0.0, 'cy': 0.0, 'generated': True, 'score': round(score)}
 
 
-def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.9, fresh=False):
+def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.75, fresh=False):
     """زخرفة جديدة بصيغة زخارف المكتبة: من البنك (فوري) أو من النموذج (بطيء على المعالج). None إن لم يتوفر."""
     rng = np.random.default_rng(seed)
     bank = _load_bank().get(kind) or []
@@ -277,9 +284,12 @@ def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.9, fresh=F
         return None
     prompt = [BOS, KIND0 + KINDS.index(kind), size_token(size_mm)]
     best = None
+    import motif_judge as MJ
     for toks in model.sample(prompt, n=n, temperature=temperature, rng=rng):
         pcs = detokenize(toks)
         sc, _ = score_motif(pcs, size_mm)
+        if sc >= 60 and not MJ.acceptable(pcs, kind):
+            sc = 0                                   # صالحة للماكينة لكن شكلها غريب عن زخارفك
         if best is None or sc > best[0]:
             best = (sc, pcs)
     if not best or best[0] < 60:
