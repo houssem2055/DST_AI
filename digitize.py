@@ -38,8 +38,8 @@ def _to_png_windows(path):
     return out
 
 
-def load_image(path, max_px=700):
-    """يعيد مصفوفة (H,W,3) uint8. الشفافية تصبح بيضاء."""
+def load_image(path, max_px=700, min_px=500):
+    """يعيد مصفوفة (H,W,3) uint8 بأي دقة: الكبيرة تُصغّر، والصغيرة تُكبّر بنعومة. الشفافية تصبح بيضاء."""
     import tkinter as tk
     ext = os.path.splitext(path)[1].lower()
     src = path if ext in ('.png', '.gif', '.ppm', '.pgm') else _to_png_windows(path)
@@ -63,7 +63,40 @@ def load_image(path, max_px=700):
                 os.remove(src)
             except OSError:
                 pass
-    return np.stack([(arr >> 16) & 255, (arr >> 8) & 255, arr & 255], axis=2).astype(np.uint8)
+    rgb = np.stack([(arr >> 16) & 255, (arr >> 8) & 255, arr & 255], axis=2).astype(float)
+    m = max(rgb.shape[:2])
+    if m < min_px:   # صورة صغيرة/ضعيفة الدقة: تكبير ناعم (bicubic) لحواف أنعم
+        f = min_px / m
+        rgb = np.stack([ndimage.zoom(rgb[..., c], f, order=3) for c in range(3)], axis=2)
+    return rgb.clip(0, 255).astype(np.uint8)
+
+
+def _seg_dist(p, a, b):
+    ab = b - a
+    t = np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
+    return np.linalg.norm(p - (a + t * ab))
+
+
+def auto_colors(rgb, max_k=8, merge_dist=55.0, min_share=0.03, between=35.0):
+    """اختيار عدد ألوان الخيوط تلقائياً: 8 مجموعات ← دمج المتقاربة ← حذف النادرة
+    وحذف ألوان الحواف الممزوجة (التي تقع بين لونين رئيسيين أو بين لون والخلفية)."""
+    labels, C = quantize(rgb, max_k)
+    img = rgb.astype(float)
+    bg = np.median(np.concatenate([img[:3, :3].reshape(-1, 3), img[-3:, -3:].reshape(-1, 3)]), axis=0)
+    counts = np.array([(labels == j).sum() for j in range(len(C))], float)
+    kept = []
+    for j in np.argsort(-counts):
+        if counts[j] / counts.sum() < min_share:
+            continue
+        if any(np.linalg.norm(C[j] - C[k]) < merge_dist for k in kept):
+            continue
+        refs = [bg] + [C[k] for k in kept]
+        if any(_seg_dist(C[j], refs[x], refs[y]) < between
+               for x in range(len(refs)) for y in range(x + 1, len(refs))):
+            continue
+        kept.append(j)
+    kept = kept[:12] or [int(np.argmax(counts))]
+    return len(kept), C[kept]
 
 
 # ----------------------------------------------------------------------------
@@ -167,7 +200,15 @@ def signed_area(P):
 def image_to_pattern(rgb, width_mm, ncolors=3, fabric='woven', density='normal', outline=False,
                      min_area=4.0):
     import designer as dz
-    labels, C = quantize(rgb, ncolors)
+    if not ncolors:   # تلقائي: نستعمل الألوان الرئيسية فقط ونلحق ألوان الحواف بأقربها
+        _, C = auto_colors(rgb)
+        lab0, _ = quantize(rgb, 1)
+        fg = lab0 >= 0
+        X = ndimage.median_filter(rgb, size=(3, 3, 1)).astype(float)[fg]
+        labels = -np.ones(lab0.shape, int)
+        labels[fg] = np.argmin(((X[:, None, :] - C[None]) ** 2).sum(2), axis=1)
+    else:
+        labels, C = quantize(rgb, ncolors)
     H, W = labels.shape
     px = width_mm / W
     sp, slen, pull, ul = dz.fabric_params(fabric, density)

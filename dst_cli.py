@@ -70,37 +70,28 @@ def stats(pat):
 
 
 def cmd_design(a):
-    req = K.understand(a.text)
-    if req is not None and not a.simple:
-        if a.width:
-            req['width'] = a.width * 10
-        if a.height:
-            req['height'] = a.height * 10
-        if a.no_guides:
-            req['guides'] = False
-        lib = L.Library(lib_root(a)).build()
-        pat, meta, summary = K.generate(lib, req, a.seed)
-        chk = verify(pat, fabric=a.fabric or 'velvet', metallic=req.get('color') in ('gold', 'silver'))
-        info = {'check': chk, 'mode': 'karakou', 'part': req['part'], 'seed': meta['seed'], 'summary': summary,
-                'request': {k: v for k, v in req.items()}}
-    else:
-        spec = dz.understand(a.text)
-        if a.width:
-            spec['size_mm'] = a.width * 10
-        if not spec['elements']:
-            out({'ok': False, 'error': 'لم أفهم الوصف', 'hint': 'اذكر شكلاً (قلب، نجمة...) أو قطعة (رقبة، كم، ضفيرة، ظهر)'})
-            return 1
-        fabric = R.fabric_from_text(a.text, a.fabric or 'woven')
-        pat, warns = dz.build_pattern(spec, font=a.font, density=a.density, fabric=fabric)
-        heights = [e.pop('_height_mm') for e in spec['elements'] if e.get('_height_mm')]
-        chk = verify(pat, text_heights=heights, metallic=R.metallic_from_text(a.text), fabric=fabric)
-        info = {'check': chk, 'mode': 'simple', 'summary': dz.describe(spec), 'warnings': warns, 'spec': spec}
+    import brain
+    lib = None
+    if not a.simple:
+        u = brain.understand(a.text, use_llm=not a.no_llm)
+        if u and u['mode'] == 'karakou':
+            lib = L.Library(lib_root(a)).build()
+    text = a.text
+    pat, summary, name, info = brain.make(text, lib, a.seed, font=a.font, density=a.density, fabric=a.fabric,
+                                          guides=not a.no_guides, use_llm=not a.no_llm, size_cm=a.width)
+    if pat is None:
+        out({'ok': False, 'error': summary})
+        return 1
     path = save(pat, a.output)
-    info.update(ok=True, file=path, **stats(pat))
+    chk = info.pop('check')
+    res = {'ok': True, 'mode': info['mode'], 'understood_by': info['how'], 'summary': summary, 'file': path,
+           'seed': info.get('seed'), 'fabric': a.fabric or info.get('fabric'),
+           'check': {'ok': chk['ok'], 'stats': chk['stats'], 'issues': [{'level': l, 'message': m} for l, m in chk['issues']]},
+           **stats(pat)}
     if a.png:
         png(pat, a.png)
-        info['preview'] = os.path.abspath(a.png)
-    out(info)
+        res['preview'] = os.path.abspath(a.png)
+    out(res)
     return 0
 
 
@@ -159,6 +150,7 @@ def main():
     d.add_argument('--no-guides', action='store_true', help='بدون إطار وخط وسط')
     d.add_argument('--font', default='Arial')
     d.add_argument('--density', default='normal', choices=['light', 'normal', 'dense'])
+    d.add_argument('--no-llm', action='store_true', help='لا تستعمل نموذج Ollama حتى لو كان مثبتاً')
     d.add_argument('--fabric', choices=list(R.FABRICS), help='نوع القماش (الافتراضي: من النص أو woven؛ velvet للكاراكو)')
     d.set_defaults(fn=cmd_design)
     im = sub.add_parser('image', help='من صورة إلى تصميم (PNG/JPG/BMP/GIF...)')

@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""
+الموجّه الذكي: يأخذ أي طلب (أي لغة أو لهجة) ويقرر:
+  - karakou : قطعة كاراكو من مكتبتك (رقبة، كم، ضفيرة، ظهر، سروال)
+  - simple  : أشكال وكتابة
+ويستعمل نموذج ذكاء محلي (Ollama) تلقائياً إن كان مثبتاً ومشغّلاً — وإلا القواعد المدمجة (lexicon.py).
+كل شيء على الجهاز: Ollama يعمل على 127.0.0.1 فقط.
+"""
+import json
+import urllib.request
+
+import designer as dz
+import karakou as K
+import rules as R
+
+OLLAMA = 'http://127.0.0.1:11434'
+# نماذج مقترحة حسب قوة الجهاز (بدون كرت NVIDIA: 3–4 مليار معامل هي الأنسب)
+PREFERRED_MODELS = ['gemma3:4b', 'qwen2.5:3b', 'qwen2.5:7b', 'gemma3:12b', 'llama3.2:3b', 'qwen3:4b']
+
+SYSTEM = """You turn ANY embroidery request, written in ANY language or dialect (Arabic, Algerian/Moroccan darija,
+Egyptian, Gulf, French, English, Spanish, Turkish, German, Amazigh/Berber transliterations...), into JSON only.
+
+Two modes:
+1) KARAKOU garment piece built from the user's design library (Algerian karakou embroidery):
+{"mode":"karakou","part":"neck|sleeve|dfara|back|trousers","width_cm":number|null,"height_cm":number|null,
+ "motifs":{"flower":0-3,"leaf":0-3,"dot":0-3,"swirl":0-3},   // 0 = none, 1 = normal, 3 = a lot
+ "density":"simple|normal|dense","color":COLOR|null,"accent":COLOR|null,"fabric":FABRIC|null,
+ "like_file":string|null,"guides":true|false}
+  neck = رقبة/col/encolure/yaka, sleeve = كم/manche, dfara = ضفيرة/braid/border/galon, back = ظهر/dos, trousers = سروال/pantalon.
+
+2) SIMPLE shapes and lettering:
+{"mode":"simple","size_mm":number|null,"layout":"row|nested|column","text_pos":"below|above"|null,"fabric":FABRIC|null,
+ "elements":[{"type":"shape","shape":SHAPE,"color":COLOR,"fill":bool,"outline":bool,"outline_color":COLOR|null,
+              "points":int,"count":int} | {"type":"text","text":"exact text in its original language/script","color":COLOR}]}
+  For "nested" list the OUTER shape first.
+
+SHAPE: %s
+COLOR: %s
+FABRIC: %s
+Reply with one JSON object and nothing else."""
+
+
+def ollama_models(timeout=0.6):
+    try:
+        data = json.loads(urllib.request.urlopen(OLLAMA + '/api/tags', timeout=timeout).read())
+        return [m['name'] for m in data.get('models', [])]
+    except Exception:
+        return []
+
+
+def pick_model(models, wanted=None):
+    if wanted and any(m == wanted or m.startswith(wanted + ':') for m in models):
+        return wanted
+    for w in PREFERRED_MODELS:
+        if w in models:
+            return w
+    return models[0] if models else None
+
+
+def _ask_llm(text, model, timeout=180):
+    prompt = SYSTEM % (sorted(set(dz.SHAPES.values())), sorted(dz.COLORS), list(R.FABRICS))
+    body = json.dumps({'model': model, 'system': prompt, 'prompt': text, 'format': 'json', 'stream': False,
+                       'options': {'temperature': 0}}).encode()
+    req = urllib.request.Request(OLLAMA + '/api/generate', body, {'Content-Type': 'application/json'})
+    return json.loads(json.loads(urllib.request.urlopen(req, timeout=timeout).read())['response'])
+
+
+def _from_llm(j):
+    mode = j.get('mode')
+    fabric = j.get('fabric') if j.get('fabric') in R.FABRICS else None
+    if mode == 'karakou' and j.get('part') in ('neck', 'sleeve', 'dfara', 'back', 'trousers'):
+        req = K.understand({'neck': 'رقبة', 'sleeve': 'كم', 'dfara': 'ضفيرة', 'back': 'ظهر', 'trousers': 'سروال'}[j['part']])
+        if j.get('width_cm'):
+            req['width'] = float(j['width_cm']) * 10
+        if j.get('height_cm'):
+            req['height'] = float(j['height_cm']) * 10
+        base = {'flower': 3, 'leaf': 4, 'dot': 2, 'swirl': 1}
+        for k, v in (j.get('motifs') or {}).items():
+            if k in base and isinstance(v, (int, float)):
+                req['weights'][k] = 0 if v <= 0 else base[k] * (1 if v < 2 else 3)
+        req['density'] = {'simple': 0.30, 'normal': 0.45, 'dense': 0.55}.get(j.get('density'), 0.45)
+        for key in ('color', 'accent'):
+            if j.get(key) in dz.COLORS:
+                req[key] = j[key]
+        if j.get('like_file'):
+            req['only_src'] = str(j['like_file'])
+        if j.get('guides') is False:
+            req['guides'] = False
+        return {'mode': 'karakou', 'req': req, 'fabric': fabric or 'velvet'}
+    if mode == 'simple':
+        spec = {'size_mm': j.get('size_mm'), 'layout': j.get('layout') if j.get('layout') in ('row', 'nested', 'column') else 'row',
+                'text_pos': j.get('text_pos'), 'elements': []}
+        for e in j.get('elements') or []:
+            if e.get('type') == 'text' and e.get('text'):
+                spec['elements'].append({'type': 'text', 'text': str(e['text']), 'color': e.get('color')})
+            elif e.get('shape') in dz.SHAPE_AR:
+                spec['elements'].append({k: e[k] for k in ('shape', 'color', 'fill', 'outline', 'outline_color', 'points', 'count')
+                                         if e.get(k) is not None} | {'type': 'shape'})
+        if spec['elements']:
+            return {'mode': 'simple', 'spec': dz.finalize(spec), 'fabric': fabric}
+    return None
+
+
+def understand(text, use_llm=True, model=None):
+    """يعيد dict: mode, req|spec, fabric, metallic, how, note"""
+    out, note = None, ''
+    if use_llm:
+        models = ollama_models()
+        m = pick_model(models, model)
+        if m:
+            try:
+                out = _from_llm(_ask_llm(text, m))
+                if out:
+                    out['how'] = 'نموذج الذكاء المحلي (%s)' % m
+            except Exception as ex:
+                note = '(تعذر استعمال النموذج المحلي %s: %s — استعملت الفهم المدمج)' % (m, ex)
+    if out is None:
+        req = K.understand(text)
+        if req is not None:
+            out = {'mode': 'karakou', 'req': req, 'fabric': R.fabric_from_text(text, 'velvet')}
+        else:
+            spec = dz.understand(text)
+            if spec['elements']:
+                out = {'mode': 'simple', 'spec': spec, 'fabric': R.fabric_from_text(text, 'woven')}
+        if out:
+            out['how'] = 'الفهم المدمج (قاموس متعدد اللغات)'
+    if out:
+        out['metallic'] = R.metallic_from_text(text)
+        out['note'] = note
+        if out.get('fabric') is None:
+            out['fabric'] = R.fabric_from_text(text, 'velvet' if out['mode'] == 'karakou' else 'woven')
+    return out
+
+
+def status():
+    models = ollama_models()
+    if not models:
+        return 'النموذج المحلي: غير مثبت (الفهم المدمج يعمل بـ 9 لغات ولهجات)'
+    return 'النموذج المحلي: %s ✔' % pick_model(models)
+
+
+def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None, guides=True, use_llm=True,
+         size_cm=None, model=None):
+    """من أي طلب إلى تصميم جاهز ومفحوص. يعيد (pattern, summary, name, info)."""
+    u = understand(text, use_llm, model)
+    if not u:
+        return None, ('لم أفهم الطلب 🤔 اكتب ما تريد ببساطة، مثلاً: «رقبة 38 سم بورود» أو «قلب أحمر وتحته كلمة "Sara"».\n'
+                      'أفهم العربية والدارجة والفرنسية والإنجليزية والإسبانية والتركية والألمانية والإيطالية.'), None, None
+    fab = fabric or u['fabric']
+    heights = []
+    if u['mode'] == 'karakou':
+        if lib is None:
+            raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
+        req = u['req']
+        req['guides'] = bool(guides) and req.get('guides', True)
+        if size_cm:
+            req['width'], req['height'] = size_cm * 10, None
+        pat, meta, summary = K.generate(lib, req, seed)
+        summary += '\n(رقم التصميم: %d)' % meta['seed']
+        name = '%s_%d' % (req['part'], meta['seed'])
+        u['seed'] = meta['seed']
+    else:
+        spec = u['spec']
+        if size_cm:
+            spec['size_mm'] = max(10.0, min(400.0, size_cm * 10))
+        pat, warns = dz.build_pattern(spec, font=font, density=density, fabric=fab)
+        heights = [e.pop('_height_mm') for e in spec['elements'] if e.get('_height_mm')]
+        summary = dz.describe(spec) + ('\n' + '\n'.join(warns) if warns else '')
+        words = [e.get('text') or e.get('shape') for e in spec['elements']]
+        name = '_'.join(w for w in words if w)[:30] or 'design'
+    fixed = R.autofix(pat)
+    chk = R.check(pat, text_heights=heights, metallic=u['metallic'], fabric=fab)
+    rep = R.report_text(chk)
+    if fixed:
+        rep += '\n🔧 أُصلحت %d غرزة تلقائياً.' % fixed
+    u['check'] = chk
+    head = ('%s\n' % u['note'] if u['note'] else '') + 'فهمت (%s):\n' % u['how']
+    return pat, head + summary + '\n' + rep, name, u

@@ -111,6 +111,37 @@ STOP = {norm(w) for w in ['و', 'مع', 'لون', 'باللون', 'بلون', '�
                           'بخط', 'على', 'شكل', 'تصميم', 'صمم', 'design', 'make', 'draw', 'ارسم', 'اريد', 'بدي', 'عايز']}
 
 
+
+POST_COLOR = set()   # ألوان تأتي بعد الاسم (فرنسي/إسباني/إيطالي)
+
+
+def _merge_lexicon():
+    """إضافة اللغات واللهجات من lexicon.py"""
+    import lexicon as LX
+    for k, ws in LX.SHAPES.items():
+        for w in ws:
+            SHAPES.setdefault(norm(w), k)
+    for table in (LX.COLORS, LX.COLORS_EXTRA):
+        for k, ws in table.items():
+            for w in ws:
+                COLOR_WORDS.setdefault(norm(w), k)
+    POST_COLOR.update(norm(w) for w in LX.POST_NOUN_COLORS)
+    for target, src in ((FILL_WORDS, LX.FILL), (HOLLOW_WORDS, LX.HOLLOW), (OUTLINE_WORDS, LX.OUTLINE),
+                        (TEXT_WORDS, LX.TEXT), (IN_PREP, LX.IN_PREP), (IN_PRON, LX.IN_PRON), (BESIDE, LX.BESIDE),
+                        (ABOVE, LX.ABOVE), (BELOW, LX.BELOW), (POINT_WORDS, LX.POINTS)):
+        target.update(norm(w) for w in src)
+    for v, ws in ((50, LX.SMALL), (80, LX.MEDIUM), (120, LX.LARGE)):
+        for w in ws:
+            SIZE_WORDS.setdefault(norm(w), v)
+    for w in LX.UNITS_CM:
+        UNITS.setdefault(norm(w), 10.0)
+    for v, ws in LX.NUMBERS.items():
+        for w in ws:
+            NUM_WORDS.setdefault(norm(w), v)
+
+
+_merge_lexicon()
+
 def _variants(t):
     """(الكلمة بعد إزالة السوابق مثل و/ب/ال، هل هي مثنى)"""
     out = [(t, False)]
@@ -241,7 +272,7 @@ def understand(text):
             if expect_outline is not None:
                 expect_outline['outline_color'] = col
                 expect_outline = None
-            elif _is_arabic(r) and le is not None and 'color' not in le:
+            elif (_is_arabic(r) or t in POST_COLOR) and le is not None and 'color' not in le:
                 le['color'] = col
             elif _is_arabic(r) and le is None:
                 pending_color = col

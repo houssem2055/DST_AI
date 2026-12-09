@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)
 import numpy as np
 import designer as dz
 import embroidery_engine as eng
+import brain
 import digitize as DG
 import karakou as K
 import library as L
@@ -92,6 +93,8 @@ def pattern_from_dst(path):
             p.cmds.append(('S', x / 10, -y / 10))
         elif c == pe.JUMP:
             p.cmds.append(('J', x / 10, -y / 10))
+        elif c == pe.TRIM:
+            p.cmds.append(('T',))
         elif c == pe.COLOR_CHANGE:
             ci += 1
             p.cmds.append(('C',))
@@ -272,7 +275,7 @@ class KarakouTab(tk.Frame):
         self.req = None
         self.seed = None
         side = side_panel(self)
-        tk.Label(side, text='اطلب قطعة كاراكو بكلماتك:', bg=BG).pack(anchor='e', pady=(4, 4))
+        tk.Label(side, text='اطلب أي تصميم بأي لغة أو لهجة:', bg=BG).pack(anchor='e', pady=(4, 4))
         self.txt = text_box(side, KARAKOU_EXAMPLES[0])
         self.txt.pack(fill='x')
         self.txt.bind('<Control-Return>', lambda e: (self.design(), 'break')[1])
@@ -308,37 +311,26 @@ class KarakouTab(tk.Frame):
             self.app.load_library()
 
     def design(self, new_seed=True):
-        text = self.txt.get('1.0', 'end').strip()
-        req = K.understand(text)
-        if req is None:
-            self.pv.msg.config(text='لم أجد اسم القطعة. اكتب مثلاً: رقبة، كم، ضفيرة، ظهر، سروال.\n'
-                                    '(للأشكال البسيطة مثل القلب والنجمة استعمل تبويب «أشكال وكتابة»)')
+        self.text = self.txt.get('1.0', 'end').strip()
+        if not self.text:
             return
-        if not self.app.lib:
-            self.pv.msg.config(text='⏳ المكتبة ما زالت تُفهرس، انتظر قليلاً...')
-            return
-        req['guides'] = self.guides.get()
-        self.req = req
-        if new_seed or self.seed is None:
-            self.seed = None
+        self.seed = None
         self._run()
 
     def another(self):
-        if self.req is None:
+        if not getattr(self, 'text', None):
             self.design()
             return
         self.seed = None
         self._run()
 
     def _run(self):
-        self.pv.msg.config(text='⏳ أركّب التصميم من زخارف مكتبتك...')
-        req, lib = dict(self.req), self.app.lib
+        self.pv.msg.config(text='⏳ أفهم الطلب وأركّب التصميم...')
+        text, lib, guides = self.text, self.app.lib, self.guides.get()
 
         def work():
             try:
-                pat, meta, summary = K.generate(lib, req, self.seed)
-                chk = Preview.verify(pat, fabric='velvet', metallic=req.get('color') in ('gold', 'silver'))
-                res = (pat, summary + '\n(رقم التصميم: %d)\n' % meta['seed'] + chk, '%s_%d' % (req['part'], meta['seed']))
+                res = brain.make(text, lib, self.seed, guides=guides)[:3]
             except Exception as ex:
                 res = (None, 'حدث خطأ: %s' % ex, None)
             self.after(0, done, res)
@@ -424,6 +416,7 @@ class LibraryTab(tk.Frame):
 class SimpleTab(tk.Frame):
     def __init__(self, master, app):
         super().__init__(master, bg=BG)
+        self.app = app
         side = side_panel(self)
         tk.Label(side, text='اكتب ما تريد تطريزه بكلمات بسيطة:', bg=BG).pack(anchor='e', pady=(4, 4))
         self.txt = text_box(side, SIMPLE_EXAMPLES[0])
@@ -474,33 +467,16 @@ class SimpleTab(tk.Frame):
         size = self.size_var.get().strip().replace(',', '.')
 
         def work():
-            how, spec, note = 'الفهم المدمج', None, ''
-            if use_ai:
-                if dz.ollama_available():
-                    try:
-                        spec = dz.understand_with_llm(text, model)
-                        how = 'النموذج المحلي ' + model
-                    except Exception as ex:
-                        note = '(تعذر استعمال النموذج المحلي: %s — استعملت الفهم المدمج)\n' % ex
-                else:
-                    note = '(Ollama غير مشغّل على هذا الجهاز — استعملت الفهم المدمج)\n'
-            if spec is None:
-                spec = dz.understand(text)
+            size_cm = None
             if size:
                 try:
-                    spec['size_mm'] = max(10.0, min(400.0, float(size) * 10))
+                    size_cm = float(size)
                 except ValueError:
                     pass
-            if not spec['elements']:
-                return None, note + 'لم أفهم ما الشكل المطلوب 🤔 جرّب مثلاً: «قلب أحمر داخل دائرة زرقاء».', None
-            pat, warns = dz.build_pattern(spec, font=font, density=dens, fabric=fabric)
-            heights = [e['_height_mm'] for e in spec['elements'] if e.get('_height_mm')]
-            warns.append(Preview.verify(pat, text_heights=heights, metallic=metallic, fabric=fabric))
-            words = [e.get('text') or e.get('shape') for e in spec['elements']]
-            summary = note + 'فهمت (%s):\n%s' % (how, dz.describe(spec))
-            if warns:
-                summary += '\n' + '\n'.join(warns)
-            return pat, summary, '_'.join(w for w in words if w)[:30] or 'design'
+            pat, summary, name, info = brain.make(text, self.app.lib, None, font=font, density=dens,
+                                                  fabric=None if fabric == 'woven' else fabric, use_llm=use_ai or True,
+                                                  size_cm=size_cm, model=model or None)
+            return pat, summary, name
 
         def run():
             try:
@@ -582,6 +558,9 @@ class App(tk.Tk):
         tk.Label(head, text='✂  مصمم التطريز الذكي', font=('Segoe UI', 17, 'bold'), bg=BG, fg=ACCENT).pack(side='right')
         self.status = tk.Label(head, text='', bg=BG, fg='#666')
         self.status.pack(side='left')
+        self.ai = tk.Label(head, text='', bg=BG, fg='#0f766e')
+        self.ai.pack(side='left', padx=20)
+        threading.Thread(target=lambda: self.after(0, self.ai.config, {'text': brain.status()}), daemon=True).start()
         nb = ttk.Notebook(self)
         nb.pack(fill='both', expand=True)
         self.k_tab = KarakouTab(nb, self)

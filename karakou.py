@@ -33,6 +33,23 @@ DENSE = {dz.norm(w): v for v, ws in ((0.30, ['بسيط', 'بسيطة', 'خفيف
 GUIDE_WORDS = {dz.norm(w) for w in ['اطار', 'إطار', 'frame', 'guide', 'خط الوسط']}
 
 
+
+def _merge_lexicon():
+    import lexicon as LX
+    for k, ws in LX.PARTS.items():
+        for w in ws:
+            PART_LOOKUP.setdefault(dz.norm(w), k)
+    for k, ws in LX.KINDS.items():
+        for w in ws:
+            KIND_LOOKUP.setdefault(dz.norm(w), k)
+    NO_WORDS.update(dz.norm(w) for w in LX.NO)
+    for v, ws in LX.DENSE.items():
+        for w in ws:
+            DENSE.setdefault(dz.norm(w), v)
+
+
+_merge_lexicon()
+
 def understand(text):
     """يعيد dict للطلب، أو None إن لم يكن طلب قطعة كاراكو."""
     raw = re.findall(r'[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+|\d+(?:[.,]\d+)?|[^\W\d_]+', text)

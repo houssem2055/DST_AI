@@ -32,6 +32,15 @@ METALLIC_SPM = (650, 750)  # Madeira: سرعة الماكينة مع الخيط 
 # spacing: تباعد صفوف التعبئة (مم)، stitch: طول غرزة التعبئة، pull: تعويض الشد (مم لكل طرف)
 # underlay: 'light' | 'normal' | 'heavy'
 # ----------------------------------------------------------------------------
+# ---- حدود الماكينة (انظر docs/MACHINE_GUIDE.md) ----
+NEEDLES = 12                 # عدد الإبر في ماكينة صناعية شائعة (Tajima/Brother/SWF: 6–15)
+HOOPS = [(100, 100), (130, 180), (200, 200), (300, 300), (360, 360), (400, 450), (500, 360)]  # أطر شائعة (مم)
+MAX_HOOP = (500, 400)        # أكبر مجال تطريز شائع في رأس صناعي (تقريبي)
+UNTRIMMED_JUMP = 8.0         # قفزة أطول من هذا بدون قص = خيط معلّق يجب قصه يدوياً
+LOCK_MAX = 1.5               # غرز الربط (tie-in) بعد القص يجب أن تكون قصيرة
+LOCK_COUNT = 2
+SPM = 750                    # سرعة متوسطة واقعية لحساب الوقت (القصوى 1000–1200)
+
 FABRICS = {
     'woven':   {'ar': 'قماش منسوج ثابت (قطن، كتان، جينز)', 'spacing': 0.40, 'stitch': 4.0, 'pull': 0.15, 'underlay': 'normal',
                 'tip': 'مثبّت (backing) قابل للقص أو للنزع حسب الوزن.'},
@@ -101,6 +110,10 @@ def check(pat, text_heights=None, metallic=False, fabric='woven'):
     long_ = int((L > MAX_STITCH).sum())
     over_split = int((L > SATIN_SPLIT + 0.01).sum())
     trims = sum(1 for c in pat.cmds if c[0] == 'T')
+    jr = 0
+    for c in (pat.cmds if not trims else ()):      # قص مشفر كقفزات متتالية (DST خام)
+        jr = jr + 1 if c[0] == 'J' else 0
+        trims += jr == TRIM_JUMPS
     changes = sum(1 for c in pat.cmds if c[0] == 'C')
     colors = len(pat.colors)
     distinct = len(set(pat.colors))
@@ -137,13 +150,55 @@ def check(pat, text_heights=None, metallic=False, fabric='woven'):
         if mshort > 0.2 * max(len(L), 1):
             issues.append(('warn', 'كثير من الغرز أقصر من %.0f مم — غير مناسب للخيط المعدني (Wilcom).' % METALLIC_MIN_STITCH))
 
+    # ---- حدود الماكينة ----
+    if distinct > NEEDLES:
+        issues.append(('warn', 'التصميم يستعمل %d لوناً مختلفاً وماكينتك فيها %d إبرة — ستحتاج تبديل خيوط يدوياً أثناء التطريز.' % (distinct, NEEDLES)))
+    if n:
+        x0, y0, x1, y1 = pat.bounds()
+        w, h = x1 - x0, y1 - y0
+        hoop = next(((a, b) for a, b in HOOPS if (w + 20 <= a and h + 20 <= b) or (w + 20 <= b and h + 20 <= a)), None)
+        if hoop is None:
+            issues.append(('warn',
+                           'المقاس %.0f×%.0f مم أكبر من الأطر الشائعة — يلزم إطار كبير/ماكينة حدود (border) أو تقسيم التصميم.' % (w, h)))
+        else:
+            issues.append(('info', 'الإطار المناسب: %d×%d مم أو أكبر (مع هامش 10 مم من كل جهة).' % hoop))
+    # قفزات طويلة بدون قص + غرز ربط بعد كل قص/تغيير لون
+    floats, unlocked, pos, after_cut, jump_from, run, jn = 0, 0, None, True, None, [], 0
+    for c in pat.cmds:
+        k = c[0]
+        if k == 'J':
+            if jump_from is None:
+                jump_from = pos
+            jn += 1
+            if jn >= TRIM_JUMPS:      # الماكينة تقص عند 3 قفزات متتالية (DST jump code)
+                after_cut, run = True, []
+            pos = (c[1], c[2])
+        elif k in ('T', 'C'):
+            after_cut, jump_from, run = True, None, []
+        elif k == 'S':
+            p = (c[1], c[2])
+            if jump_from is not None and not after_cut and math.hypot(p[0] - jump_from[0], p[1] - jump_from[1]) > UNTRIMMED_JUMP:
+                floats += 1
+            jump_from, jn = None, 0
+            if after_cut and pos is not None:
+                run.append(math.hypot(p[0] - pos[0], p[1] - pos[1]))
+                if len(run) >= LOCK_COUNT + 1:
+                    if not any(d <= LOCK_MAX for d in run[1:]):
+                        unlocked += 1
+                    after_cut, run = False, []
+            pos = p
+    if floats:
+        issues.append(('warn', '%d قفزة أطول من %.0f مم بدون قص — خيط معلّق فوق القماش (يُقص يدوياً أو قد يعلق بالقدم الضاغطة).' % (floats, UNTRIMMED_JUMP)))
+    if unlocked > 2:
+        issues.append(('warn', '%d بداية بعد قص بدون غرز ربط قصيرة — الخيط قد ينسلّ من الإبرة عند البدء.' % unlocked))
+
     f = FABRICS.get(fabric)
     if f:
         issues.append(('info', 'القماش: %s — %s' % (f['ar'], f['tip'])))
     issues.append(('info', 'القص: كل 3 قفزات متتالية = قص. تأكد أن إعداد الماكينة (DST jump code) على 3.'))
 
     stats = {'stitches': n, 'trims': trims, 'color_changes': changes, 'colors': colors,
-             'short_stitches': short, 'long_stitches': long_, 'minutes': round(n / 700.0, 1)}
+             'short_stitches': short, 'long_stitches': long_, 'minutes': round(n / SPM + changes * 0.1 + trims * 0.07, 1)}
     ok = not any(l == 'error' for l, _ in issues)
     return {'ok': ok, 'issues': issues, 'stats': stats}
 
@@ -152,7 +207,7 @@ def report_text(res):
     icons = {'error': '⛔', 'warn': '⚠', 'info': 'ℹ'}
     s = res['stats']
     head = '✔ فحص الماكينة: سليم' if res['ok'] else '⛔ فحص الماكينة: توجد أخطاء'
-    lines = [head + ' — %d غرزة، %d قص، %d تغيير لون' % (s['stitches'], s['trims'], s['color_changes'])]
+    lines = [head + ' — %d غرزة، %d قص، %d تغيير لون، ≈ %.0f دقيقة' % (s['stitches'], s['trims'], s['color_changes'], s['minutes'])]
     for lvl, msg in res['issues']:
         if lvl != 'info':
             lines.append('%s %s' % (icons[lvl], msg))
