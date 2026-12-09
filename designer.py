@@ -723,8 +723,7 @@ def layout(spec, font='Arial'):
         objs.append((rr, e))
         if e['type'] == 'text':
             _, ty0, _, ty1 = eng.rings_bbox(rr)
-            if ty1 - ty0 < 6:
-                warnings.append('تنبيه: ارتفاع النص «%s» %.1f مم فقط — صغير على التطريز، كبّر المقاس.' % (e['text'], ty1 - ty0))
+            e['_height_mm'] = ty1 - ty0
     return objs, warnings
 
 
@@ -734,10 +733,19 @@ def layout(spec, font='Arial'):
 DENSITY = {'light': 0.5, 'normal': 0.4, 'dense': 0.33}
 
 
-def build_pattern(spec, font='Arial', density='normal'):
+DENS_FACTOR = {'light': 1.15, 'normal': 1.0, 'dense': 0.85}
+
+
+def fabric_params(fabric='woven', density='normal'):
+    import rules
+    f = rules.FABRICS.get(fabric, rules.FABRICS['woven'])
+    return f['spacing'] * DENS_FACTOR.get(density, 1.0), f['stitch'], f['pull'], f['underlay']
+
+
+def build_pattern(spec, font='Arial', density='normal', fabric='woven'):
     objs, warnings = layout(spec, font)
     pat = eng.Pattern()
-    sp = DENSITY.get(density, 0.4)
+    sp, slen, pull, ul = fabric_params(fabric, density)
     size = spec['size_mm']
     for k, (rings, e) in enumerate(objs):
         col = COLORS[e['color']][0]
@@ -745,10 +753,10 @@ def build_pattern(spec, font='Arial', density='normal'):
         fill = is_text or e.get('fill', True)
         angle = 60 if is_text else (45 if k % 2 == 0 else 135)
         style = e.get('outline_style', 'satin')
-        width = max(1.2, min(4.0, size * 0.025)) * (1.8 if style == 'thick' else 1)
+        width = min(10.0, max(1.2, min(4.0, size * 0.025)) * (1.8 if style == 'thick' else 1) + 2 * pull)  # Wilcom: ساتان ≤ 10 مم
         if fill:
             pat.set_color(col)
-            eng.fill_rings(pat, rings, angle=angle, spacing=sp)
+            eng.fill_rings(pat, rings, angle=angle, spacing=sp, stitch_len=slen, underlay=ul, pull=pull)
         if (not fill) or e.get('outline'):
             ocol = COLORS[e.get('outline_color') or ('black' if fill else e['color'])][0]
             if fill and not e.get('outline_color') and ocol == col:
@@ -766,55 +774,7 @@ def build_pattern(spec, font='Arial', density='normal'):
 # ============================================================================
 # 8) تحويل صورة (PNG/GIF) إلى تطريز
 # ============================================================================
-def image_pattern(pixels_rgb, width_mm, ncolors=3, density='normal'):
-    """pixels_rgb: مصفوفة numpy (H,W,3)."""
-    import numpy as np
-    img = pixels_rgb.astype(float)
-    H, W, _ = img.shape
-    corners = np.array([img[0, 0], img[0, -1], img[-1, 0], img[-1, -1]])
-    bg = np.median(corners, axis=0)
-    fg = np.linalg.norm(img - bg, axis=2) > 60
-    if fg.sum() < 20:
-        raise ValueError('لم أجد رسماً واضحاً في الصورة (الخلفية يجب أن تكون بلون واحد).')
-    X = img[fg]
-    k = max(1, min(ncolors, 8))
-    rng = np.random.default_rng(0)
-    C = X[rng.choice(len(X), 1)]
-    while len(C) < k:   # kmeans++ مبسط
-        d = np.min(((X[:, None, :] - C[None]) ** 2).sum(2), axis=1)
-        C = np.vstack([C, X[np.argmax(d)]])
-    for _ in range(15):
-        lab = np.argmin(((X[:, None, :] - C[None]) ** 2).sum(2), axis=1)
-        for j in range(k):
-            if (lab == j).any():
-                C[j] = X[lab == j].mean(0)
-    labels = -np.ones((H, W), int)
-    labels[fg] = lab
-    px = width_mm / W
-    sp = DENSITY.get(density, 0.4)
-    order = sorted(range(k), key=lambda j: -(C[j] @ [0.299, 0.587, 0.114]))  # الفاتح أولاً
-    pat = eng.Pattern()
-    for j in order:
-        if (labels == j).sum() < fg.sum() * 0.01:
-            continue
-        segs = []
-        row = 0
-        y = sp / 2
-        while y < H * px:
-            r = min(H - 1, int(y / px))
-            line = labels[r] == j
-            if line.any():
-                d = np.diff(np.concatenate([[0], line.astype(int), [0]]))
-                starts, ends = np.where(d == 1)[0], np.where(d == -1)[0]
-                for a, b in zip(starts, ends):
-                    if (b - a) * px >= 0.6:
-                        segs.append((row, H * px - y, a * px, b * px))
-            row += 1
-            y += sp
-        if not segs:
-            continue
-        c = '#%02x%02x%02x' % tuple(int(v) for v in C[j])
-        pat.set_color(c)
-        eng.emit_segments(pat, segs, 0, 3.5)
-    pat.finish()
-    return pat
+def image_pattern(pixels_rgb, width_mm, ncolors=3, density='normal', fabric='woven', outline=False):
+    """تحويل صورة إلى تطريز — التنفيذ الكامل في digitize.py"""
+    import digitize
+    return digitize.image_to_pattern(pixels_rgb, width_mm, ncolors, fabric=fabric, density=density, outline=outline)

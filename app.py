@@ -20,8 +20,10 @@ sys.path.insert(0, HERE)
 import numpy as np
 import designer as dz
 import embroidery_engine as eng
+import digitize as DG
 import karakou as K
 import library as L
+import rules as R
 
 try:
     import pyembroidery  # noqa
@@ -50,6 +52,14 @@ KARAKOU_EXAMPLES = [
     'ظهر 45 سم أحمر وورود ذهبية',
     'رقبة مثل 1-rakba',
 ]
+FABRIC_KEYS = list(R.FABRICS)
+FABRIC_AR = [R.FABRICS[k]['ar'] for k in FABRIC_KEYS]
+
+
+def fabric_key(ar):
+    return FABRIC_KEYS[FABRIC_AR.index(ar)] if ar in FABRIC_AR else 'woven'
+
+
 FONTS = ['Arial', 'Tahoma', 'Segoe UI', 'Times New Roman', 'Sakkal Majalla', 'Traditional Arabic',
          'Arabic Typesetting', 'Simplified Arabic', 'Calibri', 'Impact']
 
@@ -115,6 +125,15 @@ class Preview(tk.Frame):
         if name:
             self.name = name
         self.draw()
+
+    @staticmethod
+    def verify(pattern, **kw):
+        """قواعد الماكينة: إصلاح تلقائي ثم فحص (انظر rules.py)."""
+        fixed = R.autofix(pattern)
+        rep = R.report_text(R.check(pattern, **kw))
+        if fixed:
+            rep += '\n🔧 أُصلحت %d غرزة تلقائياً (قصيرة جداً أو طويلة جداً).' % fixed
+        return rep
 
     def draw(self, upto=None):
         self.cv.delete('all')
@@ -318,7 +337,8 @@ class KarakouTab(tk.Frame):
         def work():
             try:
                 pat, meta, summary = K.generate(lib, req, self.seed)
-                res = (pat, summary + '\n(رقم التصميم: %d)' % meta['seed'], '%s_%d' % (req['part'], meta['seed']))
+                chk = Preview.verify(pat, fabric='velvet', metallic=req.get('color') in ('gold', 'silver'))
+                res = (pat, summary + '\n(رقم التصميم: %d)\n' % meta['seed'] + chk, '%s_%d' % (req['part'], meta['seed']))
             except Exception as ex:
                 res = (None, 'حدث خطأ: %s' % ex, None)
             self.after(0, done, res)
@@ -418,6 +438,8 @@ class SimpleTab(tk.Frame):
         self.font_var = tk.StringVar(value='Arial')
         self.ai_var = tk.BooleanVar(value=False)
         self.model_var = tk.StringVar(value='qwen2.5:3b')
+        self.fab_var = tk.StringVar(value=FABRIC_AR[0])
+        row(box, 'القماش:', ttk.Combobox(box, textvariable=self.fab_var, values=FABRIC_AR, width=30, state='readonly'))
         row(box, 'المقاس (سم) — فارغ = من الوصف:', ttk.Entry(box, textvariable=self.size_var, width=8, justify='center'))
         row(box, 'كثافة الغرز:', ttk.Combobox(box, textvariable=self.dens_var, values=['خفيفة', 'عادية', 'كثيفة'],
                                            width=8, state='readonly', justify='center'))
@@ -429,7 +451,7 @@ class SimpleTab(tk.Frame):
         self.pv = Preview(self)
         self.pv.pack(side='left', fill='both', expand=True, padx=12, pady=10)
         sv = save_box(side, self.pv)
-        ttk.Button(sv, text='📂  تحويل صورة (PNG/GIF) إلى تطريز', command=self.import_image).pack(fill='x', pady=2)
+        ttk.Button(sv, text='📷  من صورة إلى تصميم (JPG / PNG ...)', command=self.import_image).pack(fill='x', pady=2)
         self.after(300, self.design)
 
     def _use(self, s):
@@ -447,6 +469,8 @@ class SimpleTab(tk.Frame):
         self.pv.msg.config(text='⏳ أفكر في التصميم...')
         use_ai, model = self.ai_var.get(), self.model_var.get().strip()
         font, dens = self.font_var.get().strip() or 'Arial', self._density()
+        fabric = R.fabric_from_text(text, fabric_key(self.fab_var.get()))
+        metallic = R.metallic_from_text(text)
         size = self.size_var.get().strip().replace(',', '.')
 
         def work():
@@ -469,7 +493,9 @@ class SimpleTab(tk.Frame):
                     pass
             if not spec['elements']:
                 return None, note + 'لم أفهم ما الشكل المطلوب 🤔 جرّب مثلاً: «قلب أحمر داخل دائرة زرقاء».', None
-            pat, warns = dz.build_pattern(spec, font=font, density=dens)
+            pat, warns = dz.build_pattern(spec, font=font, density=dens, fabric=fabric)
+            heights = [e['_height_mm'] for e in spec['elements'] if e.get('_height_mm')]
+            warns.append(Preview.verify(pat, text_heights=heights, metallic=metallic, fabric=fabric))
             words = [e.get('text') or e.get('shape') for e in spec['elements']]
             summary = note + 'فهمت (%s):\n%s' % (how, dz.describe(spec))
             if warns:
@@ -491,38 +517,40 @@ class SimpleTab(tk.Frame):
         threading.Thread(target=run, daemon=True).start()
 
     def import_image(self):
-        p = filedialog.askopenfilename(filetypes=[('صور', '*.png *.gif *.ppm'), ('الكل', '*.*')])
+        p = filedialog.askopenfilename(filetypes=[('صور', '*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff'), ('الكل', '*.*')])
         if not p:
             return
         try:
-            img = tk.PhotoImage(file=p)
-        except tk.TclError:
-            messagebox.showerror('خطأ', 'لم أستطع فتح الصورة. استعمل PNG أو GIF.')
+            rgb = DG.load_image(p)
+        except Exception as ex:
+            messagebox.showerror('خطأ', 'لم أستطع فتح الصورة:\n%s' % ex)
             return
-        k = max(1, int(max(img.width(), img.height()) / 450))
-        if k > 1:
-            img = img.subsample(k)
-        rows = self.tk.splitlist(self.tk.call(img, 'data', '-background', 'white'))
-        arr = np.array([[int(c[1:], 16) for c in r.split()] for r in rows], dtype=np.int64)
-        rgb = np.stack([(arr >> 16) & 255, (arr >> 8) & 255, arr & 255], axis=2).astype(np.uint8)
         dlg = tk.Toplevel(self, bg=BG, padx=16, pady=12)
-        dlg.title('تحويل صورة')
+        dlg.title('من صورة إلى تصميم')
         dlg.transient(self)
         wv, cv = tk.StringVar(value=self.size_var.get() or '8'), tk.StringVar(value='3')
+        fv, ov = tk.StringVar(value=self.fab_var.get()), tk.BooleanVar(value=True)
         row(dlg, 'العرض (سم):', ttk.Entry(dlg, textvariable=wv, width=8, justify='center'))
-        row(dlg, 'عدد ألوان الخيوط:', ttk.Spinbox(dlg, from_=1, to=8, textvariable=cv, width=6, justify='center'))
-        tk.Label(dlg, text='أفضل نتيجة: شعار بسيط بألوان واضحة على خلفية بيضاء.', bg=BG, fg='#555').pack(anchor='e', pady=6)
+        row(dlg, 'عدد ألوان الخيوط:', ttk.Spinbox(dlg, from_=1, to=12, textvariable=cv, width=6, justify='center'))
+        row(dlg, 'القماش:', ttk.Combobox(dlg, textvariable=fv, values=FABRIC_AR, width=30, state='readonly'))
+        ttk.Checkbutton(dlg, text='إطار ساتان بأغمق لون حول المناطق', variable=ov).pack(anchor='e')
+        tk.Label(dlg, text='أفضل نتيجة: رسم أو شعار بألوان مسطحة وخلفية بلون واحد.\nالصور الفوتوغرافية لا تعطي تطريزاً جيداً.',
+                 bg=BG, fg='#555', justify='right').pack(anchor='e', pady=6)
 
         def go():
             try:
                 width, nc = float(wv.get().replace(',', '.')) * 10, int(cv.get())
             except ValueError:
                 return
+            fab = fabric_key(fv.get())
             dlg.destroy()
+            self.pv.msg.config(text='⏳ أحوّل الصورة إلى غرز...')
+            self.update_idletasks()
             try:
-                pat = dz.image_pattern(rgb, width, nc, self._density())
+                pat = DG.image_to_pattern(rgb, width, nc, fabric=fab, density=self._density(), outline=ov.get())
+                chk = Preview.verify(pat, fabric=fab)
                 self.pv.show(pat, os.path.splitext(os.path.basename(p))[0])
-                self.pv.msg.config(text='تم تحويل الصورة «%s» إلى تطريز بـ %d لون.' % (os.path.basename(p), len(pat.colors)))
+                self.pv.msg.config(text='تم تحويل «%s» إلى تطريز بـ %d لون.\n%s' % (os.path.basename(p), len(set(pat.colors)), chk))
             except Exception as ex:
                 self.pv.msg.config(text='تعذر التحويل: %s' % ex)
         ttk.Button(dlg, text='حوّل', style='Accent.TButton', command=go).pack(fill='x')

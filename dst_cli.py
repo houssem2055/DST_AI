@@ -20,8 +20,10 @@ sys.path.insert(0, HERE)
 
 import designer as dz
 import embroidery_engine as eng
+import digitize as DG
 import karakou as K
 import library as L
+import rules as R
 
 
 def lib_root(args):
@@ -43,6 +45,24 @@ def png(pat, path):
     eng.render_png(pat, path, px_per_mm=min(6, 1400 / max(x1 - x0, y1 - y0, 1)))
 
 
+def verify(pat, **kw):
+    fixed = R.autofix(pat)
+    res = R.check(pat, **kw)
+    return {'ok': res['ok'], 'autofixed': fixed, 'stats': res['stats'],
+            'issues': [{'level': l, 'message': m} for l, m in res['issues']]}
+
+
+def save(pat, path):
+    path = os.path.abspath(path)
+    if os.path.splitext(path)[1].lower() == '.dst':
+        eng.write_dst(pat, path, label=os.path.splitext(os.path.basename(path))[0])
+    elif os.path.splitext(path)[1].lower() == '.emb':
+        raise SystemExit('EMB (Wilcom) format is closed/proprietary and cannot be written. Save as .dst and open it in Wilcom.')
+    else:
+        eng.write_other_format(pat, path)
+    return path
+
+
 def stats(pat):
     x0, y0, x1, y1 = pat.bounds()
     return {'width_cm': round((x1 - x0) / 10, 1), 'height_cm': round((y1 - y0) / 10, 1),
@@ -60,7 +80,8 @@ def cmd_design(a):
             req['guides'] = False
         lib = L.Library(lib_root(a)).build()
         pat, meta, summary = K.generate(lib, req, a.seed)
-        info = {'mode': 'karakou', 'part': req['part'], 'seed': meta['seed'], 'summary': summary,
+        chk = verify(pat, fabric=a.fabric or 'velvet', metallic=req.get('color') in ('gold', 'silver'))
+        info = {'check': chk, 'mode': 'karakou', 'part': req['part'], 'seed': meta['seed'], 'summary': summary,
                 'request': {k: v for k, v in req.items()}}
     else:
         spec = dz.understand(a.text)
@@ -69,15 +90,26 @@ def cmd_design(a):
         if not spec['elements']:
             out({'ok': False, 'error': 'لم أفهم الوصف', 'hint': 'اذكر شكلاً (قلب، نجمة...) أو قطعة (رقبة، كم، ضفيرة، ظهر)'})
             return 1
-        pat, warns = dz.build_pattern(spec, font=a.font, density=a.density)
-        info = {'mode': 'simple', 'summary': dz.describe(spec), 'warnings': warns, 'spec': spec}
-    path = os.path.abspath(a.output)
-    ext = os.path.splitext(path)[1].lower()
-    if ext == '.dst':
-        eng.write_dst(pat, path, label=os.path.splitext(os.path.basename(path))[0])
-    else:
-        eng.write_other_format(pat, path)
+        fabric = R.fabric_from_text(a.text, a.fabric or 'woven')
+        pat, warns = dz.build_pattern(spec, font=a.font, density=a.density, fabric=fabric)
+        heights = [e.pop('_height_mm') for e in spec['elements'] if e.get('_height_mm')]
+        chk = verify(pat, text_heights=heights, metallic=R.metallic_from_text(a.text), fabric=fabric)
+        info = {'check': chk, 'mode': 'simple', 'summary': dz.describe(spec), 'warnings': warns, 'spec': spec}
+    path = save(pat, a.output)
     info.update(ok=True, file=path, **stats(pat))
+    if a.png:
+        png(pat, a.png)
+        info['preview'] = os.path.abspath(a.png)
+    out(info)
+    return 0
+
+
+def cmd_image(a):
+    rgb = DG.load_image(a.file)
+    pat = DG.image_to_pattern(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven', density=a.density, outline=a.outline)
+    chk = verify(pat, fabric=a.fabric or 'woven')
+    path = save(pat, a.output)
+    info = {'ok': True, 'mode': 'image', 'file': path, 'check': chk, **stats(pat)}
     if a.png:
         png(pat, a.png)
         info['preview'] = os.path.abspath(a.png)
@@ -127,7 +159,18 @@ def main():
     d.add_argument('--no-guides', action='store_true', help='بدون إطار وخط وسط')
     d.add_argument('--font', default='Arial')
     d.add_argument('--density', default='normal', choices=['light', 'normal', 'dense'])
+    d.add_argument('--fabric', choices=list(R.FABRICS), help='نوع القماش (الافتراضي: من النص أو woven؛ velvet للكاراكو)')
     d.set_defaults(fn=cmd_design)
+    im = sub.add_parser('image', help='من صورة إلى تصميم (PNG/JPG/BMP/GIF...)')
+    im.add_argument('file')
+    im.add_argument('-o', '--output', required=True)
+    im.add_argument('--png')
+    im.add_argument('--width', type=float, default=8.0, help='العرض بالسم')
+    im.add_argument('--colors', type=int, default=3)
+    im.add_argument('--fabric', choices=list(R.FABRICS))
+    im.add_argument('--density', default='normal', choices=['light', 'normal', 'dense'])
+    im.add_argument('--outline', action='store_true', help='إطار ساتان بأغمق لون')
+    im.set_defaults(fn=cmd_image)
     lb = sub.add_parser('library', help='عرض/بحث في المكتبة')
     lb.add_argument('--part', choices=['neck', 'sleeve', 'dfara', 'back', 'trousers', 'other'])
     lb.add_argument('--search')

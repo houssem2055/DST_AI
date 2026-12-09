@@ -328,7 +328,7 @@ def compose(lib, part='neck', width=None, height=None, seed=None, density=0.45, 
         jit = [(x + rng.uniform(-0.01, 0.01) * S, y + rng.uniform(-0.01, 0.01) * S) for x, y in ctrl]
         ce2 = (ce[0] * S * rng.uniform(0.85, 1.15), ce[1]) if ce else None
         cs2 = (cs[0] * S * rng.uniform(0.85, 1.15), cs[1]) if cs else None
-        w = w * VINE_W
+        w = min(w * VINE_W, 10.0 / S)   # Wilcom: عرض الساتان ≤ 10 مم
         m = None
         for attempt in range(6):   # إن خرج الغصن عن حدود القطعة نقرّبه للداخل ونصغّر لفّته
             path = vine(jit, w * S, ce2, cs2)

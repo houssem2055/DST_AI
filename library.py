@@ -95,7 +95,7 @@ def _raster(runs, x0, y0, W, H):
     return m
 
 
-def analyze(path):
+def analyze(path, keep_all=False):
     """قراءة تصميم وتقطيعه إلى زخارف."""
     runs = read_dst(path)
     if not runs:
@@ -169,7 +169,7 @@ def analyze(path):
     sym = float((mask & mask[:, ::-1]).sum() / max(mask.sum(), 1))
 
     objs = ndimage.find_objects(lab)
-    motifs, structure = [], []
+    motifs, structure, comps = [], [], []
     for k, sl in enumerate(objs, 1):
         if k not in pieces:
             continue
@@ -191,15 +191,11 @@ def analyze(path):
         cx, cy = (mx0 + mx1) / 2, (my0 + my1) / 2
         rec = {'pieces': [(ci, p - (cx, cy)) for ci, p in pcs], 'w': w, 'h': h, 'n': n, 'fill': fill,
                'cx': cx - axis, 'cy': cy, 'mask': sub[::-1].copy()}
-        if size > 0.55 * max(dw, dh):
-            structure.append(rec)
-            continue
         on_axis = mx0 < axis - 0.5 < axis + 0.5 < mx1 and abs(cx - axis) < 0.12 * w + 1
-        if not on_axis and cx < axis and sym > 0.5:
-            continue   # الجهة اليسرى = نسخة معكوسة من اليمنى
         cov = np.cov((pts - pts.mean(0)).T)
-        ev = np.sort(np.linalg.eigvalsh(cov))
+        ev, evec = np.linalg.eigh(cov)
         aspect = float(np.sqrt(ev[1] / max(ev[0], 1e-6)))
+        angle = float(np.arctan2(evec[1, 1], evec[0, 1]))
         if size < 10:
             kind = 'dot'
         elif size >= 60:
@@ -210,12 +206,22 @@ def analyze(path):
             kind = 'flower'
         else:
             kind = 'leaf'
+        if keep_all:   # كل العناصر بمواضعها الحقيقية (للقالب المتعلَّم)
+            comps.append({'pieces': [(ci, p.copy()) for ci, p in pcs], 'cx': cx, 'cy': cy, 'w': w, 'h': h, 'n': n,
+                          'kind': kind, 'fill': fill, 'aspect': aspect, 'angle': angle, 'center': bool(on_axis),
+                          'big': bool(size > 0.55 * max(dw, dh))})
+        if size > 0.55 * max(dw, dh):
+            structure.append(rec)
+            continue
+        if not on_axis and cx < axis and sym > 0.5:
+            continue   # الجهة اليسرى = نسخة معكوسة من اليمنى
         rec.update(kind=kind, center=bool(on_axis), aspect=aspect, clean=bool(k <= nlab0))
         del rec['mask']
         motifs.append(rec)
     return {'w': x1 - x0 - 4, 'h': y1 - y0 - 4, 'n': int(sum(len(r) for _, r in runs)),
             'colors': int(max(c for c, _ in runs) + 1), 'sym': sym,
-            'motifs': motifs, 'structure': structure, 'has_guides': bool(guides)}
+            'motifs': motifs, 'structure': structure, 'has_guides': bool(guides),
+            'components': comps, 'axis': axis, 'mask_area': float(mask.sum() * CELL * CELL)}
 
 
 # ----------------------------------------------------------------------------

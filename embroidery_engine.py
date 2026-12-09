@@ -289,12 +289,15 @@ def order_segments(segs, start_xy, angle_deg):
     return out
 
 
-def emit_segments(pat, segs, angle_deg, stitch_len, inset=0.0, stagger=True):
+def emit_segments(pat, segs, angle_deg, stitch_len, inset=0.0, stagger=True, pull=0.0):
     a = math.radians(angle_deg)
     start = None
     if pat.pos is not None:
         start = pat.pos
     for row, y, xa, xb in order_segments(segs, start, angle_deg):
+        if pull:   # تعويض الشد: نطيل كل صف قليلاً من الطرفين (Wilcom: push/pull compensation)
+            d = 1 if xb > xa else -1
+            xa, xb = xa - d * pull, xb + d * pull
         if inset:
             d = 1 if xb > xa else -1
             if abs(xb - xa) <= 2 * inset + 0.5:
@@ -319,12 +322,37 @@ def emit_segments(pat, segs, angle_deg, stitch_len, inset=0.0, stagger=True):
             pat.stitch(*rotate((x, y), a))
 
 
-def fill_rings(pat, rings, angle=45, spacing=0.4, stitch_len=3.5, underlay=True):
-    if underlay and ring_area(rings) > 30:
-        us = scan_segments(rings, angle + 90, 2.0, min_len=1.5)
-        emit_segments(pat, us, angle + 90, 3.0, inset=0.5, stagger=False)
+def fill_rings(pat, rings, angle=45, spacing=0.4, stitch_len=3.5, underlay=True, pull=0.0):
+    """underlay: False | True/'normal' | 'light' | 'heavy'"""
+    area = ring_area(rings)
+    if underlay and area > 30:
+        if underlay == 'heavy':   # حافة + تعبئة متقاطعة (للقطيفة والقماش المطاطي)
+            for r in rings:
+                edge = _inset_ring(r, 0.6)
+                if edge:
+                    run_ring(pat, edge, stitch_len=2.0, triple=False)
+            us = scan_segments(rings, angle + 90, 1.6, min_len=1.5)
+            emit_segments(pat, us, angle + 90, 3.0, inset=0.5, stagger=False)
+        elif underlay != 'light' or area > 200:
+            us = scan_segments(rings, angle + 90, 2.0, min_len=1.5)
+            emit_segments(pat, us, angle + 90, 3.0, inset=0.5, stagger=False)
     segs = scan_segments(rings, angle, spacing)
-    emit_segments(pat, segs, angle, stitch_len)
+    emit_segments(pat, segs, angle, stitch_len, pull=pull)
+
+
+def _inset_ring(ring, d):
+    """إزاحة بسيطة للداخل (للبطانة) — نحرك كل نقطة نحو المركز بمسافة d."""
+    if len(ring) < 3:
+        return None
+    cx = sum(p[0] for p in ring) / len(ring)
+    cy = sum(p[1] for p in ring) / len(ring)
+    out = []
+    for x, y in ring:
+        L = math.hypot(x - cx, y - cy)
+        if L <= d * 2:
+            return None
+        out.append((x - (x - cx) / L * d, y - (y - cy) / L * d))
+    return out
 
 
 # ----------------------------------------------------------------------------
