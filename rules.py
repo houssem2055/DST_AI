@@ -108,7 +108,7 @@ def check(pat, text_heights=None, metallic=False, fabric='woven'):
     A, B, _ = eng.segment_arrays(pat)
     n = int((K == 0).sum())
     L = np.hypot(*(B - A).T) if len(A) else np.zeros(0)
-    short = int(((L > 0) & (L < MIN_STITCH)).sum())
+    short = int(((L > 0) & (L < MIN_STITCH - 1e-6)).sum())     # 0.30 مم بالضبط مسموحة (خطأ الفاصلة العائمة)
     D = np.abs(B - A) if len(A) else np.zeros((0, 2))
     long_ = int((D.max(1) > MAX_STITCH + 0.05).sum()) if len(D) else 0     # مستحيل في سجل DST واحد
     float_ = int(((L > MAX_STITCH + 0.05) & (D.max(1) <= MAX_STITCH + 0.05)).sum()) if len(D) else 0

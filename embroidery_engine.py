@@ -460,6 +460,33 @@ def cmd_arrays(pat):
     return pat._arr
 
 
+def _drop_rounded_short(K, X, Y, cx, cy, min_units=3):
+    """DST يخزّن الإحداثيات بخطوات 0.1 مم: غرزة 0.31 مم قد تصبح 0.2 مم بعد التقريب.
+    نحذف كل غرزة (بعد غرزة) يصبح طولها المقرَّب بين 0 و 0.3 مم، ونكرر لأن الحذف يغيّر الغرزة التالية."""
+    keep = np.ones(len(K), bool)
+    st = np.where(K == 0)[0]
+    if len(st) < 2:
+        return K, X, Y
+    ux = np.round((X - cx) * 10)
+    uy = np.round((Y - cy) * 10)
+    for _ in range(20):
+        mv = np.where(keep & (K <= 1))[0]
+        prev = np.concatenate([[-1], mv[:-1]])
+        both = (K[mv] == 0) & (prev >= 0)
+        both[both] = K[prev[both]] == 0
+        d = np.hypot(ux[mv] - ux[np.maximum(prev, 0)], uy[mv] - uy[np.maximum(prev, 0)])
+        bad = both & (d > 0) & (d < min_units)
+        if not bad.any():
+            break
+        # لا نحذف غرزتين متتاليتين في نفس الدورة (حذف الأولى قد يكفي للثانية)
+        b = np.where(bad)[0]
+        b = b[np.concatenate([[True], np.diff(b) > 1])]
+        keep[mv[b]] = False
+    if keep.all():
+        return K, X, Y
+    return K[keep], X[keep], Y[keep]
+
+
 def write_dst(pat, path, label='DESIGN'):
     """كاتب DST سريع (numpy): يتحمل ملايين الغرز."""
     K, X, Y = cmd_arrays(pat)
@@ -468,6 +495,7 @@ def write_dst(pat, path, label='DESIGN'):
         K, X, Y = K[:end[0]], X[:end[0]], Y[:end[0]]
     x0, y0, x1, y1 = pat.bounds()
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    K, X, Y = _drop_rounded_short(K, X, Y, cx, cy)
     mv = K <= 1
     UX = np.where(mv, np.round((X - cx) * 10), 0).astype(np.int64)
     UY = np.where(mv, np.round((Y - cy) * 10), 0).astype(np.int64)
