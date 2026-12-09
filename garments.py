@@ -214,8 +214,9 @@ def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None):
             req['width'], req['height'] = p['size']
         if width_cm:
             req['width'], req['height'] = width_cm * 10, None
-        if seed is None:      # بذرة خاصة بكل زي حتى لا تتشابه الأزياء
-            seed = (random.randrange(10 ** 6) + sum(map(ord, gk)) * 7919) % 10 ** 6
+        # بذرة خاصة بكل زي (حتى مع نفس البذرة) حتى لا تتشابه الأزياء التي تشترك في نفس القطعة
+        base_seed = seed if seed is not None else random.randrange(10 ** 6)
+        seed = (base_seed + sum(map(ord, gk)) * 7919) % 10 ** 6
         pat, meta, summary = K.generate(lib, req, seed)
     if g.get('bg'):
         pat.bg = g['bg']
