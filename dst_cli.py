@@ -74,7 +74,7 @@ def cmd_design(a):
     lib = None
     if not a.simple:
         u = brain.understand(a.text, use_llm=not a.no_llm)
-        if u and u['mode'] == 'karakou':
+        if u and u['mode'] in ('karakou', 'garment'):
             lib = L.Library(lib_root(a)).build()
     text = a.text
     pat, summary, name, info = brain.make(text, lib, a.seed, font=a.font, density=a.density, fabric=a.fabric,

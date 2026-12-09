@@ -94,7 +94,7 @@ def check_dict(chk):
 def t_design(a):
     import brain
     u = brain.understand(a['text'], use_llm=a.get('use_local_llm', True))
-    lib = get_lib() if u and u['mode'] == 'karakou' else None
+    lib = get_lib() if u and u['mode'] in ('karakou', 'garment') else None
     pat, summary, name, info = brain.make(a['text'], lib, a.get('seed'), fabric=a.get('fabric'),
                                           guides=a.get('guides', True), use_llm=a.get('use_local_llm', True),
                                           size_cm=a.get('width_cm'), density=a.get('density', 'normal'))
