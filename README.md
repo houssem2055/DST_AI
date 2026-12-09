@@ -5,7 +5,8 @@ machine-embroidery file (**Tajima DST**, plus PES / JEF / EXP / VP3), **entirely
 
 It has two "brains":
 
-1. **Shapes & lettering** — understands simple Arabic or English requests such as
+1. **Shapes & lettering** — understands simple requests in **Arabic, Algerian/Maghrebi darija, French,
+   English, Spanish, Turkish, German and Italian** such as
    *"red heart inside a blue circle"* or *«دائرة سوداء فارغة بداخلها كلمة "محمد" باللون الأحمر»*
    and digitizes them (fill, satin, running stitch, real Windows fonts including Arabic).
 2. **Karakou generator that learns from your own library** — reads a folder of professional
@@ -13,6 +14,13 @@ It has two "brains":
    design into reusable motifs (flowers, leaves, curls, dots, large clusters) **with their original
    stitches**, and composes brand-new symmetric pieces from them on garment templates sized from
    your own files.
+
+A single router (`brain.py`) decides which brain handles a request, so any request works in any tab,
+in the CLI, and through the **MCP server** (`mcp_server.py`) that exposes the program to Claude Desktop,
+Claude Code or any other MCP client. Every design passes a **machine-safety check** (`rules.py`, based on
+official Wilcom / Brother / Madeira guidance) and an automatic fix before it is saved. Images of **any
+resolution** (JPG, PNG, BMP, GIF, WEBP, TIFF) can be converted to vector-traced embroidery
+(`digitize.py`).
 
 No cloud service, no account, no GPU. After the Python packages are installed once, the program
 never touches the internet. Your design files never leave your computer and are never committed
@@ -41,6 +49,11 @@ to this repository.
 17. [Troubleshooting](#17-troubleshooting)
 18. [Roadmap / ideas](#18-roadmap--ideas)
 19. [Project layout](#19-project-layout)
+20. [Machine-safety rules and fabric profiles](#20-machine-safety-rules-and-fabric-profiles)
+21. [Image to design (`digitize.py`)](#21-image-to-design-digitizepy)
+22. [Multilingual understanding and the router (`brain.py`)](#22-multilingual-understanding-and-the-router-brainpy)
+23. [MCP server (`mcp_server.py`)](#23-mcp-server-mcp_serverpy)
+24. [About the EMB format](#24-about-the-emb-format)
 
 ---
 
@@ -48,12 +61,15 @@ to this repository.
 
 | Area | What you get |
 |---|---|
-| Input | Free text in **Arabic** (with or without diacritics, Algerian spellings) or **English**; PNG/GIF images |
+| Input | Free text in **Arabic** (with or without diacritics), Algerian/Maghrebi darija, **French, English, Spanish, Turkish, German, Italian**; images of any resolution (JPG/PNG/BMP/GIF/WEBP/TIFF) |
 | Shapes | circle, oval, square, rectangle, triangle, star (any number of points), heart, hexagon, pentagon, octagon, diamond, flower, crescent, cross, arrow, drop, ring |
 | Layout | side by side, nested (one inside another), stacked; repeated shapes ("three hearts") |
 | Styles | filled (tatami with underlay), outline only (satin), filled + outline in another colour, thin running-stitch outline, thick satin |
 | Text | Any Windows font (Arial, Tahoma, Sakkal Majalla, Traditional Arabic…) — Arabic shaping and right-to-left handled by Windows; text below, above or inside shapes |
-| Images | Colour clustering (k-means) into 1–8 thread colours, background removal, tatami fill per colour |
+| Images | Automatic thread-colour count, colour clustering, mask cleanup, vector contour tracing, tatami fill with underlay + pull compensation, optional satin outline; small images are upscaled smoothly |
+| Machine safety | Auto-fix (short / over-long stitches) and a check report: density, satin width, trims, tie-ins, floating jumps, needles vs colours, hoop size, lettering height, metallic thread, estimated time |
+| Fabrics | woven, velvet (karakou), knit, light, heavy, towel — row spacing, stitch length, pull compensation and underlay per fabric |
+| Integration | CLI (JSON), Claude skill, **MCP server** |
 | Karakou | New **neck (رقبة)**, **sleeve (كم)**, **braid (ضفيرة)**, **back (ظهر)**, **trousers (سروال)** pieces composed from motifs extracted from *your* DST files |
 | Variation | Every click on "Another design" gives a new layout; every design has a **seed number** so it can be reproduced exactly |
 | Library | Browse, filter and preview all your designs; open the file in Explorer |
@@ -351,10 +367,7 @@ at 60°. Because Windows does the shaping, Arabic letters connect correctly and 
 A warning appears when text is smaller than 6 mm.
 
 ### 9.5 Images
-Image pixels are read through Tk (`PNG`/`GIF`), down-sampled to ≤ 450 px, background estimated from
-the four corners (distance > 60 = foreground), foreground colours clustered with k-means++ (numpy),
-clusters < 1 % dropped, then each colour is filled with horizontal tatami rows from the pixel mask,
-light colours first and dark colours last.
+See [section 21](#21-image-to-design-digitizepy).
 
 ### 9.6 PNG preview
 A tiny dependency-free renderer draws every stitch with a darker shadow line on a fabric-coloured
@@ -464,7 +477,10 @@ Files are verified by re-reading them with pyembroidery (stitch count and extent
 
 ## 13. Optional local language model (Ollama)
 
-For complex free-form shape requests you can let a local LLM translate text to the design JSON:
+The router (`brain.py`) uses a local LLM **automatically** when Ollama is installed and running
+(preferred models: `gemma3:4b`, `qwen2.5:3b`, `qwen2.5:7b`…); otherwise the built-in multilingual parser is used.
+The LLM lets it understand free-form requests in almost any language or dialect, for both karakou pieces
+and shapes/lettering:
 
 1. Install Ollama from <https://ollama.com> (one-time download).
 2. Pull a small multilingual model once:
@@ -473,7 +489,7 @@ For complex free-form shape requests you can let a local LLM translate text to t
 ollama pull qwen2.5:3b
 ```
 
-3. In the «أشكال وكتابة» tab tick **«نموذج ذكاء محلي (Ollama)»**.
+3. Restart the program — the header shows «النموذج المحلي: … ✔». Use `--no-llm` in the CLI to disable it.
 
 The program talks to `http://127.0.0.1:11434` only — still offline. If Ollama is not running it
 falls back to the built-in parser and says so.
@@ -527,7 +543,9 @@ The original `.emb` (Wilcom) and `.dgt` files are not read; only `.dst`.
   (only "clean" motifs are).
 * Overlap is avoided, so the dense interlocking look of hand-made designs is not reproduced.
 * Text is tatami-filled; small text (< 6 mm) and satin lettering are not supported yet.
-* Image conversion suits flat logos, not photos.
+* Image conversion suits flat logos, drawings and clip-art, not photos (photos need
+  hand digitizing or Wilcom PhotoStitch-type tools).
+* EMB (Wilcom) cannot be written — see section 24.
 * **Always test-stitch on fabric before production.**
 
 ---
@@ -561,7 +579,13 @@ The original `.emb` (Wilcom) and `.dgt` files are not read; only `.dst`.
 | File | Lines of responsibility |
 |---|---|
 | `app.py` | `App`, `KarakouTab`, `LibraryTab`, `SimpleTab`, shared `Preview` |
-| `dst_cli.py` | `design`, `library`, `preview`, `index` |
+| `dst_cli.py` | `design`, `image`, `library`, `preview`, `index` |
+| `brain.py` | `understand()`, `make()` — the router + optional Ollama |
+| `lexicon.py` | multilingual / dialect vocabulary merged into both parsers |
+| `rules.py` | machine and fabric rules, `check()`, `autofix()`, `report_text()` |
+| `digitize.py` | `load_image()`, `auto_colors()`, `quantize()`, `clean_mask()`, `trace()`, `image_to_pattern()` |
+| `mcp_server.py` | MCP stdio server (no extra dependencies) |
+| `docs/MACHINE_GUIDE.md` | how an embroidery machine works, part by part, and the design rules each part imposes (Arabic) |
 | `karakou.py` | `understand()`, `generate()`, `describe()` |
 | `composer.py` | `compose()`, `template()`, `Canvas`, `Pool`, `vine()`, `curl()`, `satin_path()`, `build()` |
 | `library.py` | `Library.build()`, `analyze()`, `read_dst()`, `part_of()` |
@@ -573,3 +597,105 @@ The original `.emb` (Wilcom) and `.dgt` files are not read; only `.dst`.
 ---
 
 *Built with Python, numpy, scipy, Tkinter and pyembroidery. Your designs stay on your machine.*
+
+
+---
+
+## 20. Machine-safety rules and fabric profiles
+
+`rules.py` encodes the rules from official sources (Wilcom docs, Hatch, Brother support and manuals,
+Madeira, Amann, Embird). A full explanation of *why* each rule exists — part by part of the machine —
+is in **[docs/MACHINE_GUIDE.md](docs/MACHINE_GUIDE.md)**.
+
+| Rule | Value | Reason |
+|---|---|---|
+| Minimum stitch | 0.3 mm | shorter stitches cut the thread / break needles; Brother deletes them |
+| Maximum record | 12.1 mm | DST record limit (±121 × 0.1 mm) |
+| Satin auto-split | ≈ 7 mm | long floats snag and loosen |
+| Satin max width | 10 mm (lettering 7 mm) | wider satin is loose |
+| No trim below | 2 mm | a travel stitch is better than a trim |
+| Trim | 3 consecutive jumps | factory default *jump code* on Brother PR / Tajima |
+| Floating jump | > 8 mm without trim → warning | catches the presser foot |
+| Tie-in / tie-off | short lock stitches after / before every trim | prevents thread pull-out and bird-nests |
+| Density | > 12 penetrations per mm² → warning | layer build-up tears fabric |
+| Lettering | ≥ 6 mm with #40, ≥ 3 mm with #60 | legibility |
+| Metallic | 650–750 spm, stitches ≥ 2 mm | metallic thread breaks easily |
+| Needles | > 12 distinct colours → warning | manual thread changes |
+| Hoop | design + 10 mm margin per side must fit a common hoop | presser foot / hoop collision |
+
+`check()` returns `{'ok', 'issues': [(level, message)], 'stats'}`; `autofix()` drops too-short stitches
+and splits too-long ones. Every save path (GUI, CLI, MCP) runs both.
+
+Fabric profiles (`rules.FABRICS`), picked from words in the request or from the selector:
+
+| Key | Row spacing | Stitch | Pull comp. | Underlay |
+|---|---|---|---|---|
+| woven | 0.40 | 4.0 | 0.15 | normal |
+| velvet (karakou) | 0.40 | 3.5 | 0.25 | heavy + topping |
+| knit | 0.42 | 3.5 | 0.35 | heavy + cut-away |
+| light | 0.50 | 3.5 | 0.10 | light |
+| heavy | 0.38 | 4.0 | 0.20 | normal |
+| towel | 0.38 | 3.5 | 0.30 | heavy + topping |
+
+## 21. Image to design (`digitize.py`)
+
+1. **Load any format and resolution** — PNG/GIF through Tk; JPG/BMP/WEBP/TIFF are converted to PNG by
+   Windows' own `System.Drawing` (PowerShell, offline). Large images are reduced to ≤ 700 px; small
+   images (< 500 px) are upscaled with bicubic interpolation so edges stay smooth.
+2. **Thread colours** — automatic (`colors=0`): 8 k-means clusters, then near-identical colours are merged,
+   rare ones dropped and *edge-blend* colours (lying between two main colours or a colour and the
+   background) removed; every pixel is then assigned to the nearest main colour.
+3. **Mask cleanup** — morphological opening/closing sized in millimetres; regions < 4 mm² dropped.
+4. **Vector tracing** — pixel-edge contour tracing with consistent orientation (holes preserved), then smoothing.
+5. **Stitching** — tatami with the fabric's spacing, underlay and pull compensation, a different fill
+   angle per colour, light colours first; optional satin outline in the darkest colour.
+6. **Check + auto-fix.**
+
+```powershell
+python dst_cli.py image logo.jpg -o logo.dst --width 8 --colors 0 --outline --fabric knit --png logo.png
+```
+
+## 22. Multilingual understanding and the router (`brain.py`)
+
+* `lexicon.py` adds vocabulary for darija (e.g. *نوارة، دايرة، كحلة، جوا، حدا، تحتو، كتبلي، سونتي*), French,
+  Spanish, Turkish, German (including inflected colours *roter, grünen…*) and Italian, merged into both
+  parsers at import time. Post-noun colour order (French / Spanish / Italian) is handled.
+* `brain.understand(text)` → `{'mode': 'karakou'|'simple', 'req'|'spec', 'fabric', 'metallic', 'how'}`.
+  With Ollama available it asks the local model for a strict JSON plan (both modes) and falls back to
+  the parsers on any error.
+* `brain.make(text, lib, seed, …)` → `(pattern, summary, name, info)` — understands, generates,
+  auto-fixes and checks. Used by both GUI tabs, the CLI and the MCP server.
+
+## 23. MCP server (`mcp_server.py`)
+
+A dependency-free Model Context Protocol server over stdio (JSON-RPC 2.0). Tools:
+
+| Tool | Purpose |
+|---|---|
+| `design` | any request → saved DST + check report + PNG preview |
+| `image_to_design` | image → saved DST + check report + PNG preview |
+| `search_library` | search the DST library by part / name |
+| `preview` | PNG preview of any embroidery file |
+| `check_design` | machine-safety check of any embroidery file |
+| `fabrics` | fabric profiles |
+
+**Claude Code** — the repository ships a `.mcp.json`; open the folder in Claude Code and approve the
+`dst-ai` server. Or register it globally:
+
+```powershell
+claude mcp add -s user dst-ai -- python "C:\path\to\DST_AI\mcp_server.py"
+```
+
+**Claude Desktop** — add to `%APPDATA%\Claude\claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "dst-ai": { "command": "python", "args": ["C:\\path\\to\\DST_AI\\mcp_server.py"] } } }
+```
+
+Outputs default to the `تصاميم_جديدة` folder next to the library.
+
+## 24. About the EMB format
+
+Wilcom `.emb` files are encrypted, proprietary OLE containers that store *objects* (not just stitches).
+No program outside Wilcom can write a valid EMB. Workflow: save **DST** (or EXP) from DST_AI → open it in
+Wilcom EmbroideryStudio → *Save As* EMB. Requests to save `.emb` are refused with this explanation.

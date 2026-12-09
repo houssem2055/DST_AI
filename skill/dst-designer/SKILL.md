@@ -56,3 +56,16 @@ All commands print JSON (UTF-8). Run with `PYTHONIOENCODING=utf-8` in Bash.
 
 If the CLI fails, read the error, check `pip install numpy scipy pyembroidery`, and fix the code in
 `C:\Users\djall\Desktop\2026\DST_AI` (it is a git repo: commit fixes there).
+
+## Image to design
+For "convert this picture/logo to embroidery" requests (any resolution, JPG/PNG/BMP/GIF/WEBP/TIFF):
+```
+python dst_cli.py image "<image>" -o "<out>.dst" --width <cm> --colors 0 --outline [--fabric woven|velvet|knit|light|heavy|towel] --png "<out>.png"
+```
+`--colors 0` = automatic thread count. Look at the PNG, report the `check` block (issues with level warn/error) to the user.
+
+## Languages, fabrics, machine check
+- Requests may be in any language/dialect (Arabic, darija, French, English, Spanish, Turkish, German, Italian); pass them verbatim.
+- `design` accepts `--fabric`; every JSON result contains `check` (machine-safety report). Always tell the user about `warn`/`error` issues.
+- EMB cannot be written (Wilcom proprietary): save DST and open it in Wilcom.
+- If the `dst-ai` MCP server is connected, prefer its `design` / `image_to_design` tools over the CLI.
