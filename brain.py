@@ -206,7 +206,8 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
     if fixed:
         rep += '\n🔧 أُصلحت %d غرزة تلقائياً.' % fixed
     u['check'] = chk
-    head = ('%s\n' % u['note'] if u['note'] else '') + 'فهمت (%s):\n' % u['how']
+    u['summary'] = summary
+    head =('%s\n' % u['note'] if u['note'] else '') + 'فهمت (%s):\n' % u['how']
     return pat, head + summary + '\n' + rep, name, u
 
 
