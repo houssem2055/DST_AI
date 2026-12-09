@@ -133,7 +133,7 @@ def _sig(c):
 
 
 def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, only_src=None,
-          color='#b91c1c', accent=None, guides=True, keep_ratio=0.0, density=None):
+          color='#b91c1c', accent=None, guides=True, keep_ratio=0.0, density=None, gen_share=None):
     """يعيد (pattern, meta) أو None إن لم يوجد تصميم أساس مناسب."""
     rng = random.Random(seed)
     base = pick_base(lib, part, rng, only_src)
@@ -176,12 +176,23 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
 
     mapping = {}      # توقيع ← زخرفة بديلة (لتوحيد التكرار)
     objs = []         # (segs, color, mirror?)
-    stats = {'kept': 0, 'replaced': 0, 'removed': 0, 'fallback': 0}
+    stats = {'kept': 0, 'replaced': 0, 'removed': 0, 'fallback': 0, 'generated': 0}
+    import motifgen
+    if gen_share is None:                 # مولّد الزخارف المدرَّب (إن وُجد models/motifgen.npz)
+        gen_share = 0.5 if motifgen.available() else 0.0
 
     def try_replace(c):
         key = _sig(c)
         size = max(c['w'], c['h'])
-        cand = mapping.get(key) or pool.pick(c['kind'], size, None)
+        cand = mapping.get(key)
+        if cand is None and gen_share and c['kind'] in ('flower', 'leaf', 'swirl') and rng.random() < gen_share:
+            cand = motifgen.generate(c['kind'], size, seed=rng.randrange(10 ** 9))
+            if cand:
+                pts = np.vstack([p for _, p in cand['pieces']])
+                ev = np.linalg.eigvalsh(np.cov(pts.T))
+                cand['aspect'] = float(np.sqrt(ev[1] / max(ev[0], 1e-6)))
+        if cand is None:
+            cand = pool.pick(c['kind'], size, None)
         if cand is None:
             return None
         msz = max(cand['w'], cand['h'])
@@ -197,6 +208,8 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
             if symmetric and not c['center'] and min(sg[:, 0].min() for sg in segs) < axis + 0.5:
                 continue                       # لا تعبر الزخرفة خط الوسط
             if grid.overlap(grid.idx(segs)) < 0.12:
+                if cand.get('generated') and key not in mapping:
+                    stats['generated'] += 1
                 mapping.setdefault(key, cand)
                 return segs, cand['kind']
         return None

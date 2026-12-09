@@ -109,7 +109,9 @@ def check(pat, text_heights=None, metallic=False, fabric='woven'):
     n = int((K == 0).sum())
     L = np.hypot(*(B - A).T) if len(A) else np.zeros(0)
     short = int(((L > 0) & (L < MIN_STITCH)).sum())
-    long_ = int((L > MAX_STITCH).sum())
+    D = np.abs(B - A) if len(A) else np.zeros((0, 2))
+    long_ = int((D.max(1) > MAX_STITCH + 0.05).sum()) if len(D) else 0     # مستحيل في سجل DST واحد
+    float_ = int(((L > MAX_STITCH + 0.05) & (D.max(1) <= MAX_STITCH + 0.05)).sum()) if len(D) else 0
     over_split = int((L > SATIN_SPLIT + 0.01).sum())
     trims = int((K == 2).sum())
     if not trims:      # قص مشفر كقفزات متتالية (DST خام)
@@ -123,7 +125,9 @@ def check(pat, text_heights=None, metallic=False, fabric='woven'):
     if short:
         issues.append(('warn', '%d غرزة أقصر من %.1f مم — قد تكسر الخيط أو الإبرة (Brother تحذفها تلقائياً). استعمل «إصلاح تلقائي».' % (short, MIN_STITCH)))
     if long_:
-        issues.append(('error', '%d غرزة أطول من %.1f مم (حد DST) — يجب تقسيمها.' % (long_, MAX_STITCH)))
+        issues.append(('error', '%d غرزة تتجاوز %.1f مم على محور واحد (حد سجل DST) — يجب تقسيمها.' % (long_, MAX_STITCH)))
+    if float_:
+        issues.append(('warn', '%d غرزة مائلة أطول من %.1f مم (مسموحة في DST حتى 17.1 مم) — خيط طويل قد يعلق.' % (float_, MAX_STITCH)))
     if over_split:
         issues.append(('info', '%d غرزة أطول من %.0f مم — معرضة للتعلق؛ Wilcom يوصي بتقسيم الساتان عند ≈7 مم.' % (over_split, SATIN_SPLIT)))
     if distinct < colors:

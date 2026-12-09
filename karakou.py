@@ -125,6 +125,8 @@ def describe(req, meta):
     if meta.get('engine') == 'remix':
         s += '\nالطريقة: قالب متعلَّم من تصميمك «%s» — أُبقي الهيكل (%d عنصر) واستُبدلت %d زخرفة بزخارف من مكتبتك' % (
             meta['base'], meta['kept'], meta['replaced'])
+        if meta.get('generated'):
+            s += '، منها %d زخرفة جديدة من مولّد الزخارف المدرَّب' % meta['generated']
     elif meta.get('engine') == 'classic':
         s += '\nالطريقة: تركيب إجرائي على قالب عام'
     if req.get('color'):

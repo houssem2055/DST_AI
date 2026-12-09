@@ -20,3 +20,5 @@ cache/
 # generated training data (rebuild with training/make_dataset.py)
 training/data/
 *.gguf
+training/motif_data/
+models/

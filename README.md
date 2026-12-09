@@ -792,3 +792,28 @@ weakest on Latin-letter darija (arabizi). A small LLM fine-tuned for this one jo
   `brain.py` detects a model whose name contains `dst-ai-planner` (or `planner_model` in `cache/settings.json`)
   and uses it first; the built-in parser remains the fallback. LM Studio needs `LM_API_TOKEN` if auth is on.
 * **Measure:** `python training/evaluate.py --backend rules` (baseline) vs `--backend planner`.
+
+## 29. Motif generator trained on your effective designs (`motifgen.py`, `training/`)
+
+A second model, separate from the planner: a small GPT (~6M parameters) that writes the **stitches** of one
+motif (flower, leaf, swirl, pearl, cluster) at a time. Whole pieces are still built by the learned template
+(structure from a real design), so the machine-safe layout is kept while the motifs become new.
+
+1. **Select effective designs:** `python training/select_designs.py <folder> [<folder> ...]`.
+   It drops byte-identical and stitch-identical copies, any design with a machine error, and designs with
+   too many warnings per 1000 stitches (short stitches, untrimmed jumps, long diagonal stitches, unlocked
+   starts, trims). On 4,704 files: **1,075 effective designs**.
+2. **Extract motifs:** `python training/extract_motifs.py` → `training/motif_data/motifs.npz` (clean motifs
+   only, real stitches, near-duplicates and mirrored halves removed).
+3. **Train in Colab:** `training/train_motifgen_colab.ipynb` (T4, ~40–60 min). Stitches are tokens of
+   (dx, dy) on a 0.25 mm grid (max 7.5 mm per token, longer moves split), plus JUMP / COLOR / kind / size tokens.
+   Training augments every motif (random rotation, mirror, ±12 % scale). The notebook then generates a
+   **motif bank** on the GPU and keeps only motifs that pass the checks (stitch lengths, size, coherence).
+4. **Use:** put `motifgen.npz` and `motif_bank.npz` in `models/`. The learned template then takes about half
+   of its flowers/leaves/swirls from the bank (instant); the numpy model can also generate fresh motifs on the
+   CPU (slow: tens of seconds each). Every design is still checked by the machine rules and the judge.
+
+`training/motif_data/` and `models/` stay local and are never committed — they come from your design files.
+
+**Machine rule fix:** the DST limit of 12.1 mm applies to each axis of a record, so a diagonal stitch can be up
+to 17.1 mm. Such stitches are now a warning (long float) instead of an error.
