@@ -1,0 +1,97 @@
+# -*- coding: utf-8 -*-
+"""
+دفتر Colab واحد يدرّب النموذجين معاً:  python training/build_combined_notebook.py
+  → training/train_all_colab.ipynb
+
+الترتيب: تثبيت (مرة واحدة) ← رفع الملفات الأربعة (مرة واحدة) ← مولّد الزخارف (ويُنزَّل فوراً)
+← تحرير ذاكرة الـ GPU ← «عقل الفهم» ← تنزيل GGUF.
+يُبنى من الدفترين المنفصلين (build_notebook.py و build_motif_notebook.py) حتى يبقى الكود واحداً.
+"""
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load(name):
+    return json.load(open(os.path.join(HERE, name), encoding='utf-8'))['cells']
+
+
+def src(c):
+    return ''.join(c['source'])
+
+
+def cell(kind, text):
+    c = {'cell_type': kind, 'metadata': {}, 'source': text.strip('\n').splitlines(True)}
+    if kind == 'code':
+        c.update(outputs=[], execution_count=None)
+    return c
+
+
+def main():
+    P = load('train_planner_colab.ipynb')
+    Mo = load('train_motifgen_colab.ipynb')
+    # المواضع معروفة من الدفترين: نتحقق منها حتى لا يُبنى دفتر خاطئ بصمت
+    assert 'pip install' in src(P[1]) and 'FastLanguageModel.from_pretrained' in src(P[4])
+    assert 'save_pretrained_gguf' in src(P[9]) and 'files.upload' in src(Mo[2]) and 'motifgen.npz' in src(Mo[7])
+    planner_settings = src(P[2]).split('\n', 1)[1]
+    motif_settings = src(Mo[1]).split('\n', 1)[1].replace('MAX_ITERS, EVAL_EVERY = 24, 8e-4, 8000, 500',
+                                                          'MAX_ITERS, EVAL_EVERY = 24, 8e-4, 15000, 500')
+    motif_load = src(Mo[2])
+    motif_load = motif_load[motif_load.index('import numpy as np, motifgen as M'):]
+    cells = [cell('markdown', '''
+# DST_AI — train both models in one go
+
+1. **Motif generator** (~6M parameters, learns to draw motifs from your effective designs) → `motifgen.npz` + `motif_bank.npz`
+2. **Planner / «عقل الفهم»** (Qwen3-4B-Instruct-2507 + LoRA, understands requests in any language or dialect) → `.gguf`
+
+**Before you start:** `Runtime → Change runtime type → T4 GPU`, then `Runtime → Run all`.
+
+When the upload button appears, select **all four files at once** (hold Ctrl):
+`motifs.npz`, `motifgen.py`, `train.jsonl`, `val.jsonl`.
+
+The motif files download as soon as part 1 finishes, so even if the session stops later you keep them.
+Total time on a free T4: roughly 1.5–2 hours. Keep this tab open and the PC awake.
+'''),
+             cell('code', '# 0) Install (once, 2-3 min) — before anything imports torch\n' + src(P[1]).split('\n', 1)[1]),
+             cell('code', '# Settings — motif generator\n' + motif_settings + '\n\n# Settings — planner\n' + planner_settings),
+             cell('code', '''
+# 1) Upload the four files: motifs.npz, motifgen.py, train.jsonl, val.jsonl
+import os
+from google.colab import files
+need = ["motifs.npz", "motifgen.py", "train.jsonl", "val.jsonl"]
+while [f for f in need if not os.path.exists(f)]:
+    print("missing:", [f for f in need if not os.path.exists(f)])
+    files.upload()
+print("all files ready")
+'''),
+             cell('markdown', '## Part 1 — motif generator')]
+    cells.append(cell('code', '# load the motifs (tokenizing ~200k motifs takes a few minutes)\n' + motif_load))
+    cells += [cell('code', src(c)) for c in Mo[3:8]]
+    cells.append(cell('code', '''
+# free the GPU for part 2
+import gc
+del model, opt, sched, scaler
+gc.collect(); torch.cuda.empty_cache()
+print("motif generator done — motifgen.npz and motif_bank.npz downloaded")
+'''))
+    cells.append(cell('markdown', '## Part 2 — planner («عقل الفهم»)'))
+    cells += [cell('code', src(c)) for c in P[4:10]]
+    cells.append(cell('markdown', '''
+### After download (on your PC)
+* Put `motifgen.npz` and `motif_bank.npz` in `DST_AI/models/`.
+* Planner: **LM Studio** → `lms import <file>.gguf`, load it, start the server (set `"planner_model"` in
+  `cache/settings.json` and `LM_API_TOKEN`), or **Ollama** → `ollama create dst-ai-planner -f training/Modelfile`.
+* Open DST_AI: the sidebar shows «مولّد الزخارف: جاهز» and «عقل الفهم: dst-ai-planner».
+'''))
+    nb = {'cells': cells, 'nbformat': 4, 'nbformat_minor': 0,
+          'metadata': {'accelerator': 'GPU', 'colab': {'provenance': [], 'gpuType': 'T4'},
+                       'kernelspec': {'name': 'python3', 'display_name': 'Python 3'}, 'language_info': {'name': 'python'}}}
+    out = os.path.join(HERE, 'train_all_colab.ipynb')
+    with open(out, 'w', encoding='utf-8') as f:
+        json.dump(nb, f, ensure_ascii=False, indent=1)
+    print('wrote', out, len(cells), 'cells')
+
+
+if __name__ == '__main__':
+    main()
