@@ -21,6 +21,15 @@ python dst_cli.py image "<image>" -o "<out>.dst" --width 8 --colors 0 --outline
 ```
 Output is one JSON object; read `ok`, `file`, `verdict`, `check.issues`.
 
+## Trained local models (used automatically, no flag needed)
+- **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, ~6M params, trained on the user's own effective designs):
+  about half the motifs in a karakou/garment design are newly drawn; each is checked and weak ones are replaced by library motifs.
+  The summary then says how many motifs are new.
+- **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, via LM Studio or Ollama): understands the request first; if it is
+  not running, the built-in multilingual parser is used.
+- Check: `python -c "import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
+- Training both: Colab notebook `training/train_all_colab.ipynb` (README sections 28–29). Never upload the user's designs anywhere else.
+
 ## Rules
 1. Save new designs in the `تصاميم_جديدة` folder next to the library unless the user gives a path.
 2. Tell the user the file path, the score, and every warn/error issue in one short message. Do not paste the whole JSON.

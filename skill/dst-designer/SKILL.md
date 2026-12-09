@@ -48,9 +48,18 @@ All commands print JSON (UTF-8). Run with `PYTHONIOENCODING=utf-8` in Bash.
    so the layout stays close.
 7. Remind the user to test-stitch on fabric before production.
 
+## Trained local models (used automatically, no flag needed)
+- **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, ~6M params, trained on the user's own effective designs):
+  about half the motifs in a karakou/garment design are newly drawn; each is checked and weak ones are replaced by library motifs.
+  The summary then says how many motifs are new.
+- **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, via LM Studio or Ollama): understands the request first; if it is
+  not running, the built-in multilingual parser is used.
+- Check: `python -c "import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
+- Training both: Colab notebook `training/train_all_colab.ipynb` (README sections 28–29). Never upload the user's designs anywhere else.
+
 ## Limits (say so honestly when relevant)
-- New karakou designs are recombinations of the user's own motifs on templates (neck, sleeve,
-  back, braid), not freehand drawings.
+- New karakou designs are built on templates (neck, sleeve, back, braid) from the user's own motifs and,
+  once the motif generator is installed, newly generated motifs in the same style; whole pieces are not drawn freehand.
 - Text uses Windows fonts filled with tatami; letters under ~6 mm high embroider poorly.
 - Image → embroidery works best for simple flat logos on a white background (PNG/GIF).
 
