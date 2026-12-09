@@ -66,33 +66,48 @@ def evaluate(path):
     return rec, ('too many warnings: ' + ','.join(bad)) if bad else None
 
 
+def _work(f):
+    """يُنفَّذ في عملية منفصلة: بصمة البايتات + التقييم."""
+    try:
+        b = hashlib.md5(open(f, 'rb').read()).hexdigest()
+    except OSError:
+        return None, None, 'unreadable'
+    try:
+        rec, reason = evaluate(f)
+    except Exception:
+        rec, reason = None, 'unreadable'
+    return b, rec, reason
+
+
 def main():
+    from multiprocessing import Pool, cpu_count
     roots = sys.argv[1:] or [os.path.dirname(os.path.dirname(HERE))]
     files = find_files(roots)
     seen_b, seen_g, good = set(), set(), []
     why = {}
-    for i, f in enumerate(files):
-        b = hashlib.md5(open(f, 'rb').read()).hexdigest()
-        if b in seen_b:
-            why['duplicate'] = why.get('duplicate', 0) + 1
-            continue
-        seen_b.add(b)
-        try:
-            rec, reason = evaluate(f)
-        except Exception:
-            rec, reason = None, 'unreadable'
-        if rec and rec['geo'] in seen_g:
-            reason = 'duplicate'
-        elif rec:
-            seen_g.add(rec['geo'])
-        if reason:
-            key = reason.split(':')[0]
-            why[key] = why.get(key, 0) + 1
-            continue
-        rec['file'] = f
-        good.append(rec)
-        if (i + 1) % 500 == 0:
-            print('  %d/%d ...' % (i + 1, len(files)), flush=True)
+    workers = max(1, cpu_count() - 1)
+    print('files %d, cores %d' % (len(files), workers), flush=True)
+    with Pool(workers) as pool:
+        # imap يحافظ على الترتيب → نفس قرارات حذف المكرر كالتشغيل المتسلسل
+        for i, (b, rec, reason) in enumerate(pool.imap(_work, files, chunksize=8)):
+            f = files[i]
+            if b is not None:
+                if b in seen_b:
+                    why['duplicate'] = why.get('duplicate', 0) + 1
+                    continue
+                seen_b.add(b)
+            if rec and rec['geo'] in seen_g:
+                reason = 'duplicate'
+            elif rec:
+                seen_g.add(rec['geo'])
+            if (i + 1) % 500 == 0:
+                print('  %d/%d ...' % (i + 1, len(files)), flush=True)
+            if reason:
+                key = reason.split(':')[0]
+                why[key] = why.get(key, 0) + 1
+                continue
+            rec['file'] = f
+            good.append(rec)
     os.makedirs(os.path.join(HERE, 'motif_data'), exist_ok=True)
     with open(os.path.join(HERE, 'motif_data', 'designs.json'), 'w', encoding='utf-8') as fh:
         json.dump(good, fh, ensure_ascii=False)

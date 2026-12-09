@@ -41,48 +41,64 @@ def signature(pieces, kind):
     return hashlib.md5(repr(key).encode()).hexdigest()
 
 
+def _work(path):
+    """يُنفَّذ في عملية منفصلة: يحلل تصميماً ويعيد زخارفه الصالحة (قبل حذف المكرر)."""
+    out, st = [], {'motifs_seen': 0, 'unclean': 0, 'size': 0}
+    try:
+        a = L.analyze(path)
+    except Exception:
+        return None, st
+    if not a:
+        return None, st
+    for m in a['motifs']:
+        st['motifs_seen'] += 1
+        if not m.get('clean'):
+            st['unclean'] += 1
+            continue
+        pcs = [(c, p.astype(np.float32)) for c, p in m['pieces'] if len(p) >= 2]
+        n = sum(len(p) for _, p in pcs)
+        if not (MIN_STITCHES <= n <= MAX_STITCHES):
+            st['size'] += 1
+            continue
+        out.append((m['kind'], pcs, m['w'], m['h'], signature(pcs, m['kind'])))
+    return out, st
+
+
 def main():
+    from multiprocessing import Pool, cpu_count
     designs = json.load(open(os.path.join(HERE, 'motif_data', 'designs.json'), encoding='utf-8'))
     coords, piece_off, piece_col, motif_off, kinds, src, sizes = [], [0], [], [0], [], [], []
     seen = set()
     stats = {'designs': 0, 'motifs_seen': 0, 'kept': 0, 'dup': 0, 'unclean': 0, 'size': 0}
     t = time.time()
-    for di, d in enumerate(designs):
-        try:
-            a = L.analyze(d['file'])
-        except Exception:
-            continue
-        if not a:
-            continue
-        stats['designs'] += 1
-        for m in a['motifs']:
-            stats['motifs_seen'] += 1
-            if not m.get('clean'):
-                stats['unclean'] += 1
+    workers = max(1, cpu_count() - 1)
+    with Pool(workers) as pool:
+        # imap يحافظ على الترتيب → نفس النتيجة كالتشغيل المتسلسل
+        for di, (res, st) in enumerate(pool.imap(_work, [d['file'] for d in designs], chunksize=4)):
+            if res is None:
                 continue
-            pcs = [(c, p) for c, p in m['pieces'] if len(p) >= 2]
-            n = sum(len(p) for _, p in pcs)
-            if not (MIN_STITCHES <= n <= MAX_STITCHES):
-                stats['size'] += 1
-                continue
-            sig = signature(pcs, m['kind'])
-            if sig in seen:
-                stats['dup'] += 1
-                continue
-            seen.add(sig)
-            cmap = {}
-            for c, p in pcs:
-                cmap.setdefault(c, len(cmap))
-                coords.append(p.astype(np.float32))
-                piece_off.append(piece_off[-1] + len(p))
-                piece_col.append(cmap[c])
-            motif_off.append(len(piece_col))
-            kinds.append(KINDS.index(m['kind']))
-            sizes.append((m['w'], m['h']))
-            src.append(di)
-            stats['kept'] += 1
-        if (di + 1) % 100 == 0:
-            print('  %d/%d designs, %d motifs, %ds' % (di + 1, len(designs), stats['kept'], time.time() - t), flush=True)
+            stats['designs'] += 1
+            for k in st:
+                stats[k] += st[k]
+            for kind, pcs, w, h, sig in res:
+                if sig in seen:
+                    stats['dup'] += 1
+                    continue
+                seen.add(sig)
+                cmap = {}
+                for c, p in pcs:
+                    cmap.setdefault(c, len(cmap))
+                    coords.append(p)
+                    piece_off.append(piece_off[-1] + len(p))
+                    piece_col.append(cmap[c])
+                motif_off.append(len(piece_col))
+                kinds.append(KINDS.index(kind))
+                sizes.append((w, h))
+                src.append(di)
+                stats['kept'] += 1
+            if (di + 1) % 100 == 0:
+                print('  %d/%d designs, %d motifs, %ds (%d cores)' % (di + 1, len(designs), stats['kept'],
+                                                                      time.time() - t, workers), flush=True)
     np.savez_compressed(os.path.join(HERE, 'motif_data', 'motifs.npz'),
                         coords=np.vstack(coords), piece_off=np.array(piece_off, np.int64),
                         piece_col=np.array(piece_col, np.int16), motif_off=np.array(motif_off, np.int64),
