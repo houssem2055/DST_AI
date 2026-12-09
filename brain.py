@@ -111,6 +111,12 @@ def understand(text, use_llm=True, model=None):
         out = {'mode': 'garment', 'garment': gm[0], 'piece': gm[1], 'set': gm[2], 'fabric': g['fabric'],
                'how': 'كتالوج الأزياء الجزائرية'}
         use_llm = False
+    if use_llm and out is None:            # 1) النموذج المدرَّب خصيصاً (إن وُجد)
+        pl = plan_to_internal(ask_planner(text))
+        if pl:
+            out = pl
+            out['how'] = 'النموذج المدرَّب (dst-ai-planner)'
+            use_llm = False
     if use_llm:
         models = ollama_models()
         m = pick_model(models, model)
@@ -140,6 +146,9 @@ def understand(text, use_llm=True, model=None):
 
 
 def status():
+    be = planner_backend()
+    if be:
+        return 'عقل الفهم المدرَّب: %s (%s) ✔' % (be[1], be[0])
     models = ollama_models()
     if not models:
         return 'النموذج المحلي: غير مثبت (الفهم المدمج يعمل بـ 9 لغات ولهجات)'
@@ -199,3 +208,93 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
     u['check'] = chk
     head = ('%s\n' % u['note'] if u['note'] else '') + 'فهمت (%s):\n' % u['how']
     return pat, head + summary + '\n' + rep, name, u
+
+
+# ============================================================================
+# «عقل الفهم» المدرَّب (training/) — يعمل عبر Ollama أو LM Studio على الجهاز
+# ============================================================================
+PLANNER_SYSTEM = 'Convert the embroidery request into a DST_AI plan. Reply with JSON only.'
+LMSTUDIO = 'http://127.0.0.1:1234'
+
+
+def _settings():
+    import os
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cache', 'settings.json'), encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _planner_name():
+    return _settings().get('planner_model', 'dst-ai-planner')
+
+
+def _lmstudio_headers():
+    import os
+    tok = os.environ.get('LM_API_TOKEN') or _settings().get('lmstudio_token')
+    h = {'Content-Type': 'application/json'}
+    if tok:
+        h['Authorization'] = 'Bearer ' + tok
+    return h
+
+
+def planner_backend(timeout=0.6):
+    """('ollama'|'lmstudio', model) إن كان النموذج المدرَّب متاحاً، وإلا None."""
+    name = _planner_name()
+    for m in ollama_models(timeout):
+        if m == name or m.startswith(name + ':'):
+            return 'ollama', m
+    try:
+        req = urllib.request.Request(LMSTUDIO + '/v1/models', headers=_lmstudio_headers())
+        ids = [m['id'] for m in json.loads(urllib.request.urlopen(req, timeout=timeout).read()).get('data', [])]
+        for i in ids:
+            if name in i:
+                return 'lmstudio', i
+    except Exception:
+        pass
+    return None
+
+
+def ask_planner(text, timeout=120):
+    """يعيد خطة JSON من النموذج المدرَّب، أو None."""
+    be = planner_backend()
+    if not be:
+        return None
+    kind, model = be
+    msgs = [{'role': 'system', 'content': PLANNER_SYSTEM}, {'role': 'user', 'content': text}]
+    try:
+        if kind == 'ollama':
+            body = json.dumps({'model': model, 'messages': msgs, 'stream': False, 'format': 'json',
+                               'options': {'temperature': 0}}).encode()
+            r = urllib.request.Request(OLLAMA + '/api/chat', body, {'Content-Type': 'application/json'})
+            content = json.loads(urllib.request.urlopen(r, timeout=timeout).read())['message']['content']
+        else:
+            body = json.dumps({'model': model, 'messages': msgs, 'temperature': 0, 'max_tokens': 200}).encode()
+            r = urllib.request.Request(LMSTUDIO + '/v1/chat/completions', body, _lmstudio_headers())
+            content = json.loads(urllib.request.urlopen(r, timeout=timeout).read())['choices'][0]['message']['content']
+        content = content[content.find('{'): content.rfind('}') + 1]
+        return json.loads(content)
+    except Exception:
+        return None
+
+
+def plan_to_internal(p):
+    """خطة النموذج المدرَّب ← نفس صيغة understand()."""
+    if not isinstance(p, dict):
+        return None
+    mode = p.get('mode')
+    if mode == 'garment':
+        import garments
+        if p.get('garment') not in garments.G:
+            return None
+        g = garments.G[p['garment']]
+        piece = p.get('piece') if p.get('piece') in g['pieces'] else None
+        return {'mode': 'garment', 'garment': p['garment'], 'piece': piece, 'set': bool(p.get('set')), 'fabric': g['fabric']}
+    j = dict(p)
+    if mode == 'karakou':
+        j['motifs'] = {k: v for k, v in (p.get('motifs') or {}).items()}
+        j.setdefault('density', 'normal')
+    if mode == 'simple' and p.get('size_cm'):
+        j['size_mm'] = float(p['size_cm']) * 10
+    return _from_llm(j)

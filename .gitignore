@@ -16,3 +16,7 @@ cache/
 *.pec
 *.png
 *_الألوان.txt
+
+# generated training data (rebuild with training/make_dataset.py)
+training/data/
+*.gguf

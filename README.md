@@ -775,3 +775,20 @@ python dst_cli.py design "صدر القندورة القسنطينية" -o ferga
 python dst_cli.py garment                                  # list the catalogue
 python dst_cli.py garment "جبة قبائلية" -o kabyle_set      # every piece of a garment, DST + PNG each
 ```
+
+## 28. Training the "planner" model (`training/`)
+
+The built-in parser understands ~35% of free-form requests *exactly* (all fields right) on the validation set,
+weakest on Latin-letter darija (arabizi). A small LLM fine-tuned for this one job fixes that and stays offline.
+
+* **Model:** `Qwen3-4B-Instruct-2507` (good Arabic/French, runs on CPU after 4-bit GGUF ≈ 2.5 GB).
+  For a weaker PC use `Qwen3-1.7B` (change `MODEL` in the notebook).
+* **Data:** `training/make_dataset.py` generates 8,000 + 400 (request → JSON plan) pairs in 12 languages/dialects
+  (MSA, Algerian darija in Arabic and Latin letters, Arabic–French mix, Egyptian, Gulf, FR, EN, ES, TR, DE, IT),
+  with typos. Each sentence is built *from* its plan, so every label is correct. No internet images or texts are used.
+* **Training:** `training/train_planner_colab.ipynb` — Google Colab, free T4 GPU, LoRA with Unsloth, ~30–45 min,
+  exports `q4_k_m` GGUF. (This PC has an AMD iGPU and no CUDA, so local training is not practical.)
+* **Use:** import the GGUF into LM Studio (`lms import`) or Ollama (`ollama create dst-ai-planner -f training/Modelfile`).
+  `brain.py` detects a model whose name contains `dst-ai-planner` (or `planner_model` in `cache/settings.json`)
+  and uses it first; the built-in parser remains the fallback. LM Studio needs `LM_API_TOKEN` if auth is on.
+* **Measure:** `python training/evaluate.py --backend rules` (baseline) vs `--backend planner`.
