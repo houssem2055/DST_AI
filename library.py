@@ -19,11 +19,11 @@ CACHE = os.path.join(HERE, 'cache', 'library.pkl')
 VERSION = 4
 
 PARTS = [  # (مفتاح، كلمات في اسم الملف، الاسم العربي)
-    ('neck', ['rakaba', 'rakba', 'rkaba', 'rakabe', 'col'], 'رقبة'),
-    ('sleeve', ['monche', 'manche', 'moneche', 'mounche'], 'كم'),
+    ('neck', ['rakaba', 'rakba', 'rkaba', 'rakabe', 'col', 'rakapa', 'rqkqbq', 'rakbadhare'], 'رقبة'),
+    ('sleeve', ['monche', 'manche', 'moneche', 'mounche', 'monch', 'manvhe', 'mnch', 'mounchem'], 'كم'),
     ('dfara', ['dfara', 'dafara', 'dfra'], 'ضفيرة'),
-    ('back', ['dhare', 'dhar', 'dos', 'dhr'], 'ظهر'),
-    ('trousers', ['srwale', 'serwal', 'sarwal', 'bas', 'srwal'], 'سروال'),
+    ('back', ['dhare', 'dhar', 'dos', 'dhr', 'dehar', 'dahr', 'dosp'], 'ظهر'),
+    ('trousers', ['srwale', 'serwal', 'sarwal', 'bas', 'srwal', 'srwle', 'pantalon', 'pontalon', 'pantaon'], 'سروال'),
 ]
 PART_AR = {k: ar for k, _, ar in PARTS}
 PART_AR['other'] = 'أخرى'

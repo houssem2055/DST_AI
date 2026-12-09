@@ -329,9 +329,17 @@ def compose(lib, part='neck', width=None, height=None, seed=None, density=0.45, 
         ce2 = (ce[0] * S * rng.uniform(0.85, 1.15), ce[1]) if ce else None
         cs2 = (cs[0] * S * rng.uniform(0.85, 1.15), cs[1]) if cs else None
         w = w * VINE_W
-        path = vine(jit, w * S, ce2, cs2)
-        segs = satin_path(path, w * S, max(0.8, w * S * 0.25))
-        m = cv.cells(segs, pad=2)
+        m = None
+        for attempt in range(6):   # إن خرج الغصن عن حدود القطعة نقرّبه للداخل ونصغّر لفّته
+            path = vine(jit, w * S, ce2, cs2)
+            segs = satin_path(path, w * S, max(0.8, w * S * 0.25))
+            m = cv.cells(segs, pad=2)
+            if m is not None and not (m[2] & ~cv.inside[m[0], m[1]]).any():
+                break
+            jit = [(x * 0.94, y) for x, y in jit]
+            ce2 = (ce2[0] * 0.85, ce2[1]) if ce2 else None
+            cs2 = (cs2[0] * 0.85, cs2[1]) if cs2 else None
+            m = None
         if m is None:
             continue
         cv.take(m)

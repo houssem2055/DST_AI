@@ -1,81 +1,575 @@
-# DST_AI — مصمم التطريز الذكي (بدون إنترنت)
+# DST_AI — Offline AI Embroidery Designer
 
-برنامج يعمل على حاسوبك بالكامل وبدون إنترنت:
-تكتب وصفاً بسيطاً بالعربية أو الإنجليزية، فيصمم لك ملف تطريز **DST** (Tajima)،
-ويتعلّم من مكتبة تصاميمك (كاراكو: رقبة، كم، ضفيرة، ظهر) ليصنع تصاميم جديدة بنفس أسلوبك.
+DST_AI is a desktop program for Windows that turns a short description into a ready-to-stitch
+machine-embroidery file (**Tajima DST**, plus PES / JEF / EXP / VP3), **entirely offline**.
 
-> An offline embroidery designer: describe a design in Arabic or English and get a DST file.
-> It learns motifs from your own DST library (Algerian karakou: neck, sleeve, braid, back) and composes new symmetric designs from them.
+It has two "brains":
 
----
+1. **Shapes & lettering** — understands simple Arabic or English requests such as
+   *"red heart inside a blue circle"* or *«دائرة سوداء فارغة بداخلها كلمة "محمد" باللون الأحمر»*
+   and digitizes them (fill, satin, running stitch, real Windows fonts including Arabic).
+2. **Karakou generator that learns from your own library** — reads a folder of professional
+   DST files (Algerian *karakou* embroidery: neck, sleeve, braid, back, trousers), cuts every
+   design into reusable motifs (flowers, leaves, curls, dots, large clusters) **with their original
+   stitches**, and composes brand-new symmetric pieces from them on garment templates sized from
+   your own files.
 
-## المزايا
-
-### 1) أشكال بسيطة من وصف
-- أشكال: دائرة، قلب، نجمة (بعدد رؤوس)، مربع، مثلث، هلال، وردة، سداسي، سهم، قطرة، حلقة...
-- ألوان بالاسم: أحمر، ذهبي، كحلي، فيروزي...
-- مملوء / إطار فقط / إطار بلون آخر، متداخل (داخل بعض) أو بجانب بعض أو فوق بعض.
-- كتابة بالعربية والإنجليزية بخطوط ويندوز (Arial، Tahoma، Sakkal Majalla...).
-- تحويل صورة PNG/GIF إلى تطريز بعدد ألوان تختاره.
-
-أمثلة:
-```
-قلب أحمر داخل دائرة زرقاء
-نجمة ذهبية 6 رؤوس مقاس 7 سم
-دائرة سوداء فارغة بداخلها كلمة "محمد" باللون الأحمر
-red heart with text "LOVE" below
-```
-
-### 2) مولّد كاراكو يتعلّم من ملفاتك
-1. **الفهرسة** (`library.py`): يقرأ كل ملفات DST في مجلد التصاميم، يحذف المكرر،
-   يصنّفها حسب اسم الملف (rakaba = رقبة، monche/manche = كم، dfara = ضفيرة، dhare/dos = ظهر، srwale = سروال)،
-   ويزيل خطوط الإرشاد (الإطار وخط الوسط).
-2. **تقطيع الزخارف**: يقطع خيوط الانتقال الرفيعة بين العناصر ويستخرج كل زخرفة لوحدها
-   (وردة، ورقة، لفّة، نقطة، زخرفة كبيرة) مع غرزها الأصلية.
-3. **التركيب** (`composer.py`): قالب القطعة بمقاسات متعلَّمة من ملفاتك + أغصان ساتان ملتفة +
-   زخارفك موضوعة بتناظر ودون تداخل، ثم ملء الفراغات. كل ضغطة تعطي تصميماً مختلفاً.
-4. **الحفظ**: DST (مع ملف ترتيب ألوان الخيوط)، وأيضاً PES / JEF / EXP / VP3.
-
-الغرز في الزخارف مأخوذة من تصاميمك المحترفة، لذلك جودة التطريز مثل جودة ملفاتك.
+No cloud service, no account, no GPU. After the Python packages are installed once, the program
+never touches the internet. Your design files never leave your computer and are never committed
+to this repository.
 
 ---
 
-## التشغيل
+## Table of contents
 
-المتطلبات: Windows + Python 3.10 أو أحدث.
+1. [Features at a glance](#1-features-at-a-glance)
+2. [Requirements and installation](#2-requirements-and-installation)
+3. [Quick start](#3-quick-start)
+4. [The desktop application](#4-the-desktop-application)
+5. [Writing requests (the language it understands)](#5-writing-requests-the-language-it-understands)
+6. [Command-line interface (`dst_cli.py`)](#6-command-line-interface-dst_clipy)
+7. [Claude skill (optional, online)](#7-claude-skill-optional-online)
+8. [How it works — architecture](#8-how-it-works--architecture)
+9. [How it works — the stitch engine](#9-how-it-works--the-stitch-engine)
+10. [How it works — learning from your library](#10-how-it-works--learning-from-your-library)
+11. [How it works — the karakou composer](#11-how-it-works--the-karakou-composer)
+12. [The DST file format as written by DST_AI](#12-the-dst-file-format-as-written-by-dst_ai)
+13. [Optional local language model (Ollama)](#13-optional-local-language-model-ollama)
+14. [Configuration, files and folders](#14-configuration-files-and-folders)
+15. [Tuning parameters](#15-tuning-parameters)
+16. [Limitations and honest expectations](#16-limitations-and-honest-expectations)
+17. [Troubleshooting](#17-troubleshooting)
+18. [Roadmap / ideas](#18-roadmap--ideas)
+19. [Project layout](#19-project-layout)
+
+---
+
+## 1. Features at a glance
+
+| Area | What you get |
+|---|---|
+| Input | Free text in **Arabic** (with or without diacritics, Algerian spellings) or **English**; PNG/GIF images |
+| Shapes | circle, oval, square, rectangle, triangle, star (any number of points), heart, hexagon, pentagon, octagon, diamond, flower, crescent, cross, arrow, drop, ring |
+| Layout | side by side, nested (one inside another), stacked; repeated shapes ("three hearts") |
+| Styles | filled (tatami with underlay), outline only (satin), filled + outline in another colour, thin running-stitch outline, thick satin |
+| Text | Any Windows font (Arial, Tahoma, Sakkal Majalla, Traditional Arabic…) — Arabic shaping and right-to-left handled by Windows; text below, above or inside shapes |
+| Images | Colour clustering (k-means) into 1–8 thread colours, background removal, tatami fill per colour |
+| Karakou | New **neck (رقبة)**, **sleeve (كم)**, **braid (ضفيرة)**, **back (ظهر)**, **trousers (سروال)** pieces composed from motifs extracted from *your* DST files |
+| Variation | Every click on "Another design" gives a new layout; every design has a **seed number** so it can be reproduced exactly |
+| Library | Browse, filter and preview all your designs; open the file in Explorer |
+| Output | DST (Tajima) with a correct 512-byte header, trims and colour changes; PES / JEF / EXP / VP3 / PEC through `pyembroidery`; PNG preview; a thread-colour order `.txt` next to every DST |
+| Preview | On-screen stitch preview and an animated "stitch-out" simulation; size, stitch count, colour count, estimated machine time |
+| Automation | JSON command-line interface; a Claude skill that drives it |
+
+---
+
+## 2. Requirements and installation
+
+* Windows 10 or 11 (text rendering uses the Windows GDI font engine).
+* Python 3.10 or newer (tested with 3.12). Tkinter is included with the standard Windows installer.
+* Python packages:
 
 ```powershell
 pip install numpy scipy pyembroidery
 ```
 
+`pyembroidery` is used to **read** your library and to **export** non-DST formats. DST writing is
+implemented natively in `embroidery_engine.py` and does not depend on it.
+
+Clone the repository (it is private; you must be signed in to GitHub):
+
 ```powershell
+gh repo clone houssem2055/DST_AI
+```
+
+---
+
+## 3. Quick start
+
+```powershell
+cd DST_AI
 python app.py
 ```
 
-أو اضغط مرتين على `تشغيل.bat`.
+or double-click **`تشغيل.bat`** (runs `pythonw app.py` without a console window).
 
-> بعد تثبيت المكتبات مرة واحدة لا يحتاج البرنامج أي إنترنت.
+On first start the program indexes the design library (by default the **parent folder** of
+`DST_AI`). For ~430 files this takes a few minutes once; afterwards the cache makes it start in a
+few seconds. New or changed files are analysed incrementally.
 
-### نموذج ذكاء محلي (اختياري)
-إذا ثبّت [Ollama](https://ollama.com) وحمّلت نموذجاً (مثلاً `qwen2.5:3b`)، فعّل الخيار في الإعدادات
-ليفهم الأوصاف المعقدة. يبقى كل شيء على جهازك.
+Then:
+
+1. Tab **«كاراكو من مكتبتي»** → type `رقبة 38 سم بورود ولفات كثيفة` → **✨ صمّم**.
+2. Not happy? Press **🎲 تصميم آخر** for another layout.
+3. **💾 حفظ ملف DST** → copy the file to the machine's USB stick.
 
 ---
 
-## الملفات
+## 4. The desktop application
 
-| الملف | الوظيفة |
+The window has three tabs. Each tab has a control panel on the right and a preview on the left.
+
+### 4.1 «كاراكو من مكتبتي» — Karakou from my library
+
+* **Request box** — describe the piece (see §5.2). `Ctrl+Enter` designs.
+* **✨ صمّم (Design)** — parses the request and composes a new piece.
+* **🎲 تصميم آخر (Another design)** — same request, new random seed.
+* **Examples** — click to try.
+* **Library box** — shows the folder, number of designs, number of extracted motifs (and how many
+  are "clean", i.e. whole motifs), and the count per garment part.
+  * **📁 Change folder** — point to another library folder (saved in `cache/settings.json`).
+  * **🔄 Re-index** — rescan after adding files.
+* **Add frame and centre line** — adds a yellow guide frame and vertical centre line as the first
+  colour, exactly like the files in the user's library (used for placement on the machine).
+  Untick for a design without guides.
+* The message under the preview tells you what was understood, the motif mix, the density and
+  coverage, and the **design number (seed)**.
+
+### 4.2 «مكتبتي» — My library
+
+* Filter by part (neck / sleeve / braid / back / trousers / other) and search by file name.
+* Click a row to preview the original design (colours are assigned for display only).
+* **📂 Show file in folder** opens Explorer with the file selected.
+* The message shows how many motifs were extracted from that file.
+
+### 4.3 «أشكال وكتابة» — Shapes and lettering
+
+* Request box for simple designs (see §5.1).
+* Settings:
+  * **Size (cm)** — overrides the size in the text; empty = use the text or default 8 cm.
+  * **Stitch density** — light (0.5 mm row spacing), normal (0.4 mm), dense (0.33 mm).
+  * **Font** — any installed Windows font name.
+  * **Local AI model (Ollama)** — optional, see §13.
+* **📂 Convert image (PNG/GIF) to embroidery** — asks for width (cm) and number of thread colours.
+
+### 4.4 Preview, simulation and saving (all tabs)
+
+* The info line shows **size in cm, stitch count, colours, and estimated time** (at 650 stitches/min).
+* **▶ Stitch simulation** animates the stitching order — useful to check jumps and order.
+* **💾 Save DST** writes the `.dst` and a `<name>_الألوان.txt` listing the thread order
+  (DST files do not store colours).
+* **Save as another format** — PES (Brother), JEF (Janome), EXP (Melco), VP3 (Husqvarna/Pfaff), PEC.
+* **🖼 Save PNG preview** — a rendered image for sharing with customers.
+
+---
+
+## 5. Writing requests (the language it understands)
+
+All parsing is rule-based and runs locally. Arabic text is normalised before matching:
+diacritics and tatweel removed, `أ إ آ → ا`, `ة → ه`, `ى → ي`, `ؤ → و`, `ئ → ي`, `ء` dropped,
+Arabic-Indic digits converted. Prefixes `و ف ب ل ك ال بال لل` and dual endings `ين / تين / ان` are
+handled, so «والنجمة», «بالأحمر», «قلبين» all work.
+
+### 5.1 Shapes and lettering
+
+| You write | Meaning |
 |---|---|
-| `app.py` | الواجهة |
-| `embroidery_engine.py` | الغرز: تعبئة Tatami، ساتان، غرزة جري، كتابة DST، معاينة PNG |
-| `designer.py` | فهم الوصف + الأشكال + النص + تحويل الصور |
-| `library.py` | فهرسة مكتبة التصاميم وتقطيعها إلى زخارف |
-| `composer.py` | توليد تصاميم كاراكو جديدة من الزخارف |
+| `قلب أحمر` / `red heart` | one filled red heart |
+| `قلب أحمر داخل دائرة زرقاء` / `red heart inside a blue circle` | nested; the circle is the outer shape |
+| `دائرة بداخلها نجمة` | nested; the circle is outer (pronoun form) |
+| `هلال أخضر ونجمة صفراء` | side by side |
+| `ثلاث قلوب وردية` / `قلبين` | repeated shapes in a row |
+| `نجمة 6 رؤوس` / `نجمة سداسية` | six-pointed star |
+| `مقاس 7 سم`, `10cm`, `80 مم`, `صغير / متوسط / كبير` | overall size (largest dimension) |
+| `فارغ`, `إطار`, `حدود` | outline only (satin) |
+| `مربع أزرق بإطار أسود` | filled blue + black satin border |
+| `رفيع` / `عريض` | running-stitch outline / thick satin |
+| `كلمة "محمد"`, `اكتب اسم Sara`, `text "LOVE"` | lettering (quotes recommended) |
+| `... وتحتها كلمة ...`, `... فوق ...` | text position (default: below the shapes, or inside when nested) |
 
-ملف الفهرسة يُحفظ في `cache/` (غير مرفوع). ملفات تصاميمك لا تُرفع للمستودع.
+Colours: أحمر، أزرق، أخضر، أصفر، أسود، أبيض، برتقالي، بنفسجي/موف، وردي/زهري، ذهبي، فضي، بني، رمادي، سماوي،
+كحلي، فيروزي، بيج — and their English names. In Arabic a colour applies to the shape before it
+(«قلب أحمر»); in English to the shape after it ("red heart"). When no colour is given a palette is
+used, and an inner shape that would vanish on a same-colour fill is switched to white or black.
+
+### 5.2 Karakou pieces
+
+A request is treated as karakou when it names a garment part:
+
+| Part | Words recognised (text and file names) |
+|---|---|
+| neck | رقبة، ياقة، neck, col, rakaba, rakba, rakapa, rqkqbq |
+| sleeve | كم، أكمام، منش، sleeve, monche, manche, monch, manvhe, mnch |
+| braid | ضفيرة، ظفيرة، حاشية، شريط، braid, border, dfara, dafara |
+| back | ظهر، ضهر، دوس، back, dos, dhare, dhar, dehar, dahr |
+| trousers | سروال، srwal, srwale, srwle, pantalon |
+
+Modifiers:
+
+| You write | Effect |
+|---|---|
+| `38 سم` | width 38 cm (height follows the typical proportion learned from your files) |
+| `90x40 سم` | width × height |
+| `بورود`, `أوراق`, `نقاط`/`لؤلؤ`, `لفات`/`حلزوني` | triple the weight of flowers / leaves / dots / curls |
+| `بدون نقاط` | weight 0 for that motif kind |
+| `بسيط` / `متوسط` / `كثيف`, `مزخرف`, `معمر` | target coverage 30 % / 42 % / 55 % (default 45 %) |
+| `أحمر وورود ذهبية` | first colour = main thread, second colour = flowers |
+| `مثل 1-rakba` (any file name) | use only motifs extracted from that file |
+| `بدون إطار` | no guide frame / centre line |
+
+Examples:
+
+```
+رقبة 38 سم بورود ولفات كثيفة
+كم بسيط بدون نقاط
+ضفيرة 90 سم بأوراق كثيرة
+ظهر 45 سم أحمر وورود ذهبية
+رقبة مثل 1-rakba
+```
 
 ---
 
-## ملاحظات
-- جرّب أي تصميم على قطعة قماش قبل الإنتاج.
-- ملف DST لا يحفظ ألوان الخيوط؛ لذلك يُحفظ ملف `_الألوان.txt` بجانبه.
+## 6. Command-line interface (`dst_cli.py`)
+
+Every command prints **JSON** (UTF-8). In Git Bash set `PYTHONIOENCODING=utf-8`.
+
+```powershell
+python dst_cli.py design "رقبة 38 سم بورود كثيفة" -o neck.dst --png neck.png
+python dst_cli.py design "قلب أحمر داخل دائرة زرقاء" -o heart.dst --png heart.png
+python dst_cli.py design "كم بسيط" -o sleeve.pes --seed 1234
+python dst_cli.py library --part neck --limit 20
+python dst_cli.py preview "C:\path\to\1-rakba.dst" -o rakba.png
+python dst_cli.py index
+```
+
+| Command | Options |
+|---|---|
+| `design TEXT -o OUT` | `--png FILE`, `--seed N`, `--width CM`, `--height CM`, `--simple` (force shapes mode), `--no-guides`, `--font NAME`, `--density light/normal/dense`. Output format follows the extension of `-o`. |
+| `library` | `--part neck/sleeve/dfara/back/trousers/other`, `--search TEXT`, `--limit N` |
+| `preview FILE -o PNG` | renders any DST/PES/... readable by pyembroidery |
+| `index` | rebuilds/updates the cache, progress on stderr |
+| global | `--library FOLDER` overrides the library folder |
+
+Example `design` output:
+
+```json
+{
+ "mode": "karakou",
+ "part": "neck",
+ "seed": 7,
+ "summary": "فهمت: رقبة مقاس 38 × 47 سم ...",
+ "ok": true,
+ "file": "C:\\...\\neck.dst",
+ "width_cm": 37.7,
+ "height_cm": 46.6,
+ "stitches": 28244,
+ "colors": ["#c9a227", "#b91c1c"],
+ "preview": "C:\\...\\neck.png"
+}
+```
+
+---
+
+## 7. Claude skill (optional, online)
+
+`skill/dst-designer/SKILL.md` teaches Claude (Claude Code / Claude desktop) to drive the CLI:
+translate a conversational request into the program's vocabulary, generate, **look at the PNG
+preview**, try a few seeds, keep the best, save into `تصاميم_جديدة/`, and report size, stitch
+count and thread order. Useful for complex, iterative requests ("more flowers on the sides, keep
+the same layout").
+
+Install for your user:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills\dst-designer"
+```
+
+```powershell
+Copy-Item skill\dst-designer\SKILL.md "$env:USERPROFILE\.claude\skills\dst-designer\"
+```
+
+The skill needs Claude (online). The program itself stays fully offline; the skill only calls it.
+Edit the paths at the top of `SKILL.md` if you move the project.
+
+---
+
+## 8. How it works — architecture
+
+```
+            ┌──────────── app.py (Tkinter GUI, 3 tabs) ────────────┐
+            │                                                      │
+ text ──►  karakou.py ──► composer.py ──► embroidery_engine.py ──► DST / PES / PNG
+  │             ▲              ▲
+  │             │              │ motifs + learned sizes
+  │             │         library.py  ◄── your folder of .dst files (cache/library.pkl)
+  │
+  └──────►  designer.py (shapes, text, images) ──► embroidery_engine.py
+                 │
+                 └─ optional: Ollama on 127.0.0.1 (local LLM)
+
+ dst_cli.py: same pipeline, JSON in/out (used by the Claude skill)
+```
+
+| Module | Responsibility |
+|---|---|
+| `embroidery_engine.py` | Geometry helpers, the `Pattern` stitch list, tatami fill, satin, running stitch, DST writer, other formats, PNG renderer |
+| `designer.py` | Arabic/English parser for shapes, colours, sizes, layout; shape generators; Windows font outlines; layout; image digitizing; Ollama bridge |
+| `library.py` | Library scan, de-duplication, part classification, guide removal, motif segmentation, cache |
+| `composer.py` | Garment templates, satin vines and curls, collision grid, motif placement with mirror symmetry, stitch ordering |
+| `karakou.py` | Parser for karakou requests, summary text, `generate()` wrapper |
+| `app.py` | GUI |
+| `dst_cli.py` | Command line |
+
+Internal units are **millimetres**, Y axis **up**. Conversion to 0.1 mm machine units happens only
+when writing files.
+
+---
+
+## 9. How it works — the stitch engine
+
+### 9.1 The `Pattern` object
+A list of commands: `('S', x, y)` stitch, `('J', x, y)` jump, `('T',)` trim, `('C',)` colour change,
+`('E',)` end. Helpers keep production rules automatically:
+
+* **Tie-in / tie-off (lock stitches)** — 4 tiny back-and-forth stitches of 0.5 mm at the start of
+  every stitched section and before every trim, so threads do not unravel.
+* **Travel vs. trim** — moving ≤ 3 mm is done with stitches; farther moves trigger
+  tie-off → trim → jump → tie-in.
+* **Long stitches** are split so that no stitch exceeds 7 mm.
+
+### 9.2 Tatami fill
+1. Rotate the polygon by `−angle`.
+2. Cast horizontal scan lines every *row spacing* (0.4 mm normal).
+3. Intersections are sorted and classified with the **non-zero winding rule** (vectorised with
+   numpy), which handles holes in letters and rings correctly.
+4. Segments are ordered by a **nearest-neighbour walk that prefers adjacent rows**, producing
+   serpentine rows inside each region and few jumps between regions.
+5. Needle points inside each row are placed on a global grid of 3.5 mm with a **1/3 offset per row**
+   (classic tatami brick pattern, no visible lines).
+6. **Underlay**: a sparse perpendicular fill (2 mm rows, inset 0.5 mm) for areas > 30 mm².
+
+### 9.3 Satin
+The outline is resampled every 0.4 mm; at each point the normal is computed from neighbours and
+the needle alternates ±width/2. A running-stitch underlay (2 mm) is sewn first. Default width scales
+with the design (1.2–4 mm, ×1.8 for "thick"). Composer vines use **tapered satin** (width shrinks
+towards the curl tip).
+
+### 9.4 Text
+`TextOutW` is drawn inside a GDI *path bracket* at 400 px, flattened with `FlattenPath`, read with
+`GetPath`, converted to polygons (Y flipped), normalised to letter height = 1, and filled with tatami
+at 60°. Because Windows does the shaping, Arabic letters connect correctly and RTL is respected.
+A warning appears when text is smaller than 6 mm.
+
+### 9.5 Images
+Image pixels are read through Tk (`PNG`/`GIF`), down-sampled to ≤ 450 px, background estimated from
+the four corners (distance > 60 = foreground), foreground colours clustered with k-means++ (numpy),
+clusters < 1 % dropped, then each colour is filled with horizontal tatami rows from the pixel mask,
+light colours first and dark colours last.
+
+### 9.6 PNG preview
+A tiny dependency-free renderer draws every stitch with a darker shadow line on a fabric-coloured
+background and writes a PNG with `zlib`.
+
+---
+
+## 10. How it works — learning from your library
+
+`library.py` turns a folder of finished designs into a reusable motif bank.
+
+1. **Scan** every `.dst` under the library folder (skipping `DST_AI/`, `cache/`, `تصاميم_جديدة/`).
+2. **De-duplicate** by MD5 hash (the same file often exists in several USB backup folders).
+3. **Classify** the garment part from the file name tokens (see table in §5.2) and detect style
+   tags (`ftla/fetla`, `karako/karakou`).
+4. **Read stitches** with pyembroidery into runs, split at jumps, trims, colour changes and
+   unusually long moves.
+5. **Remove guides** — for each colour, components that span > 80 % of the design with very low
+   fill (the frame) or are < 4 mm thick and > 40 mm long (the centre line) are discarded.
+6. **Rasterise** the remaining stitches on a 0.6 mm grid.
+7. **Cut travel threads** — Wilcom connects objects with thin running stitches. A morphological
+   *closing* then *opening* (3×3, 2 iterations) keeps only "thick" stitched areas, which separates
+   motifs.
+8. **Adaptive refinement** — any component still larger than `min(90 mm, 40 % of the design)`
+   is opened again with stronger iterations (up to 5), only inside that component, so lace-like
+   necks split into elements while simple sleeves keep whole motifs.
+9. **Re-attach detail** — thin parts within 3.6 mm of a component (veins, outlines) are assigned to
+   the nearest component with a distance transform.
+10. **Split the stitch sequence** wherever consecutive stitches fall in different components, so
+    each motif keeps its **original stitch order and stitch types**.
+11. **Symmetry** — the design is compared with its mirror image; for symmetric designs only motifs
+    on the right half are kept (the left ones are mirror copies). Motifs straddling the axis are
+    flagged `center` (self-symmetric, usable on the axis of a new design).
+12. **Classify each motif**:
+    * `dot` — largest side < 10 mm
+    * `cluster` — largest side ≥ 60 mm
+    * `swirl` — fill ratio < 0.33 (open, curly shapes)
+    * `flower` — principal-axis aspect ratio < 1.4
+    * `leaf` — otherwise
+    * `clean` — found at the first cutting level (a whole motif, not a fragment). The composer uses
+      only clean motifs with ≥ 40 stitches.
+13. **Learn sizes** — median width, height and stitch count per part (`Library.part_stats`), used
+    as the default size of new pieces.
+14. **Cache** — results are pickled per file hash in `cache/library.pkl`; re-indexing only analyses
+    new files.
+
+On the reference library (429 files → 335 unique designs) this yields ~11,700 motifs of which
+~4,600 are clean.
+
+---
+
+## 11. How it works — the karakou composer
+
+`composer.compose(lib, part, width, height, seed, density, weights, only_src, color, accent, guides)`
+
+1. **Size** — explicit width/height, or the learned median for the part (aspect ratio preserved).
+2. **Template** for the part (normalised to width = 1, origin at top centre, right half only):
+   * **neck** — bib-shaped outline with a U neck opening (a hole); satin neckline border; an outer
+     vine following the edge with curls at both ends; an inner vine parallel to the neckline;
+     two hanging side branches; anchors for a centre motif at the bottom, a smaller one under the
+     neckline, and flowers along the band.
+   * **sleeve** — arch/triangle outline; a solid satin **base bar**; a central satin **teardrop frame**
+     with a centre motif; vines rising from the bar with curls; a flower at the apex.
+   * **back** — rounded shield; satin inner ring; top and bottom vines with curls; large centre motif.
+   * **braid (dfara)** — a unit cell (width ≈ 0.75 × height) composed once, then **repeated**
+     across the width.
+   * **trousers** — uses the sleeve template.
+3. **Collision canvas** — a 1 mm occupancy grid plus an "inside" mask (the outline eroded by 2 mm).
+   Every element is rasterised (with 1–3 mm padding) before it is accepted.
+4. **Fixed structures** — neckline/ring satin and base bars are placed first.
+5. **Vines** — Catmull-Rom splines through the template control points with random jitter (seeded),
+   a decaying **spiral curl** (1.3 turns, radius shrinking to 25 %), tapered satin. If a vine leaves
+   the outline it is pulled towards the axis and its curl shrunk (up to 6 attempts). 1–3 leaf motifs
+   are attached along each vine, rotated to the vine's normal using each motif's principal axis.
+6. **Anchors** — centre motifs on the axis (self-symmetric motifs preferred) and flowers at
+   template positions; each tries up to 12 candidates, shrinking the target size.
+7. **Fill the empty space** — up to 3,000 random attempts: pick a motif kind by weight, a target
+   size (large first: 8–16 % of the width, then 5–11 %, then 2.5–6 %), a random position in the right
+   half and a random rotation; accept only if the motif **and its mirror image** fit without
+   overlapping and stay inside. Stops at the target coverage.
+8. **Mirror** every right-half element to the left → perfect bilateral symmetry.
+9. **Repeat** the unit for braids.
+10. **Stitch order** — optional guide frame + centre line (yellow, first colour, like the source
+    files), then per colour a nearest-neighbour tour from the top; each element keeps its internal
+    stitch order. Motifs are scaled only between 0.75× and 1.3× so stitch density stays realistic.
+
+The seed controls every random choice: same request + same seed = same file.
+
+---
+
+## 12. The DST file format as written by DST_AI
+
+* **Header** — 512 bytes: `LA:` label (16 ASCII chars), `ST:` record count, `CO:` colour changes,
+  `+X -X +Y -Y` extents in 0.1 mm, `AX AY` final position, `MX MY`, `PD:******`, then `0x1A`
+  and space padding.
+* **Records** — 3 bytes each, relative moves in **balanced ternary** (±1, ±3, ±9, ±27, ±81) with a
+  maximum of ±121 units (12.1 mm) per record; longer moves are split.
+* **Jump** — flag `0x80` in byte 3. **Colour change** — `0xC3` with zero move.
+* **Trim** — three small jumps `(+2,+2) (−4,−4) (+2,+2)`, the convention recognised by Tajima-compatible machines.
+* **End** — `00 00 F3`.
+* The design is centred on (0, 0).
+* Thread colours are not part of DST → a `_الألوان.txt` file is saved alongside.
+
+Files are verified by re-reading them with pyembroidery (stitch count and extents match).
+
+---
+
+## 13. Optional local language model (Ollama)
+
+For complex free-form shape requests you can let a local LLM translate text to the design JSON:
+
+1. Install Ollama from <https://ollama.com> (one-time download).
+2. Pull a small multilingual model once:
+
+```powershell
+ollama pull qwen2.5:3b
+```
+
+3. In the «أشكال وكتابة» tab tick **«نموذج ذكاء محلي (Ollama)»**.
+
+The program talks to `http://127.0.0.1:11434` only — still offline. If Ollama is not running it
+falls back to the built-in parser and says so.
+
+---
+
+## 14. Configuration, files and folders
+
+```
+2026/                         ← your library (default = parent of DST_AI)
+├── *.dst / *.emb / *.dgt     ← your designs (read-only for DST_AI)
+├── USBMACHINE (Z)/ ...       ← backups (duplicates are ignored)
+├── تصاميم_جديدة/             ← suggested output folder (used by the Claude skill)
+└── DST_AI/
+    ├── app.py, *.py
+    ├── تشغيل.bat
+    ├── skill/dst-designer/SKILL.md
+    └── cache/                ← not in git
+        ├── library.pkl       ← motif cache (per file hash)
+        └── settings.json     ← {"library": "C:\\...\\2026"}
+```
+
+The original `.emb` (Wilcom) and `.dgt` files are not read; only `.dst`.
+
+---
+
+## 15. Tuning parameters
+
+| Where | Constant | Default | Effect |
+|---|---|---|---|
+| `library.py` | `CELL` | 0.6 mm | segmentation grid resolution |
+| `library.py` | `OPEN_IT` | 2 | first cutting strength (higher = smaller pieces) |
+| `library.py` | `VERSION` | — | bump to force a full re-analysis |
+| `composer.py` | `GRID` | 1.0 mm | collision grid |
+| `composer.py` | `VINE_W` | 1.5 | vine thickness multiplier |
+| `composer.py` | `template()` | — | outline, vines (control points, width, curl radius/direction), anchors per part |
+| `designer.py` | `DENSITY` | 0.5 / 0.4 / 0.33 mm | fill row spacing |
+| `embroidery_engine.py` | `Pattern(travel_max, max_stitch)` | 3 mm / 7 mm | travel vs. trim, stitch splitting |
+
+---
+
+## 16. Limitations and honest expectations
+
+* The karakou generator **recombines** your motifs on templates; it does not draw new motifs
+  freehand and it is not a trained neural network. Training a generative model would require
+  thousands of captioned designs and a dedicated NVIDIA GPU, and automatic digitizing of generated
+  images would still be far below the quality of hand-digitized files.
+* Templates are approximations of classic karakou layouts; some seeds look sparse or unbalanced —
+  generate a few and keep the best.
+* Lace-like necks are split into elements rather than whole motifs; their fragments are not used
+  (only "clean" motifs are).
+* Overlap is avoided, so the dense interlocking look of hand-made designs is not reproduced.
+* Text is tatami-filled; small text (< 6 mm) and satin lettering are not supported yet.
+* Image conversion suits flat logos, not photos.
+* **Always test-stitch on fabric before production.**
+
+---
+
+## 17. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `ModuleNotFoundError: scipy / pyembroidery / numpy` | `pip install numpy scipy pyembroidery` |
+| Arabic text shows as boxes in the preview | choose a font with Arabic glyphs (Arial, Tahoma, Sakkal Majalla) |
+| "Library is still indexing" | wait for the status line to show ✔; the first run takes minutes |
+| Too few designs listed | file names must contain a part keyword; others appear as "other" but still contribute motifs |
+| New files ignored | press **🔄 Re-index** |
+| Composer feels repetitive | use `مثل <file>` to limit motifs to one file, or change motif words |
+| Machine does not cut threads | check that your machine treats 3 consecutive jumps as a trim (most Tajima-compatible machines do) |
+| Wrong folder | **📁 Change folder** or edit `cache/settings.json` |
+
+---
+
+## 18. Roadmap / ideas
+
+* Learn templates (outlines and vine skeletons) directly from the library instead of hand-written ones.
+* "Variation of file X": keep the structure of an existing design and swap its motifs.
+* Satin column lettering and monogram frames.
+* Motif search by sketch; tag motifs manually in the library tab.
+* Export a production sheet (PDF) with thread order and preview.
+* Packaging as a single `.exe` with PyInstaller.
+
+## 19. Project layout
+
+| File | Lines of responsibility |
+|---|---|
+| `app.py` | `App`, `KarakouTab`, `LibraryTab`, `SimpleTab`, shared `Preview` |
+| `dst_cli.py` | `design`, `library`, `preview`, `index` |
+| `karakou.py` | `understand()`, `generate()`, `describe()` |
+| `composer.py` | `compose()`, `template()`, `Canvas`, `Pool`, `vine()`, `curl()`, `satin_path()`, `build()` |
+| `library.py` | `Library.build()`, `analyze()`, `read_dst()`, `part_of()` |
+| `designer.py` | `understand()`, `finalize()`, `describe()`, `shape_rings()`, `text_rings()`, `layout()`, `build_pattern()`, `image_pattern()`, Ollama helpers |
+| `embroidery_engine.py` | `Pattern`, `scan_segments()`, `order_segments()`, `fill_rings()`, `satin_ring()`, `run_ring()`, `write_dst()`, `write_other_format()`, `render_png()` |
+| `skill/dst-designer/SKILL.md` | Claude skill |
+| `تشغيل.bat` | launcher |
+
+---
+
+*Built with Python, numpy, scipy, Tkinter and pyembroidery. Your designs stay on your machine.*
