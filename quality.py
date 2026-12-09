@@ -112,9 +112,10 @@ def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, 
     # القص
     st = chk['stats']
     per_k = st['trims'] / max(st['stitches'] / 1000, 1)
-    if per_k > 12:
-        score -= min(15, (per_k - 12))
-        reasons.append('قص كثير (%.0f لكل 1000 غرزة) — وقت أطول وأطراف خيط أكثر.' % per_k)
+    # ملفات المكتبة الأصلية ≈ 0 قص لكل 1000 غرزة (مسار متصل، مبدأ الفتلة)
+    if per_k > 4:
+        score -= min(15, 1.5 * (per_k - 4))
+        reasons.append('قص كثير (%.1f لكل 1000 غرزة؛ ملفاتك الأصلية ≈ 0) — وقت أطول وأطراف خيط أكثر.' % per_k)
 
     score = max(0.0, min(100.0, score))
     return {'score': round(score), 'ok': score >= PASS and not errors, 'reasons': reasons, 'check': chk,

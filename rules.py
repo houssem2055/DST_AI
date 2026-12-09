@@ -233,6 +233,10 @@ def autofix(pat):
             p = (c[1], c[2])
             if prev is not None:
                 d = math.hypot(p[0] - prev[0], p[1] - prev[1])
+                if out and out[-1][0] == 'J' and d < MIN_STITCH:
+                    out.append(c)         # نزول الإبرة عند نهاية القفزة: يثبّت الخيط (لا يُحذف)
+                    prev = p
+                    continue
                 if d < MIN_STITCH:
                     fixed += 1
                     continue          # نتخطى الغرزة القصيرة جداً

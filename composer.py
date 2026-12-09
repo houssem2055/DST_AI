@@ -440,8 +440,9 @@ def compose(lib, part='neck', width=None, height=None, seed=None, density=0.45, 
     return build(objs, color, guides), {'W': W, 'H': H, 'repeat': repeat, 'coverage': cv.coverage()}
 
 
-def build(objs, main_color, guides=True):
+def build(objs, main_color, guides=True, hop_max=6.0):
     pat = eng.Pattern()
+    pat.hop_max = hop_max      # < 8 مم (قاعدة الخيط المعلّق) وقفزة DST واحدة < 12.1 مم
     # ترتيب الألوان: الرئيسي أولاً، ثم الثانوي
     allp = []
     for segs, _ in objs:
@@ -469,26 +470,32 @@ def build(objs, main_color, guides=True):
     for col in colors:
         group = [o for o in objs if o[1] == col]
         pat.set_color(col)
-        # ترتيب: من الأعلى للأسفل مع أقرب جار
+        # ترتيب المقاطع كلها (لا كل زخرفة وحدها) بأقرب جار، مع جواز عكس اتجاه المقطع:
+        # الفجوات تصغر فتصير قفزات قصيرة بدون قص بدل قص عند كل قطعة
         cur = np.array([0.0, y1])
-        left = list(range(len(group)))
-        while left:
-            def start(i):
-                s = group[i][0]
-                return s[1][0] if isinstance(s, tuple) else s[0][0]
-            j = min(left, key=lambda i: np.sum((start(i) - cur) ** 2))
-            left.remove(j)
-            segs = group[j][0]
-            if isinstance(segs, tuple):
-                eng.fill_rings(pat, [[tuple(p) for p in segs[1]]], angle=90, spacing=0.4, underlay=False)
-                cur = np.array(pat.pos)
-                continue
-            for s in segs:
-                if len(s) < 2:
-                    continue
+        fills = [o[0] for o in group if isinstance(o[0], tuple)]
+        segs = [np.asarray(s, float) for o in group if not isinstance(o[0], tuple) for s in o[0] if len(s) >= 2]
+        # مقاطع أقصر من 0.6 مم تُحذف عند الكتابة (غرز < 0.3 مم) فتلتصق قفزتان حولها وتطولان
+        segs = [s for s in segs if np.hypot(*np.diff(s, axis=0).T).sum() >= 0.6]
+        for f in fills:
+            eng.fill_rings(pat, [[tuple(p) for p in f[1]]], angle=90, spacing=0.4, underlay=False)
+            cur = np.array(pat.pos)
+        if segs:
+            A = np.array([s[0] for s in segs])
+            B = np.array([s[-1] for s in segs])
+            alive = np.ones(len(segs), bool)
+            for _ in range(len(segs)):
+                da = np.where(alive, ((A - cur) ** 2).sum(1), np.inf)
+                db = np.where(alive, ((B - cur) ** 2).sum(1), np.inf)
+                i, j = int(da.argmin()), int(db.argmin())
+                if db[j] < da[i]:
+                    i, s = j, segs[j][::-1]
+                else:
+                    s = segs[i]
+                alive[i] = False
                 pat.move_to(*s[0])
                 for q in s[1:]:
                     pat.stitch(*q)
-            cur = np.array(pat.pos)
+                cur = np.array(pat.pos)
     pat.finish()
     return pat

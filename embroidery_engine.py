@@ -74,6 +74,8 @@ class Pattern:
         self.colors = []
         self.pos = None
         self.travel_max = travel_max
+        self._hop_from = None
+        self.hop_max = 0.0       # قفزة قصيرة بدون قص (مثل ملفات المكتبة الأصلية)؛ 0 = معطّل
         self.max_stitch = max_stitch
         self.need_tie_in = True
         self.last_dir = (1.0, 0.0)
@@ -136,6 +138,20 @@ class Pattern:
         if allow_travel and d <= self.travel_max and not self.need_tie_in:
             self.stitch(x, y)
             return
+        # قفزات متتالية بلا غرز بينها تُحسب من أول نقطة (الماكينة ترى خيطاً واحداً معلّقاً)
+        origin = self._hop_from if (self.cmds and self.cmds[-1][0] == 'J' and self._hop_from) else self.pos
+        if dist(origin, (x, y)) <= self.hop_max and not self.need_tie_in:
+            # قفزة قصيرة بدون قص: الخيط يبقى متصلاً (مبدأ الفتلة: مسار واحد)
+            if self.cmds and self.cmds[-1][0] == 'J':
+                self.cmds[-1] = ('J', x, y)        # ندمج القفزتين (لا 3 قفزات متتالية = قص غير مقصود)
+            else:
+                self._hop_from = self.pos
+                self.cmds.append(('J', x, y))
+            # الإبرة لا تنزل عند نهاية القفزة في DST: غرزة بطول صفر تثبّت الخيط هنا فلا يطول الخيط المعلّق
+            self.cmds.append(('S', x, y))
+            self.pos = (x, y)
+            return
+        self._hop_from = None
         if not self.need_tie_in:
             self._tie_off()
             self.cmds.append(('T',))
