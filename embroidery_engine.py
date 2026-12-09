@@ -165,14 +165,14 @@ class Pattern:
 
     # --- معلومات ---
     def stitch_count(self):
-        return sum(1 for c in self.cmds if c[0] == 'S')
+        return int((cmd_arrays(self)[0] == 0).sum())
 
     def bounds(self):
-        pts = [(c[1], c[2]) for c in self.cmds if c[0] in 'SJ']
-        if not pts:
+        K, X, Y = cmd_arrays(self)
+        mv = K <= 1
+        if not mv.any():
             return 0, 0, 0, 0
-        xs, ys = zip(*pts)
-        return min(xs), min(ys), max(xs), max(ys)
+        return float(X[mv].min()), float(Y[mv].min()), float(X[mv].max()), float(Y[mv].max())
 
     def blocks(self):
         """قائمة (لون، [قائمة مسارات غرز متصلة]) للعرض."""
@@ -431,60 +431,102 @@ def to_units(pat):
     return out
 
 
+_TABLE = None
+
+
+def _enc_table():
+    """جدول ترميز جاهز لكل (dx, dy) في [-121, 121] — أسرع بمئات المرات من الترميز غرزة بغرزة."""
+    global _TABLE
+    if _TABLE is None:
+        t = np.zeros((243, 243, 3), np.uint8)
+        for dx in range(-121, 122):
+            for dy in range(-121, 122):
+                t[dx + 121, dy + 121] = np.frombuffer(_encode(dx, dy), np.uint8)
+        _TABLE = t
+    return _TABLE
+
+
+def cmd_arrays(pat):
+    """تحويل الأوامر إلى مصفوفات numpy (نوع، x، y) — مرة واحدة لكل نمط (مخزنة)."""
+    key = (id(pat.cmds), len(pat.cmds))
+    if getattr(pat, '_arr_key', None) == key:
+        return pat._arr
+    code = {'S': 0, 'J': 1, 'T': 2, 'C': 3, 'E': 4}
+    n = len(pat.cmds)
+    K = np.fromiter((code[c[0]] for c in pat.cmds), np.int8, n)
+    X = np.fromiter((c[1] if len(c) > 1 else np.nan for c in pat.cmds), float, n)
+    Y = np.fromiter((c[2] if len(c) > 1 else np.nan for c in pat.cmds), float, n)
+    pat._arr, pat._arr_key = (K, X, Y), key
+    return pat._arr
+
+
 def write_dst(pat, path, label='DESIGN'):
-    cmds = to_units(pat)
-    recs = bytearray()
-    count = 0
-    colors = 0
-    x = y = 0
-    minx = miny = maxx = maxy = 0
-
-    def put(dx, dy, flag):
-        nonlocal count
-        recs.extend(_encode(dx, dy, flag))
-        count += 1
-
-    for c in cmds:
-        k = c[0]
-        if k in 'SJ':
-            tx, ty = c[1], c[2]
-            dx, dy = tx - x, ty - y
-            n = max(1, int(math.ceil(max(abs(dx), abs(dy)) / 121.0)))
-            px, py = x, y
-            for i in range(1, n + 1):
-                nx = x + round(dx * i / n)
-                ny = y + round(dy * i / n)
-                if nx - px == 0 and ny - py == 0 and k == 'S' and n > 1:
-                    continue
-                put(nx - px, ny - py, 0x80 if k == 'J' else 0)
-                px, py = nx, ny
-            x, y = tx, ty
-            minx, maxx = min(minx, x), max(maxx, x)
-            miny, maxy = min(miny, y), max(maxy, y)
-        elif k == 'T':
-            put(2, 2, 0x80)
-            put(-4, -4, 0x80)
-            put(2, 2, 0x80)
-        elif k == 'C':
-            put(0, 0, 0xC0)
-            colors += 1
-        elif k == 'E':
-            break
-    recs.extend(b'\x00\x00\xF3')
-    count += 1
+    """كاتب DST سريع (numpy): يتحمل ملايين الغرز."""
+    K, X, Y = cmd_arrays(pat)
+    end = np.where(K == 4)[0]
+    if len(end):
+        K, X, Y = K[:end[0]], X[:end[0]], Y[:end[0]]
+    x0, y0, x1, y1 = pat.bounds()
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    mv = K <= 1
+    UX = np.where(mv, np.round((X - cx) * 10), 0).astype(np.int64)
+    UY = np.where(mv, np.round((Y - cy) * 10), 0).astype(np.int64)
+    # الموضع السابق لكل حركة
+    idx = np.where(mv)[0]
+    px = np.zeros(len(K), np.int64)
+    py = np.zeros(len(K), np.int64)
+    if len(idx):
+        prevx = np.concatenate([[0], UX[idx][:-1]])
+        prevy = np.concatenate([[0], UY[idx][:-1]])
+        px[idx], py[idx] = prevx, prevy
+    DX, DY = UX - px, UY - py
+    nsplit = np.where(mv, np.maximum(1, np.ceil(np.maximum(np.abs(DX), np.abs(DY)) / 121.0)), 0).astype(np.int64)
+    nsplit[K == 2] = 3
+    nsplit[K == 3] = 1
+    tot = int(nsplit.sum())
+    rdx = np.zeros(tot, np.int64)
+    rdy = np.zeros(tot, np.int64)
+    rfl = np.zeros(tot, np.uint8)
+    start = np.cumsum(nsplit) - nsplit
+    simple = mv & (nsplit == 1)
+    rdx[start[simple]], rdy[start[simple]] = DX[simple], DY[simple]
+    rfl[start[simple & (K == 1)]] = 0x80
+    for i in np.where(~simple & (nsplit > 0))[0]:      # حالات نادرة: قفزات طويلة، قص، تغيير لون
+        o = start[i]
+        if K[i] == 2:
+            rdx[o:o + 3], rdy[o:o + 3], rfl[o:o + 3] = (2, -4, 2), (2, -4, 2), 0x80
+        elif K[i] == 3:
+            rfl[o] = 0xC0
+        else:
+            n = nsplit[i]
+            sx = px[i] + np.round(DX[i] * np.arange(n + 1) / n).astype(np.int64)
+            sy = py[i] + np.round(DY[i] * np.arange(n + 1) / n).astype(np.int64)
+            rdx[o:o + n], rdy[o:o + n] = np.diff(sx), np.diff(sy)
+            rfl[o:o + n] = 0x80 if K[i] == 1 else 0
+    rec = _enc_table()[rdx + 121, rdy + 121].copy()
+    rec[:, 2] |= rfl
+    recs = rec.tobytes() + b'\x00\x00\xF3'
+    count = tot + 1
+    colors = int((K == 3).sum())
+    ax = int(UX[idx[-1]]) if len(idx) else 0
+    ay = int(UY[idx[-1]]) if len(idx) else 0
+    maxx, minx = (int(UX[idx].max()), int(UX[idx].min())) if len(idx) else (0, 0)
+    maxy, miny = (int(UY[idx].max()), int(UY[idx].min())) if len(idx) else (0, 0)
+    if count > 9999999:
+        raise ValueError('DST يتحمل حتى 9,999,999 سجل — قسّم التصميم.')
 
     lab = ''.join(ch for ch in label.upper() if ch.isascii() and (ch.isalnum() or ch in ' _-'))[:16] or 'DESIGN'
-    sx = lambda v: ('+' if v >= 0 else '-') + '%5d' % abs(v)
+    sx_ = lambda v: ('+' if v >= 0 else '-') + '%5d' % abs(v)
     head = (
         'LA:%-16s\r' % lab +
         'ST:%7d\r' % count +
         'CO:%3d\r' % colors +
-        '+X:%5d\r' % maxx +
-        '-X:%5d\r' % (-minx) +
-        '+Y:%5d\r' % maxy +
-        '-Y:%5d\r' % (-miny) +
-        'AX:%s\r' % sx(x) +
-        'AY:%s\r' % sx(y) +
+        '+X:%5d\r' % max(maxx, 0) +
+        '-X:%5d\r' % max(-minx, 0) +
+        '+Y:%5d\r' % max(maxy, 0) +
+        '-Y:%5d\r' % max(-miny, 0) +
+        'AX:%s\r' % sx_(ax) +
+        'AY:%s\r' % sx_(ay) +
         'MX:+    0\r' +
         'MY:+    0\r' +
         'PD:******\r'
@@ -494,6 +536,34 @@ def write_dst(pat, path, label='DESIGN'):
         f.write(head)
         f.write(recs)
     return count, colors
+
+
+def read_dst_fast(path, palette=None):
+    """قارئ DST سريع (numpy) — ملايين الغرز في ثوانٍ. يعيد Pattern."""
+    data = np.fromfile(path, np.uint8)[512:]
+    data = data[:len(data) // 3 * 3].reshape(-1, 3)
+    b2 = data[:, 2]
+    end = np.where((b2 & 0xF3) == 0xF3)[0]
+    if len(end):
+        data, b2 = data[:end[0]], b2[:end[0]]
+    dx = np.zeros(len(data), np.int64)
+    dy = np.zeros(len(data), np.int64)
+    for acc, table in ((dx, _XBITS), (dy, _YBITS)):
+        for wgt, (idx, pos, neg) in table.items():
+            col = data[:, idx]
+            acc += wgt * ((col & pos) > 0).astype(np.int64) - wgt * ((col & neg) > 0).astype(np.int64)
+    color = (b2 & 0xC3) == 0xC3
+    jump = ((b2 & 0x80) > 0) & ~color
+    x = np.cumsum(dx) / 10.0
+    y = np.cumsum(dy) / 10.0
+    pal = palette or ['#c9a227', '#b91c1c', '#1d4ed8', '#15803d', '#7e22ce', '#111111', '#ea580c', '#0f766e']
+    p = Pattern()
+    kinds = np.where(color, 'C', np.where(jump, 'J', 'S'))
+    cmds = [('C',) if k == 'C' else (str(k), float(a), float(b)) for k, a, b in zip(kinds.tolist(), x.tolist(), y.tolist())]
+    cmds.append(('E',))
+    p.cmds = cmds
+    p.colors = [pal[i % len(pal)] for i in range(int(color.sum()) + 1)]
+    return p
 
 
 def write_other_format(pat, path):
@@ -526,35 +596,79 @@ def _hex(c):
     return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def render_png(pat, path, px_per_mm=6, bg=(232, 226, 214)):
-    x0, y0, x1, y1 = pat.bounds()
-    m = 4
-    W = int((x1 - x0 + 2 * m) * px_per_mm) + 1
-    H = int((y1 - y0 + 2 * m) * px_per_mm) + 1
-    img = np.zeros((H, W, 3), np.uint8)
+def segment_arrays(pat):
+    """كل الغرز كمقاطع (A→B) مع رقم اللون، بترتيب التطريز — مصفوفات numpy."""
+    K, X, Y = cmd_arrays(pat)
+    key = ('seg', id(pat.cmds), len(pat.cmds))
+    if getattr(pat, '_seg_key', None) == key:
+        return pat._seg
+    ci = np.cumsum(K == 3)
+    mv = np.where((K <= 1))[0]
+    a, b = mv[:-1], mv[1:]
+    ok = (K[b] == 0) & (ci[a] == ci[b])        # غرزة حقيقية: الهدف S وبنفس اللون
+    # قص بين النقطتين يلغي المقطع
+    cut = np.cumsum((K == 2) | (K == 3))
+    ok &= cut[a] == cut[b]
+    a, b = a[ok], b[ok]
+    A = np.column_stack([X[a], Y[a]])
+    B = np.column_stack([X[b], Y[b]])
+    pat._seg, pat._seg_key = (A, B, ci[b]), key
+    return pat._seg
+
+
+def rasterize(pat, W, H, scale, ox, oy, upto=None, bg=(232, 226, 214), width=1):
+    """رسم سريع (numpy) لأي عدد من الغرز في صورة W×H. الإحداثيات: px = ox + x*s ، py = oy - y*s"""
+    img = np.empty((H, W, 3), np.uint8)
     img[:] = bg
-    for color, runs in pat.blocks():
-        rgb = np.array(_hex(color), np.uint8)
-        shade = (rgb * 0.7).astype(np.uint8)
-        for run in runs:
-            P = np.array(run)
-            for (ax, ay), (bx, by) in zip(P[:-1], P[1:]):
-                L = math.hypot(bx - ax, by - ay) * px_per_mm
-                n = max(2, int(L * 2))
-                t = np.linspace(0, 1, n)
-                xs = ((ax + (bx - ax) * t - x0 + m) * px_per_mm).astype(int)
-                ys = (H - 1 - (ay + (by - ay) * t - y0 + m) * px_per_mm).astype(int)
-                ok = (xs >= 0) & (xs < W - 1) & (ys >= 0) & (ys < H - 1)
-                xs, ys = xs[ok], ys[ok]
-                img[ys + 1, xs] = shade
-                img[ys, xs] = rgb
-                img[ys, xs + 1] = rgb
-    raw = b''.join(b'\x00' + img[r].tobytes() for r in range(H))
+    A, B, C = segment_arrays(pat)
+    if upto is not None:
+        A, B, C = A[:upto], B[:upto], C[:upto]
+    if not len(A):
+        return img
+    pal = np.array([_hex(c) for c in (pat.colors or ['#000000'])] + [(0, 0, 0)], np.uint8)
+    C = np.minimum(C, len(pal) - 2)
+    ax, ay = ox + A[:, 0] * scale, oy - A[:, 1] * scale
+    bx, by = ox + B[:, 0] * scale, oy - B[:, 1] * scale
+    L = np.hypot(bx - ax, by - ay)
+    n = np.clip(np.ceil(L * 1.5), 1, 2000).astype(np.int64)
+    budget = 60_000_000
+    if n.sum() > budget:
+        n = np.maximum(1, (n * budget / n.sum()).astype(np.int64))
+    tot = int(n.sum())
+    for lo in range(0, len(n), 2_000_000):            # على دفعات لتوفير الذاكرة
+        sl = slice(lo, lo + 2_000_000)
+        nn = n[sl]
+        idx = np.repeat(np.arange(len(nn)), nn) + lo
+        t = (np.arange(int(nn.sum())) - np.repeat(np.cumsum(nn) - nn, nn)) / np.repeat(nn, nn)
+        xs = (ax[idx] + (bx[idx] - ax[idx]) * t).astype(np.int64)
+        ys = (ay[idx] + (by[idx] - ay[idx]) * t).astype(np.int64)
+        ok = (xs >= 0) & (xs < W - 1) & (ys >= 0) & (ys < H - 1)
+        xs, ys, cc = xs[ok], ys[ok], C[idx[ok]]
+        col = pal[cc]
+        img[ys + 1, xs] = (col * 0.7).astype(np.uint8)
+        img[ys, xs] = col
+        if width > 1:
+            img[ys, xs + 1] = col
+    return img
+
+
+def png_bytes(img):
+    H, W = img.shape[:2]
+    raw = np.concatenate([np.zeros((H, 1), np.uint8), img.reshape(H, -1)], axis=1).tobytes()
 
     def chunk(t, d):
         c = struct.pack('>I', len(d)) + t + d
         return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
-    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0)) \
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0)) \
         + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
+
+
+def render_png(pat, path, px_per_mm=6, bg=(232, 226, 214), max_px=6000):
+    x0, y0, x1, y1 = pat.bounds()
+    m = 4
+    px_per_mm = min(px_per_mm, max_px / max(x1 - x0 + 2 * m, y1 - y0 + 2 * m))
+    W = int((x1 - x0 + 2 * m) * px_per_mm) + 1
+    H = int((y1 - y0 + 2 * m) * px_per_mm) + 1
+    img = rasterize(pat, W, H, px_per_mm, (m - x0) * px_per_mm, H - 1 - (m - y0) * px_per_mm, bg=bg, width=2)
     with open(path, 'wb') as f:
-        f.write(png)
+        f.write(png_bytes(img))

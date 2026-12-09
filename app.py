@@ -80,7 +80,12 @@ def save_settings(s):
 
 
 def pattern_from_dst(path):
-    """قراءة ملف DST للمعاينة."""
+    """قراءة ملف تطريز للمعاينة: DST بالقارئ السريع، والصيغ الأخرى عبر pyembroidery."""
+    if path.lower().endswith('.dst'):
+        try:
+            return eng.read_dst_fast(path)
+        except Exception:
+            pass
     pal = ['#c9a227', '#b91c1c', '#1d4ed8', '#15803d', '#7e22ce', '#111111', '#ea580c', '#0f766e']
     p = eng.Pattern()
     p.colors = [pal[0]]
@@ -139,6 +144,8 @@ class Preview(tk.Frame):
         return rep
 
     def draw(self, upto=None):
+        """رسم سريع عبر صورة نقطية (numpy) — يتحمل ملايين الغرز."""
+        import base64
         self.cv.delete('all')
         if not self.pattern:
             return
@@ -147,41 +154,25 @@ class Preview(tk.Frame):
         s = min((W - 30) / max(x1 - x0, 1), (H - 30) / max(y1 - y0, 1))
         ox = W / 2 - (x0 + x1) / 2 * s
         oy = H / 2 + (y0 + y1) / 2 * s
-        width = max(1, min(3, s * 0.35))
-        count = 0
-        stop = False
-        for color, runs in self.pattern.blocks():
-            for run in runs:
-                pts = []
-                step = 1 if upto is not None or len(run) < 4000 else 2
-                for x, y in run[::step]:
-                    pts += (ox + x * s, oy - y * s)
-                    count += step
-                    if upto is not None and count >= upto:
-                        stop = True
-                        break
-                if len(pts) >= 4:
-                    self.cv.create_line(*pts, fill=color, width=width)
-                if stop:
-                    break
-            if stop:
-                break
+        img = eng.rasterize(self.pattern, W, H, s, ox, oy, upto=upto, bg=tuple(int(FABRIC.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)), width=2 if s > 2 else 1)
+        self._img = tk.PhotoImage(data=base64.b64encode(eng.png_bytes(img)))
+        self.cv.create_image(0, 0, image=self._img, anchor='nw')
         n = self.pattern.stitch_count()
-        self.info.config(text='المقاس: %.1f × %.1f سم   |   الغرز: %d   |   الألوان: %d   |   الوقت ≈ %d دقيقة' %
-                         ((x1 - x0) / 10, (y1 - y0) / 10, n, len(self.pattern.colors), max(1, round(n / 650))))
+        self.info.config(text='المقاس: %.1f × %.1f سم   |   الغرز: %s   |   الألوان: %d   |   الوقت ≈ %d دقيقة' %
+                         ((x1 - x0) / 10, (y1 - y0) / 10, format(n, ','), len(self.pattern.colors), max(1, round(n / 750))))
 
     def simulate(self):
         if not self.pattern:
             return
         if self._anim:
             self.after_cancel(self._anim)
-        total = sum(len(r) for _, runs in self.pattern.blocks() for r in runs)
-        step = max(40, total // 150)
+        total = len(eng.segment_arrays(self.pattern)[0])
+        step = max(40, total // 120)
 
         def tick(k):
             self.draw(upto=k)
             if k < total:
-                self._anim = self.after(30, tick, k + step)
+                self._anim = self.after(40, tick, k + step)
             else:
                 self._anim = None
                 self.draw()

@@ -17,7 +17,9 @@ SYMMETRIC_PARTS = {'neck', 'sleeve', 'back', 'dfara', 'trousers'}
 
 
 def _raster(pat, cell=1.0):
-    P = np.array([(c[1], c[2]) for c in pat.cmds if c[0] == 'S'])
+    import embroidery_engine as eng
+    K, X, Y = eng.cmd_arrays(pat)
+    P = np.column_stack([X[K == 0], Y[K == 0]])
     if len(P) == 0:
         return None, None
     x0, y0 = P.min(0)

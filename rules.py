@@ -103,18 +103,20 @@ def _segments(pat):
 def check(pat, text_heights=None, metallic=False, fabric='woven'):
     """يعيد dict: {'issues': [(level, ar_message)], 'stats': {...}, 'ok': bool}"""
     issues = []
-    segs = _segments(pat)
-    n = pat.stitch_count()
-    L = np.array([math.hypot(b[0] - a[0], b[1] - a[1]) for a, b, _ in segs]) if segs else np.zeros(0)
+    import embroidery_engine as eng
+    K, X, Y = eng.cmd_arrays(pat)
+    A, B, _ = eng.segment_arrays(pat)
+    n = int((K == 0).sum())
+    L = np.hypot(*(B - A).T) if len(A) else np.zeros(0)
     short = int(((L > 0) & (L < MIN_STITCH)).sum())
     long_ = int((L > MAX_STITCH).sum())
     over_split = int((L > SATIN_SPLIT + 0.01).sum())
-    trims = sum(1 for c in pat.cmds if c[0] == 'T')
-    jr = 0
-    for c in (pat.cmds if not trims else ()):      # قص مشفر كقفزات متتالية (DST خام)
-        jr = jr + 1 if c[0] == 'J' else 0
-        trims += jr == TRIM_JUMPS
-    changes = sum(1 for c in pat.cmds if c[0] == 'C')
+    trims = int((K == 2).sum())
+    if not trims:      # قص مشفر كقفزات متتالية (DST خام)
+        isj = (K == 1).astype(np.int64)
+        run = np.cumsum(isj) - np.maximum.accumulate(np.where(isj == 0, np.cumsum(isj), 0))
+        trims = int((run == TRIM_JUMPS).sum())
+    changes = int((K == 3).sum())
     colors = len(pat.colors)
     distinct = len(set(pat.colors))
 
@@ -129,7 +131,7 @@ def check(pat, text_heights=None, metallic=False, fabric='woven'):
 
     # كثافة الإبرة: عدد الثقوب في كل 1 مم²
     if n:
-        P = np.array([(c[1], c[2]) for c in pat.cmds if c[0] == 'S'])
+        P = np.column_stack([X[K == 0], Y[K == 0]])
         ij = np.floor(P).astype(np.int64)
         ij -= ij.min(0)
         key = ij[:, 0] * (ij[:, 1].max() + 1) + ij[:, 1]
