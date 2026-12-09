@@ -1,0 +1,311 @@
+# -*- coding: utf-8 -*-
+"""
+مكتبتي: تقرأ كل ملفات DST في مجلد التصاميم، تصنّفها حسب القطعة (رقبة، كم، ضفيرة، ظهر...)
+وتقطّع كل تصميم إلى زخارف منفصلة (وردة، ورقة، لفّة، نقطة...) لإعادة استعمالها.
+كل شيء محلي، والنتيجة تُحفظ في ملف cache حتى لا تُعاد القراءة كل مرة.
+"""
+import hashlib
+import os
+import pickle
+import re
+
+import numpy as np
+from scipy import ndimage
+
+import pyembroidery as pe
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CACHE = os.path.join(HERE, 'cache', 'library.pkl')
+VERSION = 4
+
+PARTS = [  # (مفتاح، كلمات في اسم الملف، الاسم العربي)
+    ('neck', ['rakaba', 'rakba', 'rkaba', 'rakabe', 'col'], 'رقبة'),
+    ('sleeve', ['monche', 'manche', 'moneche', 'mounche'], 'كم'),
+    ('dfara', ['dfara', 'dafara', 'dfra'], 'ضفيرة'),
+    ('back', ['dhare', 'dhar', 'dos', 'dhr'], 'ظهر'),
+    ('trousers', ['srwale', 'serwal', 'sarwal', 'bas', 'srwal'], 'سروال'),
+]
+PART_AR = {k: ar for k, _, ar in PARTS}
+PART_AR['other'] = 'أخرى'
+KIND_AR = {'flower': 'وردة', 'leaf': 'ورقة', 'swirl': 'لفّة', 'dot': 'نقطة', 'cluster': 'زخرفة كبيرة'}
+
+CELL = 0.6   # مم، دقة الشبكة لتقطيع الزخارف
+OPEN_IT = 2  # قوة قطع الخيوط الرفيعة
+
+
+def part_of(name):
+    toks = re.split(r'[^a-z]+', name.lower())
+    for t in toks:
+        for key, words, _ in PARTS:
+            if t in words:
+                return key
+    return 'other'
+
+
+def style_of(name):
+    n = name.lower()
+    s = []
+    if 'ftla' in n or 'fetla' in n:
+        s.append('fetla')
+    if 'karak' in n:
+        s.append('karakou')
+    return s
+
+
+# ----------------------------------------------------------------------------
+def read_dst(path):
+    """يعيد قائمة من المقاطع: كل مقطع (color_index, array Nx2 بالمم، Y للأعلى)."""
+    e = pe.read(path)
+    runs, cur, ci = [], [], 0
+    for x, y, c in e.stitches:
+        c &= pe.COMMAND_MASK
+        if c == pe.STITCH:
+            p = (x / 10.0, -y / 10.0)
+            if cur and (abs(p[0] - cur[-1][0]) > 12 or abs(p[1] - cur[-1][1]) > 12):
+                runs.append((ci, cur))
+                cur = []
+            cur.append(p)
+        else:
+            if len(cur) > 1:
+                runs.append((ci, cur))
+            cur = []
+            if c == pe.COLOR_CHANGE:
+                ci += 1
+            if c == pe.END:
+                break
+    if len(cur) > 1:
+        runs.append((ci, cur))
+    return [(c, np.array(r, float)) for c, r in runs]
+
+
+def _raster(runs, x0, y0, W, H):
+    m = np.zeros((H, W), bool)
+    for _, r in runs:
+        a, b = r[:-1], r[1:]
+        L = np.hypot(*(b - a).T)
+        n = np.maximum(1, (L / (CELL * 0.5)).astype(int))
+        tot = n.sum()
+        idx = np.repeat(np.arange(len(a)), n)
+        t = (np.arange(tot) - np.repeat(np.cumsum(n) - n, n)) / np.repeat(n, n)
+        P = a[idx] + (b[idx] - a[idx]) * t[:, None]
+        P = np.vstack([P, r[-1:]])
+        ix = ((P[:, 0] - x0) / CELL).astype(int).clip(0, W - 1)
+        iy = ((P[:, 1] - y0) / CELL).astype(int).clip(0, H - 1)
+        m[iy, ix] = True
+    return m
+
+
+def analyze(path):
+    """قراءة تصميم وتقطيعه إلى زخارف."""
+    runs = read_dst(path)
+    if not runs:
+        return None
+    allp = np.vstack([r for _, r in runs])
+    x0, y0 = allp.min(0) - 2
+    x1, y1 = allp.max(0) + 2
+    W, H = int((x1 - x0) / CELL) + 2, int((y1 - y0) / CELL) + 2
+    dw, dh = x1 - x0, y1 - y0
+
+    # 1) إزالة خطوط الإرشاد (الإطار + خط الوسط) قبل التقطيع
+    guides = []
+    keep = []
+    for ci in sorted({c for c, _ in runs}):
+        cr = [r for r in runs if r[0] == ci]
+        cm = ndimage.binary_dilation(_raster(cr, x0, y0, W, H), iterations=2)
+        cl, _ = ndimage.label(cm, structure=np.ones((3, 3)))
+        bad = set()
+        for k, sl in enumerate(ndimage.find_objects(cl), 1):
+            hh, ww = (sl[0].stop - sl[0].start) * CELL, (sl[1].stop - sl[1].start) * CELL
+            fill = float((cl[sl] == k).sum() / max((cl[sl] == k).size, 1))
+            if (ww > 0.8 * dw and hh > 0.8 * dh and fill < 0.12) or (min(ww, hh) < 4 and max(ww, hh) > 40):
+                bad.add(k)
+        for c, r in cr:
+            ix = ((r[:, 0] - x0) / CELL).astype(int).clip(0, W - 1)
+            iy = ((r[:, 1] - y0) / CELL).astype(int).clip(0, H - 1)
+            g = np.isin(cl[iy, ix], list(bad)) if bad else np.zeros(len(r), bool)
+            if g.mean() > 0.5:
+                guides.append((c, r))
+            else:
+                keep.append((c, r))
+    if keep:
+        runs = keep
+    mask = _raster(runs, x0, y0, W, H)
+    # 2) قطع خيوط الانتقال الرفيعة التي تربط الزخارف ببعض
+    dense = ndimage.binary_closing(mask, iterations=1)
+    S3 = np.ones((3, 3))
+    thick = ndimage.binary_opening(dense, structure=S3, iterations=OPEN_IT)
+    core, nlab = ndimage.label(thick, structure=S3)
+    nlab0 = nlab
+    big_cells = min(90.0, 0.4 * max(dw, dh)) / CELL
+    for it in range(OPEN_IT + 1, 6):   # تقوية القطع فقط على القطع الكبيرة جداً
+        big = [k for k, sl in enumerate(ndimage.find_objects(core), 1)
+               if sl is not None and max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) > big_cells]
+        if not big:
+            break
+        bm = np.isin(core, big)
+        sub = ndimage.binary_opening(ndimage.binary_dilation(bm, iterations=it) & dense, structure=S3, iterations=it) & bm
+        sl_, n_ = ndimage.label(sub, structure=S3)
+        core[bm] = 0
+        core[sub] = sl_[sub] + nlab
+        nlab += n_
+    # الأجزاء الرفيعة القريبة (تفاصيل الزخرفة) تُلحق بأقرب زخرفة
+    d, (iy_, ix_) = ndimage.distance_transform_edt(core == 0, return_indices=True)
+    lab = core[iy_, ix_]
+    lab[(d > 6) | ~ndimage.binary_dilation(mask, iterations=1)] = 0
+
+    # تقسيم المقاطع حسب الزخرفة التي تقع فيها كل غرزة
+    pieces = {}
+    for ci, r in runs:
+        ix = ((r[:, 0] - x0) / CELL).astype(int).clip(0, W - 1)
+        iy = ((r[:, 1] - y0) / CELL).astype(int).clip(0, H - 1)
+        L = lab[iy, ix]
+        cut = np.where(np.diff(L) != 0)[0] + 1
+        for seg, ls in zip(np.split(r, cut), np.split(L, cut)):
+            if len(seg) >= 2 and ls[0] > 0:
+                pieces.setdefault(int(ls[0]), []).append((ci, seg))
+
+    # محور التناظر: نقارن التصميم مع صورته المعكوسة
+    axis = (allp[:, 0].min() + allp[:, 0].max()) / 2
+    sym = float((mask & mask[:, ::-1]).sum() / max(mask.sum(), 1))
+
+    objs = ndimage.find_objects(lab)
+    motifs, structure = [], []
+    for k, sl in enumerate(objs, 1):
+        if k not in pieces:
+            continue
+        pcs = pieces[k]
+        pts = np.vstack([p for _, p in pcs])
+        mx0, my0 = pts.min(0)
+        mx1, my1 = pts.max(0)
+        w, h = mx1 - mx0, my1 - my0
+        n = sum(len(p) for _, p in pcs)
+        if n < 25:
+            continue
+        sub = (lab[sl] == k) & mask[sl]
+        fill = float(sub.sum() / max(sub.size, 1))
+        # خطوط الإرشاد والإطار (اللون الأول عادة)
+        if (min(w, h) < 2.5 and max(w, h) > 40) or (w > 0.85 * dw and h > 0.85 * dh and fill < 0.08):
+            guides.append(pcs)
+            continue
+        size = max(w, h)
+        cx, cy = (mx0 + mx1) / 2, (my0 + my1) / 2
+        rec = {'pieces': [(ci, p - (cx, cy)) for ci, p in pcs], 'w': w, 'h': h, 'n': n, 'fill': fill,
+               'cx': cx - axis, 'cy': cy, 'mask': sub[::-1].copy()}
+        if size > 0.55 * max(dw, dh):
+            structure.append(rec)
+            continue
+        on_axis = mx0 < axis - 0.5 < axis + 0.5 < mx1 and abs(cx - axis) < 0.12 * w + 1
+        if not on_axis and cx < axis and sym > 0.5:
+            continue   # الجهة اليسرى = نسخة معكوسة من اليمنى
+        cov = np.cov((pts - pts.mean(0)).T)
+        ev = np.sort(np.linalg.eigvalsh(cov))
+        aspect = float(np.sqrt(ev[1] / max(ev[0], 1e-6)))
+        if size < 10:
+            kind = 'dot'
+        elif size >= 60:
+            kind = 'cluster'
+        elif fill < 0.33:
+            kind = 'swirl'
+        elif aspect < 1.4:
+            kind = 'flower'
+        else:
+            kind = 'leaf'
+        rec.update(kind=kind, center=bool(on_axis), aspect=aspect, clean=bool(k <= nlab0))
+        del rec['mask']
+        motifs.append(rec)
+    return {'w': x1 - x0 - 4, 'h': y1 - y0 - 4, 'n': int(sum(len(r) for _, r in runs)),
+            'colors': int(max(c for c, _ in runs) + 1), 'sym': sym,
+            'motifs': motifs, 'structure': structure, 'has_guides': bool(guides)}
+
+
+# ----------------------------------------------------------------------------
+class Library:
+    def __init__(self, root):
+        self.root = root
+        self.designs = []      # قوائم وصفية
+        self.motifs = []       # كل الزخارف
+        self.structures = []   # الهياكل الكبيرة (حدود الرقبة، الشريط...)
+
+    def files(self):
+        out = []
+        for dp, dns, fs in os.walk(self.root):
+            dns[:] = [d for d in dns if d not in ('DST_AI', 'cache', 'تصاميم_جديدة')]
+            for f in fs:
+                if f.lower().endswith('.dst'):
+                    out.append(os.path.join(dp, f))
+        return sorted(out)
+
+    def build(self, progress=None):
+        old = {}
+        if os.path.exists(CACHE):
+            try:
+                with open(CACHE, 'rb') as fh:
+                    data = pickle.load(fh)
+                if data.get('v') == VERSION:
+                    old = data['by_hash']
+            except Exception:
+                old = {}
+        by_hash = {}
+        seen_sig = set()
+        files = self.files()
+        self.designs, self.motifs, self.structures = [], [], []
+        for i, f in enumerate(files):
+            if progress:
+                progress(i, len(files), os.path.basename(f))
+            try:
+                with open(f, 'rb') as fh:
+                    hsh = hashlib.md5(fh.read()).hexdigest()
+            except OSError:
+                continue
+            if hsh in by_hash:
+                continue          # نسخة مكررة (موجودة في مجلد آخر)
+            info = old.get(hsh)
+            if info is None:
+                try:
+                    info = analyze(f)
+                except Exception as ex:
+                    info = {'error': str(ex)}
+            by_hash[hsh] = info
+            if not info or 'error' in info:
+                continue
+            name = os.path.splitext(os.path.basename(f))[0]
+            part = part_of(name)
+            d = {'path': f, 'name': name, 'part': part, 'style': style_of(name), 'w': info['w'], 'h': info['h'],
+                 'n': info['n'], 'colors': info['colors'], 'n_motifs': len(info['motifs'])}
+            self.designs.append(d)
+            for m in info['motifs']:
+                sig = (round(m['w']), round(m['h']), m['n'] // 25)
+                if sig in seen_sig:
+                    continue
+                seen_sig.add(sig)
+                self.motifs.append(dict(m, part=part, src=name))
+            for s in info['structure']:
+                self.structures.append(dict(s, part=part, src=name, dw=info['w'], dh=info['h']))
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        with open(CACHE, 'wb') as fh:
+            pickle.dump({'v': VERSION, 'by_hash': by_hash}, fh)
+        if progress:
+            progress(len(files), len(files), '')
+        return self
+
+    # --- إحصاءات "يتعلمها" من ملفاتك ---
+    def part_stats(self, part):
+        ds = [d for d in self.designs if d['part'] == part]
+        if not ds:
+            return None
+        return {'count': len(ds), 'w': float(np.median([d['w'] for d in ds])), 'h': float(np.median([d['h'] for d in ds])),
+                'n': int(np.median([d['n'] for d in ds]))}
+
+    def search(self, part=None, min_w=None, max_w=None, text=None):
+        out = []
+        for d in self.designs:
+            if part and d['part'] != part:
+                continue
+            if min_w and d['w'] < min_w:
+                continue
+            if max_w and d['w'] > max_w:
+                continue
+            if text and text.lower() not in d['name'].lower():
+                continue
+            out.append(d)
+        return out
