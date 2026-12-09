@@ -104,6 +104,13 @@ def _from_llm(j):
 def understand(text, use_llm=True, model=None):
     """يعيد dict: mode, req|spec, fabric, metallic, how, note"""
     out, note = None, ''
+    import garments
+    gm = garments.understand(text)
+    if gm and gm[0] != 'karakou':          # زي تقليدي من الكتالوج (أدق من النموذج)
+        g = garments.G[gm[0]]
+        out = {'mode': 'garment', 'garment': gm[0], 'piece': gm[1], 'set': gm[2], 'fabric': g['fabric'],
+               'how': 'كتالوج الأزياء الجزائرية'}
+        use_llm = False
     if use_llm:
         models = ollama_models()
         m = pick_model(models, model)
@@ -125,7 +132,7 @@ def understand(text, use_llm=True, model=None):
         if out:
             out['how'] = 'الفهم المدمج (قاموس متعدد اللغات)'
     if out:
-        out['metallic'] = R.metallic_from_text(text)
+        out['metallic'] = R.metallic_from_text(text) or (out['mode'] == 'garment' and garments.G[out['garment']].get('metallic', False))
         out['note'] = note
         if out.get('fabric') is None:
             out['fabric'] = R.fabric_from_text(text, 'velvet' if out['mode'] == 'karakou' else 'woven')
@@ -148,7 +155,16 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
                       'أفهم العربية والدارجة والفرنسية والإنجليزية والإسبانية والتركية والألمانية والإيطالية.'), None, None
     fab = fabric or u['fabric']
     heights = []
-    if u['mode'] == 'karakou':
+    if u['mode'] == 'garment':
+        import garments
+        if lib is None and garments.G[u['garment']]['pieces'][u['piece'] or next(iter(garments.G[u['garment']]['pieces']))]['how'] in ('library', 'classic'):
+            raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
+        pat, summary, name, meta = garments.make_piece(lib, u['garment'], u['piece'], seed, text, size_cm)
+        u['seed'] = meta.get('seed')
+        others = [p['ar'] for k, p in garments.G[u['garment']]['pieces'].items() if k != meta['piece']]
+        if others:
+            summary += '\nقطع أخرى لهذا الزي: ' + '، '.join(others) + ' (اذكر اسم القطعة)'
+    elif u['mode'] == 'karakou':
         if lib is None:
             raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
         req = u['req']
@@ -170,12 +186,13 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         name = '_'.join(w for w in words if w)[:30] or 'design'
     import quality
     fixed = R.autofix(pat)
-    ev = quality.evaluate(pat, u['req']['part'] if u['mode'] == 'karakou' else None, fabric=fab,
-                          metallic=u['metallic'], text_heights=heights, symmetric=None if u['mode'] == 'karakou' else False)
+    part = u['req']['part'] if u['mode'] == 'karakou' else ('neck' if u['mode'] == 'garment' else None)
+    ev = quality.evaluate(pat, part, fabric=fab, metallic=u['metallic'], text_heights=heights,
+                          symmetric=False if u['mode'] == 'simple' else True)
     chk = ev['check']
     u['verdict'] = {k: ev[k] for k in ('score', 'ok', 'reasons')}
     rep = R.report_text(chk)
-    if u['mode'] != 'karakou':
+    if u['mode'] == 'simple' or (u['mode'] == 'garment' and 'الحَكَم' not in summary):
         rep += '\n' + quality.verdict_text(ev)
     if fixed:
         rep += '\n🔧 أُصلحت %d غرزة تلقائياً.' % fixed

@@ -726,3 +726,52 @@ python agents/install_agents.py --print  # only show what would be written
 * The preview image is **not** attached unless the call passes `preview: true` — the PNG is written next to
   the DST instead, so the agent can mention the path without paying for an image.
 * Set `DSTAI_MCP_VERBOSE=1` to get the full report.
+
+## 26. Learned templates, the automatic judge and large designs
+
+**Learned templates (`remix.py`)** — the default for karakou pieces. A real design of the requested part is
+picked from your library (weighted by a *base quality*: the share of stitches that belong to standalone
+motifs rather than lattices), analysed with `library.analyze(keep_all=True)`, and:
+* structure (stems, swirls, lattices, thin lines, fragments) is kept **with its original stitches**;
+* flowers, leaves and dots are replaced by motifs from *other* files, the same replacement for every
+  repeated element (rotation-invariant signature), oriented along the original element;
+* symmetric designs are rebuilt from the right half and mirrored, so symmetry is exact;
+* guide frames/centre lines of the base are removed; collisions fall back to the original element.
+Analyses and base qualities are cached in `cache/remix/`. Say «من الصفر» / "classic" for the old composer.
+
+**Automatic judge (`quality.py`)** — every generated design gets a score out of 100 from machine errors,
+warnings, symmetry, coverage, isolated fragments and trims per 1000 stitches; *pass* = ≥ 65 and no
+machine error. `karakou.generate` tries up to 4 layouts and keeps the best; the verdict is shown in the
+app and returned by the CLI (`verdict`) and MCP.
+
+**Large designs** — DST writing/reading, preview rasterising, the machine check and the judge are vectorised
+with numpy. Measured with 3,000,000 stitches: write 0.6 s, read 1.1 s, PNG 1.5 s, check 1.4 s, in-app
+preview 2 s. DST itself allows up to 9,999,999 records.
+
+## 27. Algerian traditional garments catalogue (`garments.py`, `geometric.py`)
+
+| Garment | Region | Embroidery | Pieces |
+|---|---|---|---|
+| Constantinois gandoura (fergani) | East | gold fetla/majboud on velvet (learned templates) | chest, sleeve, hem |
+| Annabi gandoura | East | gold + stones (more dots) | chest, sleeve, dlala |
+| Chaoui melhfa | Aurès | Amazigh geometric | border, shoulder |
+| Algiers karakou | Centre | fetla/majboud | neck, sleeve, back, braid, trousers |
+| Bedroun | Centre | fetla | chest, trousers |
+| Haik & ajar | Centre | fine white thread | ajar |
+| Tlemcen chedda | West | gold fetla on velvet | caftan front, sleeve, border |
+| Oran blouza | West | light fabric, beads/sequins → sparse dots & small flowers | chest, sleeve |
+| Kabyle dress | Kabylie | bright Amazigh geometric bands | chest, sleeve, hem, fouta |
+| Saharan melhfa | South | simple coloured geometric | border |
+| Tuareg dress | Hoggar/Tassili | silver geometric on indigo (Agadez cross, tisghnas) | chest panel, border |
+| Naili melhfa | Ouled Naïl | geometric border | border |
+| Algerian caftan | all | fetla / majboud / brochman | front, sleeve, border |
+
+`geometric.py` builds bands and panels from traditional public-domain symbols (diamond, eye diamond,
+double diamond, hourglass, chevron, comb, Agadez cross, tisghnas, triangle teeth, zigzag) with regional
+palettes; narrow shapes become satin, wide ones tatami with the fabric's underlay and pull compensation.
+
+```powershell
+python dst_cli.py design "صدر القندورة القسنطينية" -o fergani.dst
+python dst_cli.py garment                                  # list the catalogue
+python dst_cli.py garment "جبة قبائلية" -o kabyle_set      # every piece of a garment, DST + PNG each
+```

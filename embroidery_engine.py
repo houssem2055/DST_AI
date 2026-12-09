@@ -663,7 +663,8 @@ def png_bytes(img):
         + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
 
 
-def render_png(pat, path, px_per_mm=6, bg=(232, 226, 214), max_px=6000):
+def render_png(pat, path, px_per_mm=6, bg=None, max_px=6000):
+    bg = bg or (_hex(pat.bg) if getattr(pat, 'bg', None) else (232, 226, 214))
     x0, y0, x1, y1 = pat.bounds()
     m = 4
     px_per_mm = min(px_per_mm, max_px / max(x1 - x0 + 2 * m, y1 - y0 + 2 * m))

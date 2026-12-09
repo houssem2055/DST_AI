@@ -155,7 +155,8 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
         res, how = None, 'remix'
         if engine == 'remix':
             res = remix.remix(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
-                              weights=req['weights'], only_src=req['only_src'], color=col, accent=acc, guides=req['guides'])
+                              weights=req['weights'], only_src=req['only_src'], color=col, accent=acc, guides=req['guides'],
+                              density=req['density'])
         if res is None:
             how = 'classic'
             res = composer.compose(lib, req['part'], width=req['width'], height=req['height'], seed=sd,

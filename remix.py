@@ -80,7 +80,7 @@ def pick_base(lib, part, rng, only_src=None):
     good = [d for d in known if qs[d['path']] >= 0.15]
     if not good:
         return None
-    w = [qs[d['path']] for d in good]
+    w = [qs[d['path']] ** 0.5 for d in good]      # تنويع: لا نختار دائماً أعلى تصميم
     return rng.choices(good, w)[0]
 
 
@@ -133,7 +133,7 @@ def _sig(c):
 
 
 def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, only_src=None,
-          color='#b91c1c', accent=None, guides=True, keep_ratio=0.0):
+          color='#b91c1c', accent=None, guides=True, keep_ratio=0.0, density=None):
     """يعيد (pattern, meta) أو None إن لم يوجد تصميم أساس مناسب."""
     rng = random.Random(seed)
     base = pick_base(lib, part, rng, only_src)
@@ -204,7 +204,8 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
     for c in sorted(comps, key=lambda c: -c['n']):
         orig = [p for _, p in c['pieces']]
         grid.add(c['_cells'], -1)
-        if replaceable(c) and weights.get(c['kind'], 1) == 0:
+        sparse = density is not None and density <= 0.32 and replaceable(c) and rng.random() < 0.4
+        if (replaceable(c) and weights.get(c['kind'], 1) == 0) or sparse:
             stats['removed'] += 1          # المستخدم طلب «بدون» هذا النوع
             continue
         replace = replaceable(c) and rng.random() >= keep_ratio

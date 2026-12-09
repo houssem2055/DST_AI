@@ -1,0 +1,232 @@
+# -*- coding: utf-8 -*-
+"""
+كتالوج الأزياء التقليدية الجزائرية النسائية: لكل زي قطعه المطرزة، نوع التطريز، الألوان، القماش.
+  - طريقة 'library' : تطريز الفتلة/المجبود الذهبي ← القالب المتعلَّم من مكتبتك (karakou.generate)
+  - طريقة 'classic' : نفس الأسلوب لكن بقالب إجرائي بالمقاس المطلوب (للقطع الصغيرة كالعجار)
+  - طريقة 'band' / 'panel' : تطريز هندسي أمازيغي/صحراوي (geometric.py)
+"""
+import os
+import random
+
+import designer as dz
+
+G = {
+    # ---------------- الشرق ----------------
+    'fergani': {
+        'ar': 'القندورة القسنطينية (الفرقاني)', 'region': 'الشرق',
+        'words': ['قندورة قسنطينية', 'القندورة القسنطينية', 'قسنطينية', 'قسنطيني', 'فرقاني', 'الفرقاني', 'gandoura constantinoise', 'fergani', 'constantinoise'],
+        'fabric': 'velvet', 'color': 'gold', 'metallic': True,
+        'note': 'قطيفة + خيوط ذهبية (المجبود/الفتلة)، تطريز كثيف',
+        'pieces': {
+            'chest': {'ar': 'الصدر', 'how': 'library', 'part': 'neck', 'density': 0.55},
+            'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve', 'density': 0.55},
+            'hem': {'ar': 'الحاشية (الذيل)', 'how': 'library', 'part': 'dfara', 'density': 0.55},
+        }},
+    'annabi': {
+        'ar': 'القندورة العنابية (الفتلة العنابية)', 'region': 'الشرق',
+        'words': ['عنابية', 'العنابية', 'قندورة عنابية', 'فتلة عنابية', 'annabi', 'annabia'],
+        'fabric': 'velvet', 'color': 'gold', 'metallic': True,
+        'note': 'خيوط ذهبية مع أحجار — نقاط/لؤلؤ أكثر',
+        'pieces': {
+            'chest': {'ar': 'الصدر', 'how': 'library', 'part': 'neck', 'weights': {'dot': 6}},
+            'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve', 'weights': {'dot': 6}},
+            'dlala': {'ar': 'الدلالة (غطاء الرأس)', 'how': 'classic', 'part': 'dfara', 'size': (400, 120)},
+        }},
+    'melhfa_chaouia': {
+        'ar': 'الملحفة الشاوية', 'region': 'الأوراس',
+        'words': ['ملحفة شاوية', 'الملحفة الشاوية', 'شاوية', 'الشاوية', 'chaouia', 'chaoui'],
+        'fabric': 'light', 'style': 'chaoui',
+        'note': 'تطريز هندسي أمازيغي بسيط على الأطراف',
+        'pieces': {
+            'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (600, 70)},
+            'shoulder': {'ar': 'موضع الخلال (الكتف)', 'how': 'panel', 'size': (120, 120)},
+        }},
+    # ---------------- الوسط ----------------
+    'karakou': {
+        'ar': 'الكاراكو العاصمي', 'region': 'الوسط',
+        'words': ['كاراكو', 'الكاراكو', 'karakou', 'karako'],
+        'fabric': 'velvet', 'color': 'gold', 'metallic': True,
+        'note': 'سترة قطيفة بالفتلة أو المجبود',
+        'pieces': {
+            'neck': {'ar': 'الرقبة', 'how': 'library', 'part': 'neck'},
+            'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve'},
+            'back': {'ar': 'الظهر', 'how': 'library', 'part': 'back'},
+            'dfara': {'ar': 'الضفيرة', 'how': 'library', 'part': 'dfara'},
+            'trousers': {'ar': 'السروال', 'how': 'library', 'part': 'trousers'},
+        }},
+    'bedroun': {
+        'ar': 'البدرون العاصمي', 'region': 'الوسط',
+        'words': ['بدرون', 'البدرون', 'bedroun', 'badroun'],
+        'fabric': 'velvet', 'color': 'gold', 'metallic': True,
+        'note': 'صدرية مطرزة متصلة بسروال واسع',
+        'pieces': {
+            'chest': {'ar': 'الصدرية', 'how': 'library', 'part': 'neck'},
+            'trousers': {'ar': 'السروال', 'how': 'library', 'part': 'trousers'},
+        }},
+    'haik': {
+        'ar': 'الحايك والعجار', 'region': 'الوسط',
+        'words': ['حايك', 'الحايك', 'عجار', 'العجار', 'haik', 'hayek', 'adjar', 'ajar'],
+        'fabric': 'light', 'color': 'white',
+        'note': 'العجار: قطعة خفيفة مطرزة بخيط أبيض ناعم',
+        'pieces': {
+            'ajar': {'ar': 'العجار', 'how': 'classic', 'part': 'dfara', 'size': (300, 90), 'density': 0.3},
+        }},
+    # ---------------- الغرب ----------------
+    'chedda': {
+        'ar': 'الشدة التلمسانية', 'region': 'الغرب',
+        'words': ['شدة', 'الشدة', 'شدة تلمسانية', 'الشدة التلمسانية', 'تلمسانية', 'chedda', 'chedda tlemcenienne'],
+        'fabric': 'velvet', 'color': 'gold', 'metallic': True,
+        'note': 'قفطان قطيفة مطرز بالفتلة (تراث اليونسكو)',
+        'pieces': {
+            'caftan_front': {'ar': 'واجهة القفطان', 'how': 'library', 'part': 'back', 'density': 0.55},
+            'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve', 'density': 0.55},
+            'border': {'ar': 'الحاشية', 'how': 'library', 'part': 'dfara', 'density': 0.55},
+        }},
+    'blouza': {
+        'ar': 'البلوزة الوهرانية', 'region': 'الغرب',
+        'words': ['بلوزة', 'البلوزة', 'بلوزة وهرانية', 'وهرانية', 'blouza', 'blousa', 'blouza oranaise'],
+        'fabric': 'light', 'color': 'gold',
+        'note': 'قماش خفيف لامع، زينة عند الصدر والأكمام (خرز وترتر ← نقاط وورود صغيرة)',
+        'pieces': {
+            'chest': {'ar': 'الصدر', 'how': 'library', 'part': 'neck', 'density': 0.3, 'weights': {'dot': 6, 'flower': 6}},
+            'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve', 'density': 0.3, 'weights': {'dot': 6}},
+        }},
+    # ---------------- القبائل ----------------
+    'kabyle': {
+        'ar': 'الجبة القبائلية', 'region': 'القبائل',
+        'words': ['جبة قبائلية', 'الجبة القبائلية', 'قبائلية', 'القبائلية', 'قبايلية', 'robe kabyle', 'kabyle', 'kabyle dress', 'taqendurt'],
+        'fabric': 'woven', 'style': 'kabyle',
+        'note': 'ألوان زاهية ورموز أمازيغية هندسية (أشرطة)',
+        'pieces': {
+            'chest': {'ar': 'شريط الصدر', 'how': 'band', 'size': (320, 80)},
+            'sleeve': {'ar': 'شريط الكم', 'how': 'band', 'size': (280, 60)},
+            'hem': {'ar': 'شريط الحاشية', 'how': 'band', 'size': (700, 110)},
+            'fouta': {'ar': 'الفوطة', 'how': 'band', 'size': (500, 70), 'style': 'fouta'},
+        }},
+    # ---------------- الجنوب ----------------
+    'melhfa_sahara': {
+        'ar': 'الملحفة الصحراوية', 'region': 'الجنوب',
+        'words': ['ملحفة صحراوية', 'الملحفة الصحراوية', 'صحراوية', 'تندوفية', 'melhfa', 'mlahfa', 'saharienne'],
+        'fabric': 'light', 'style': 'sahara',
+        'note': 'ألوان جذابة ونقوش بسيطة',
+        'pieces': {'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (600, 60)}}},
+    'tuareg': {
+        'ar': 'اللباس التارقي', 'region': 'الأهقار والطاسيلي',
+        'words': ['تارقي', 'التارقي', 'تارقية', 'توارق', 'الطوارق', 'tuareg', 'touareg', 'targui', 'tamashek'],
+        'fabric': 'light', 'style': 'tuareg', 'bg': '#1a237e',
+        'note': 'قماش نيلي وزخارف فضية هندسية دقيقة (صليب أغاديز، تيسغناس)',
+        'pieces': {
+            'chest': {'ar': 'لوحة الصدر', 'how': 'panel', 'size': (220, 180)},
+            'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (500, 60)},
+        }},
+    'melhfa_nailia': {
+        'ar': 'الملحفة النايلية', 'region': 'أولاد نايل',
+        'words': ['نايلية', 'النايلية', 'ملحفة نايلية', 'اولاد نايل', 'أولاد نايل', 'nailia', 'naili'],
+        'fabric': 'light', 'style': 'nailia',
+        'note': 'طبقات فضفاضة وحلي كبيرة — تطريز هندسي على الأطراف',
+        'pieces': {'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (600, 80)}}},
+    # ---------------- القفطان ----------------
+    'caftan': {
+        'ar': 'القفطان الجزائري', 'region': 'كل المناطق',
+        'words': ['قفطان', 'القفطان', 'قفطان القاضي', 'قفطان الداي', 'قفطان البهجة', 'caftan', 'kaftan', 'qaftan'],
+        'fabric': 'velvet', 'color': 'gold', 'metallic': True,
+        'note': 'قطيفة أو بروكار، فتلة / مجبود / برشمان',
+        'pieces': {
+            'front': {'ar': 'الواجهة والرقبة', 'how': 'library', 'part': 'neck'},
+            'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve'},
+            'border': {'ar': 'الحاشية', 'how': 'library', 'part': 'dfara'},
+        }},
+}
+
+PIECE_WORDS = {
+    'chest': ['صدر', 'الصدر', 'صدرية', 'الصدرية', 'poitrine', 'plastron', 'chest'],
+    'neck': ['رقبة', 'الرقبة', 'col', 'neck'],
+    'sleeve': ['كم', 'الكم', 'كمام', 'manche', 'sleeve'],
+    'back': ['ظهر', 'الظهر', 'dos', 'back'],
+    'hem': ['حاشية', 'الحاشية', 'ذيل', 'الذيل', 'ourlet', 'hem'],
+    'border': ['طرف', 'الطرف', 'شريط', 'حاشية', 'bordure', 'border'],
+    'dlala': ['دلالة', 'الدلالة'],
+    'ajar': ['عجار', 'العجار'],
+    'fouta': ['فوطة', 'الفوطة', 'fouta'],
+    'trousers': ['سروال', 'السروال', 'pantalon'],
+    'front': ['واجهة', 'الواجهة', 'devant', 'front'],
+    'caftan_front': ['واجهة', 'الواجهة', 'قفطان'],
+    'shoulder': ['كتف', 'الكتف', 'خلال', 'epaule'],
+    'dfara': ['ضفيرة', 'الضفيرة'],
+}
+SET_WORDS = ['طقم', 'كامل', 'كاملة', 'كل القطع', 'جميع القطع', 'complet', 'ensemble', 'set', 'full']
+
+
+def understand(text):
+    """يعيد (garment_key, piece_key | None, want_set) أو None."""
+    t = ' ' + dz.norm(text) + ' '
+    best = None
+    for k, g in G.items():
+        for w in g['words']:
+            nw = dz.norm(w)
+            if (' ' + nw + ' ') in t or (len(nw) > 4 and nw in t):
+                if best is None or len(nw) > best[1]:
+                    best = (k, len(nw))
+    if best is None:
+        return None
+    gk = best[0]
+    piece = None
+    for pk in G[gk]['pieces']:
+        for w in PIECE_WORDS.get(pk, []):
+            if (' ' + dz.norm(w) + ' ') in t:
+                piece = pk
+                break
+        if piece:
+            break
+    want_set = any(dz.norm(w) in t for w in SET_WORDS)
+    return gk, piece, want_set
+
+
+def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None):
+    """يعيد (pattern, summary, name, meta)."""
+    import geometric
+    import karakou as K
+    g = G[gk]
+    pk = pk or next(iter(g['pieces']))
+    p = g['pieces'][pk]
+    rng = random.Random(seed)
+    sd = seed if seed is not None else rng.randrange(10 ** 6)
+    how = p['how']
+    if how in ('band', 'panel'):
+        W, H = p['size']
+        if width_cm:
+            H, W = H * width_cm * 10 / W, width_cm * 10
+        style = p.get('style', g.get('style', 'kabyle'))
+        fn = geometric.band if how == 'band' else geometric.panel
+        pat = fn(W, H, style, seed=sd, fabric=g['fabric'])
+        meta = {'seed': sd, 'engine': 'geometric', 'style': style, 'W': W, 'H': H}
+        summary = 'رموز هندسية (%s)' % style
+    else:
+        req = K.understand(dz.norm(text) or 'رقبة') or K.understand('رقبة')
+        req['part'] = p['part']
+        req['weights'].update(p.get('weights', {}))
+        if 'density' in p:
+            req['density'] = p['density']
+        if not req.get('color'):
+            req['color'] = g.get('color')
+        if how == 'classic':
+            req['engine'] = 'classic'
+            req['width'], req['height'] = p['size']
+        if width_cm:
+            req['width'], req['height'] = width_cm * 10, None
+        if seed is None:      # بذرة خاصة بكل زي حتى لا تتشابه الأزياء
+            seed = (random.randrange(10 ** 6) + sum(map(ord, gk)) * 7919) % 10 ** 6
+        pat, meta, summary = K.generate(lib, req, seed)
+    if g.get('bg'):
+        pat.bg = g['bg']
+    head = '%s — %s (%s)\n%s' % (g['ar'], p['ar'], g['region'], g['note'])
+    name = '%s_%s_%s' % (gk, pk, meta.get('seed', sd))
+    meta.update(garment=gk, piece=pk, fabric=g['fabric'], metallic=g.get('metallic', False))
+    return pat, head + '\n' + summary, name, meta
+
+
+def catalog_text():
+    lines = []
+    for k, g in G.items():
+        lines.append('• %s [%s] — القطع: %s' % (g['ar'], g['region'], '، '.join(p['ar'] for p in g['pieces'].values())))
+    return '\n'.join(lines)

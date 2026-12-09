@@ -108,6 +108,33 @@ def cmd_image(a):
     return 0
 
 
+def cmd_garment(a):
+    """كتالوج الأزياء الجزائرية: يطبع الكتالوج، أو يولّد كل قطع زي في مجلد."""
+    import garments
+    import quality
+    if not a.name:
+        out({'ok': True, 'catalog': {k: {'name': g['ar'], 'region': g['region'], 'pieces': {pk: p['ar'] for pk, p in g['pieces'].items()}}
+                                     for k, g in garments.G.items()}})
+        return 0
+    gm = garments.understand(a.name)
+    gk = a.name if a.name in garments.G else (gm[0] if gm else None)
+    if not gk:
+        out({'ok': False, 'error': 'unknown garment', 'known': list(garments.G)})
+        return 1
+    lib = L.Library(lib_root(a)).build()
+    os.makedirs(a.output, exist_ok=True)
+    files = []
+    for pk in garments.G[gk]['pieces']:
+        pat, summary, name, meta = garments.make_piece(lib, gk, pk, a.seed, a.name)
+        R.autofix(pat)
+        ev = quality.evaluate(pat, 'neck', fabric=meta['fabric'], metallic=meta['metallic'])
+        path = save(pat, os.path.join(a.output, name + '.dst'))
+        png(pat, os.path.splitext(path)[0] + '.png')
+        files.append({'piece': pk, 'file': path, 'stitches': pat.stitch_count(), 'score': ev['score'], 'ok': ev['ok']})
+    out({'ok': True, 'garment': gk, 'files': files})
+    return 0
+
+
 def cmd_library(a):
     lib = L.Library(lib_root(a)).build()
     ds = lib.search(part=a.part, text=a.search)
@@ -153,6 +180,12 @@ def main():
     d.add_argument('--no-llm', action='store_true', help='لا تستعمل نموذج Ollama حتى لو كان مثبتاً')
     d.add_argument('--fabric', choices=list(R.FABRICS), help='نوع القماش (الافتراضي: من النص أو woven؛ velvet للكاراكو)')
     d.set_defaults(fn=cmd_design)
+    gp = sub.add_parser('garment', help='كتالوج الأزياء الجزائرية / توليد كل قطع زي')
+    gp.add_argument('name', nargs='?', help='اسم الزي (فارغ = عرض الكتالوج)')
+    gp.add_argument('-o', '--output', default='تصاميم_جديدة')
+    gp.add_argument('--seed', type=int)
+    gp.add_argument('--library')
+    gp.set_defaults(fn=cmd_garment)
     im = sub.add_parser('image', help='من صورة إلى تصميم (PNG/JPG/BMP/GIF...)')
     im.add_argument('file')
     im.add_argument('-o', '--output', required=True)

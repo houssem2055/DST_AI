@@ -154,7 +154,7 @@ class Preview(tk.Frame):
         s = min((W - 30) / max(x1 - x0, 1), (H - 30) / max(y1 - y0, 1))
         ox = W / 2 - (x0 + x1) / 2 * s
         oy = H / 2 + (y0 + y1) / 2 * s
-        img = eng.rasterize(self.pattern, W, H, s, ox, oy, upto=upto, bg=tuple(int(FABRIC.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)), width=2 if s > 2 else 1)
+        img = eng.rasterize(self.pattern, W, H, s, ox, oy, upto=upto, bg=tuple(int((getattr(self.pattern, 'bg', None) or FABRIC).lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)), width=2 if s > 2 else 1)
         self._img = tk.PhotoImage(data=base64.b64encode(eng.png_bytes(img)))
         self.cv.create_image(0, 0, image=self._img, anchor='nw')
         n = self.pattern.stitch_count()
