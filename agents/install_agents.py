@@ -101,9 +101,7 @@ def mcp_hermes(apply):
     exe = shutil.which('hermes') or os.path.join(HERMES_HOME, 'bin', 'hermes.exe')
     if apply and os.path.exists(exe):
         r = subprocess.run([exe, 'mcp', 'add', 'dst-ai', '--command', PY, '--args', SERVER],
-                           input='y
-y
-', capture_output=True, text=True, timeout=120)
+                           input='y\ny\n', capture_output=True, text=True, timeout=120)
         return 'Hermes: ' + ((r.stdout or '') + (r.stderr or '')).strip()[-300:]
     return ('Hermes: run `hermes mcp add` and use command "%s" with args ["%s"], '
             'or in %s/config.yaml:\n  mcp_servers:\n    dst-ai:\n      command: "%s"\n      args: ["%s"]'
