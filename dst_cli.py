@@ -122,6 +122,7 @@ def cmd_garment(a):
         out({'ok': False, 'error': 'unknown garment', 'known': list(garments.G)})
         return 1
     lib = L.Library(lib_root(a)).build()
+    a.output = a.output or os.path.join(lib_root(a), 'تصاميم_جديدة', gk)
     os.makedirs(a.output, exist_ok=True)
     files = []
     for pk in garments.G[gk]['pieces']:
@@ -150,6 +151,30 @@ def cmd_preview(a):
     pat = pattern_from_dst(a.file)
     png(pat, a.output)
     out({'ok': True, 'preview': os.path.abspath(a.output), **stats(pat)})
+    return 0
+
+
+def cmd_check(a):
+    """فحص ملف موجود (من زبون مثلاً): قواعد الماكينة + علامة الحَكَم، و --fix يحفظ نسخة مُصلحة."""
+    import quality
+    from app import pattern_from_dst
+    pat = pattern_from_dst(a.file)
+    fab = a.fabric or 'woven'
+    fixed = 0
+    if a.fix:
+        fixed = R.autofix(pat)
+    ev = quality.evaluate(pat, None, fabric=fab, metallic=a.metallic, symmetric=False)
+    chk = ev['check']
+    res = {'ok': chk['ok'], 'file': os.path.abspath(a.file), 'fabric': fab, 'score': ev['score'], 'judge_ok': ev['ok'],
+           'reasons': ev['reasons'], 'issues': [{'level': l, 'message': m} for l, m in chk['issues']], **stats(pat)}
+    if a.fix:
+        path = a.output or os.path.splitext(a.file)[0] + '_fixed.dst'
+        if os.path.abspath(path) == os.path.abspath(a.file):
+            out({'ok': False, 'error': 'refusing to overwrite the original file; give another -o'})
+            return 1
+        res['fixed_stitches'] = fixed
+        res['fixed_file'] = save(pat, path)
+    out(res)
     return 0
 
 
@@ -182,7 +207,7 @@ def main():
     d.set_defaults(fn=cmd_design)
     gp = sub.add_parser('garment', help='كتالوج الأزياء الجزائرية / توليد كل قطع زي')
     gp.add_argument('name', nargs='?', help='اسم الزي (فارغ = عرض الكتالوج)')
-    gp.add_argument('-o', '--output', default='تصاميم_جديدة')
+    gp.add_argument('-o', '--output', help='مجلد الحفظ (الافتراضي: تصاميم_جديدة بجانب المكتبة)')
     gp.add_argument('--seed', type=int)
     gp.add_argument('--library')
     gp.set_defaults(fn=cmd_garment)
@@ -205,6 +230,13 @@ def main():
     pv.add_argument('file')
     pv.add_argument('-o', '--output', required=True)
     pv.set_defaults(fn=cmd_preview)
+    ck = sub.add_parser('check', help='فحص ملف تطريز موجود (قواعد الماكينة + الحَكَم)')
+    ck.add_argument('file')
+    ck.add_argument('--fabric', choices=list(R.FABRICS))
+    ck.add_argument('--metallic', action='store_true', help='خيط معدني (ذهبي/فضي)')
+    ck.add_argument('--fix', action='store_true', help='إصلاح الغرز القصيرة/الطويلة وحفظ نسخة جديدة (الأصل لا يُمسّ)')
+    ck.add_argument('-o', '--output', help='مسار النسخة المُصلحة (الافتراضي: <name>_fixed.dst)')
+    ck.set_defaults(fn=cmd_check)
     ix = sub.add_parser('index', help='إعادة فهرسة المكتبة')
     ix.set_defaults(fn=cmd_index)
     a = p.parse_args()

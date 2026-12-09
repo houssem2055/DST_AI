@@ -5,6 +5,7 @@
 
   design           تصميم من أي وصف (أي لغة/لهجة): كاراكو من مكتبتك أو أشكال وكتابة
   image_to_design  من صورة (أي دقة، JPG/PNG/...) إلى تصميم تطريز
+  garment          الأزياء الجزائرية: الكتالوج، أو كل قطع زي (DST + PNG)
   search_library   بحث في مكتبة تصاميمك
   preview          صورة معاينة لأي ملف تطريز
   check_design     فحص ملف تطريز بقواعد الماكينة
@@ -74,6 +75,9 @@ def save(pat, path, name):
             path = '%s_%d.dst' % (base, i)
             i += 1
     path = os.path.abspath(path)
+    if os.path.isdir(path) or not os.path.splitext(path)[1]:     # مجلد فقط → اسم تلقائي داخله
+        path = os.path.join(path, name + '.dst')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     ext = os.path.splitext(path)[1].lower()
     if ext == '.emb':
         raise ValueError('EMB (Wilcom) is a closed proprietary format and cannot be written. Use .dst and open it in Wilcom.')
@@ -133,15 +137,53 @@ def _load_any(path):
     return pattern_from_dst(path)
 
 
+def t_garment(a):
+    """زي جزائري: بدون اسم = الكتالوج؛ مع اسم = كل القطع (أو قطعة واحدة بـ piece) في مجلد."""
+    import garments
+    import quality
+    import rules as R
+    name = (a.get('name') or '').strip()
+    if not name:
+        return {'ok': True, 'catalog': {k: {'name': g['ar'], 'region': g['region'], 'pieces': {pk: p['ar'] for pk, p in g['pieces'].items()}}
+                                        for k, g in garments.G.items()}}, None
+    gm = garments.understand(name)
+    gk = name if name in garments.G else (gm[0] if gm else None)
+    if not gk:
+        return {'ok': False, 'error': 'unknown garment', 'known': list(garments.G)}, None
+    pieces = list(garments.G[gk]['pieces'])
+    if a.get('piece'):
+        want = a['piece'].strip().lower()
+        ar = {p: garments.G[gk]['pieces'][p]['ar'] for p in pieces}
+        hit = [p for p in pieces if want == p or want in ar[p] or ar[p] in want]
+        if not hit:
+            return {'ok': False, 'error': 'unknown piece', 'pieces': ar}, None
+        pieces = hit[:1]
+    folder = a.get('output_dir') or os.path.join(out_dir(), gk)
+    lib, files = get_lib(), []
+    import embroidery_engine as eng
+    for pk in pieces:
+        pat, summary, pname, meta = garments.make_piece(lib, gk, pk, a.get('seed'), name)
+        R.autofix(pat)
+        ev = quality.evaluate(pat, 'neck', fabric=meta['fabric'], metallic=meta['metallic'])
+        path = save(pat, os.path.join(folder, pname + '.dst'), pname)
+        eng.render_png(pat, os.path.splitext(path)[0] + '.png', px_per_mm=2, max_px=1600)
+        files.append({'piece': garments.G[gk]['pieces'][pk]['ar'], 'file': path, 'png': os.path.splitext(path)[0] + '.png',
+                      'stitches': pat.stitch_count(), 'score': ev['score'], 'ok': ev['ok'], 'seed': meta.get('seed'),
+                      'issues': [m for l, m in ev['check']['issues'] if l != 'info'][:3]})
+    return {'ok': True, 'garment': garments.G[gk]['ar'], 'folder': folder, 'files': files}, None
+
+
 def t_preview(a):
     pat = _load_any(a['file'])
     return {'ok': True, **stats(pat)}, pat
 
 
 def t_check(a):
-    import rules as R
+    import quality
     pat = _load_any(a['file'])
-    return check_dict(R.check(pat, fabric=a.get('fabric', 'woven'))), None
+    ev = quality.evaluate(pat, None, fabric=a.get('fabric', 'woven'), metallic=bool(a.get('metallic')), symmetric=False)
+    return {**check_dict(ev['check']), 'verdict': {'score': ev['score'], 'ok': ev['ok'], 'reasons': ev['reasons'][:3]},
+            **stats(pat)}, None
 
 
 def t_fabrics(a):
@@ -163,10 +205,13 @@ TOOLS = {
                         {'image_path': {'type': 'string'}, 'width_cm': {'type': 'number'},
                          'colors': {'type': 'integer', 'description': '0=auto'}, 'fabric': _F,
                          'outline': {'type': 'boolean'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['image_path']),
+    'garment': (t_garment, 'Algerian traditional garment: no name = catalogue; name = make every piece (or one with piece) as DST+PNG.',
+                {'name': {'type': 'string'}, 'piece': {'type': 'string'}, 'seed': {'type': 'integer'},
+                 'output_dir': {'type': 'string'}}, []),
     'search_library': (t_search, "Search the user's DST library.",
                        {'part': {'type': 'string'}, 'search': {'type': 'string'}, 'limit': {'type': 'integer'}}, []),
     'preview': (t_preview, 'PNG preview of an embroidery file.', {'file': {'type': 'string'}, 'preview': _PV}, ['file']),
-    'check_design': (t_check, 'Machine-safety check of an embroidery file.', {'file': {'type': 'string'}, 'fabric': _F}, ['file']),
+    'check_design': (t_check, 'Machine-safety check + judge score of an existing embroidery file.', {'file': {'type': 'string'}, 'fabric': _F, 'metallic': {'type': 'boolean'}}, ['file']),
 }
 
 

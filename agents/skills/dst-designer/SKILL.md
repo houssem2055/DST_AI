@@ -1,40 +1,77 @@
 ---
 name: dst-designer
-description: Design machine-embroidery files (DST/PES/JEF) offline with the local DST_AI program - Algerian karakou pieces (neck, sleeve, braid/dfara, back, trousers) learned from the user's own DST library, shapes and lettering, or image-to-embroidery. Use for any embroidery / تطريز / DST / كاراكو request.
+description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3) offline with the user's local DST_AI program - Algerian karakou pieces (neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) built from the user's own DST library and trained motif generator, the 13 Algerian traditional garments (fergani, annabi, kabyle, chedda, caftan...), shapes and lettering, image/logo to embroidery, and machine-safety checks of existing files. Use for any embroidery / تطريز / طرز / brodage / broderie / DST / Wilcom / كاراكو / قندورة request, in any language or dialect.
 ---
 
-# DST designer
+# DST designer (DST_AI)
 
-Prefer the `dst-ai` MCP tools when connected; otherwise use the CLI. Keep calls minimal.
+The user's program is at `C:\Users\djall\Desktop\2026\DST_AI` (offline, git repo). Their design library is the parent
+folder `C:\Users\djall\Desktop\2026`. Always use the program; never hand-write stitch data.
 
-## MCP (preferred)
-- `design {text}`: pass the user's request verbatim (any language or dialect). Optional: `width_cm`, `fabric`, `seed`, `output_path`.
-- `image_to_design {image_path, width_cm, colors:0}`: picture/logo to embroidery.
-- `check_design {file}`: machine-safety check of an existing file.
-- `search_library {part}`: find the user's designs.
-- Results are compact JSON: `file`, `png`, `verdict.score` (0-100), `issues`. Ask for `preview:true` only when you must see the image yourself.
+**Tools:** prefer the `dst-ai` MCP server when connected. Otherwise run the CLI from the DST_AI folder:
+`PYTHONIOENCODING=utf-8 python dst_cli.py <command> ...` (prints one JSON object).
 
-## CLI fallback (run in the DST_AI folder)
+## 1. Pick the job
+
+| The user wants | MCP | CLI |
+|---|---|---|
+| A karakou piece / any free request | `design {text}` | `design "<text>" -o <out.dst> --png <out.png>` |
+| An Algerian garment (all pieces, or one) | `garment {name, piece?}` | `garment "<name>"` (no name = catalogue) |
+| Shapes, hearts, stars, names, short text | `design {text}` (auto) | `design "<text>" ... [--simple] [--font "Sakkal Majalla"]` |
+| Picture / logo → embroidery | `image_to_design {image_path, width_cm, colors:0}` | `image "<img>" -o <out.dst> --width 8 --colors 0 --outline --png <out.png>` |
+| Check (and fix) an existing file | `check_design {file, fabric, metallic}` | `check "<file>" [--fabric velvet] [--metallic] [--fix -o <new.dst>]` |
+| Find their own designs | `search_library {part, search}` | `library --part neck --search rakba` |
+| See an existing file | `preview {file, preview:true}` | `preview "<file>" -o <out.png>` |
+
+Pass the request **verbatim** (Arabic, darija in Arabic or Latin letters, French, English, Spanish, Turkish, German,
+Italian, mixed). Only add a flag when the user gave a value the text does not already contain (e.g. a width from a
+previous message).
+
+## 2. Workflow
+
+1. **Make it.** Save to `C:\Users\djall\Desktop\2026\تصاميم_جديدة\` (the default) unless the user gives a path.
+   Never overwrite or edit the user's original library files; `check --fix` always writes a new file.
+2. **Look at it.** Read the PNG before answering. Good: symmetric where the piece is symmetric, nothing outside the
+   piece outline, no big empty holes, no motif much smaller than the others.
+3. **Judge it.** `verdict.score` 0–100 and `check` / `issues`:
+   - `error` = machine danger (stitch longer than 12.1 mm on an axis, broken file): never hand it over as ready.
+   - score < 65, `ok:false`, or it looks wrong → make it again **without** a seed (up to 3 tries), keep the best.
+   - still weak → say so honestly and explain why (from `verdict.reasons`).
+4. **Report** in the user's language, short (see template). Do not paste JSON.
+5. **Edits.** "another one / واحد آخر" = same text, no seed. "same but …" = same seed + changed words
+   ("أكثر ورود", "بدون نقاط", "أصغر 30 سم", "بدون إطار" → `--no-guides`).
+
+Report template (Arabic example):
 ```
-python dst_cli.py design "<request>" -o "<out>.dst" [--fabric velvet] [--seed N]
-python dst_cli.py image "<image>" -o "<out>.dst" --width 8 --colors 0 --outline
+✅ رقبة كاراكو 38 × 24 سم — 105,669 غرزة — لونان (الأول: إطار الإرشاد الأصفر، الثاني: ذهبي)
+الحَكَم: 81/100 · فحص الماكينة: لا أخطاء · تحذير: 6 قفزات طويلة بدون قص
+📁 C:\...\تصاميم_جديدة\neck_315218.dst   (رقم التصميم 315218 لإعادته)
+جرّب التطريز على قطعة قماش أولاً.
 ```
-Output is one JSON object; read `ok`, `file`, `verdict`, `check.issues`.
 
-## Trained local models (used automatically, no flag needed)
-- **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, ~6M params, trained on the user's own effective designs):
-  about half the motifs in a karakou/garment design are newly drawn; each is checked and weak ones are replaced by library motifs.
-  The summary then says how many motifs are new.
-- **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, via LM Studio or Ollama): understands the request first; if it is
-  not running, the built-in multilingual parser is used.
-- Check: `python -c "import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
-- Training both: Colab notebook `training/train_all_colab.ipynb` (README sections 28–29). Never upload the user's designs anywhere else.
+## 3. Production advice to add when relevant
+- Velvet (karakou, fergani): water-soluble topping + firm backing. Metallic thread: 650–750 stitches/min, lighter top tension.
+- Design wider than the user's hoop (`warn` about size): needs a border/large frame or splitting.
+- Lettering under ~6 mm high embroiders poorly; suggest larger text or #60 thread.
+- EMB (Wilcom) cannot be written: give DST, the user opens it in Wilcom.
+- First colour in karakou files is the yellow guide frame + centre line (like the user's own files).
 
-## Rules
-1. Save new designs in the `تصاميم_جديدة` folder next to the library unless the user gives a path.
-2. Tell the user the file path, the score, and every warn/error issue in one short message. Do not paste the whole JSON.
-3. Score below 65 or `ok:false`: call `design` again without `seed` (it auto-retries several layouts) or explain the issue.
-4. EMB cannot be written (Wilcom proprietary): save DST and tell the user to open it in Wilcom.
-5. "Another one" = same text, no seed. "Same again" = same seed.
+## 4. Trained local models (automatic)
+- **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, trained on the user's effective designs): about
+  half the motifs of a karakou/garment design are newly drawn; each is checked, weak ones fall back to library motifs.
+- **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, LM Studio or Ollama) understands the request first;
+  without it the built-in multilingual parser is used. `understood_by` in the result says which one.
+- Status: `python -c "import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
+- Retrain both with `training/train_all_colab.ipynb` (README §28–29) after re-running `training/select_designs.py` and
+  `training/extract_motifs.py` (both use all CPU cores).
 
-More detail (parts, fabrics, request words): see `references/REFERENCE.md`. Read it only if needed.
+## 5. Limits — say them honestly
+- Whole pieces are composed on templates from the user's library (plus generated motifs); not freehand drawing.
+- Image → embroidery is good for flat logos/drawings, poor for photographs.
+- Some library folders (MEGA, Telegram) contain other designers' files: use them only locally for learning; never
+  publish, sell or upload them or anything that copies them.
+
+## 6. If something fails
+Read the error. Common: library still indexing (wait / run `index`), missing packages
+(`pip install numpy scipy pyembroidery`), unknown garment (call `garment` with no name for the catalogue).
+Fix real bugs in the DST_AI code and commit there. Details: `references/REFERENCE.md` (read only when needed).
