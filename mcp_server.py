@@ -152,37 +152,46 @@ def t_fabrics(a):
 
 
 FABRIC_ENUM = ['woven', 'velvet', 'knit', 'light', 'heavy', 'towel']
+_F = {'type': 'string', 'enum': FABRIC_ENUM}
+_PV = {'type': 'boolean', 'description': 'attach PNG image (costs tokens); default: path only'}
+# أوصاف قصيرة عمداً: كل حرف هنا يُرسل للنموذج في كل جلسة
 TOOLS = {
-    'design': (t_design, 'Create a machine-embroidery design (DST) from a short description in ANY language or dialect '
-               '(Arabic, Algerian darija, French, English, Spanish, Turkish, German, Italian...). Karakou garment pieces '
-               '(neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) are composed from motifs of the user\'s own DST '
-               'library; anything else becomes shapes and lettering. The file is checked against machine-safety rules. '
-               'Returns the file path, stats, check report and a PNG preview.',
-               {'text': {'type': 'string', 'description': 'The request, e.g. "رقبة 38 سم بورود ولفات كثيفة" or "un coeur rouge"'},
-                'output_path': {'type': 'string', 'description': 'Optional .dst/.pes/.jef/.exp/.vp3 path. Default: تصاميم_جديدة folder'},
-                'seed': {'type': 'integer', 'description': 'Reproduce a karakou layout exactly'},
-                'width_cm': {'type': 'number'},
-                'fabric': {'type': 'string', 'enum': FABRIC_ENUM},
-                'density': {'type': 'string', 'enum': ['light', 'normal', 'dense']},
-                'guides': {'type': 'boolean', 'description': 'Add guide frame + centre line (karakou). Default true'},
-                'use_local_llm': {'type': 'boolean', 'description': 'Use Ollama if installed. Default true'}},
-               ['text']),
-    'image_to_design': (t_image, 'Convert an image (any resolution; PNG, JPG, BMP, GIF, WEBP, TIFF) into an embroidery design: '
-                        'colour reduction, vector tracing, tatami fill with underlay and pull compensation, optional satin outline.',
-                        {'image_path': {'type': 'string'}, 'width_cm': {'type': 'number', 'default': 8},
-                         'colors': {'type': 'integer', 'description': '0 = automatic', 'default': 0},
-                         'fabric': {'type': 'string', 'enum': FABRIC_ENUM}, 'density': {'type': 'string', 'enum': ['light', 'normal', 'dense']},
-                         'outline': {'type': 'boolean', 'default': True}, 'output_path': {'type': 'string'}},
-                        ['image_path']),
-    'search_library': (t_search, "Search the user's embroidery design library (karakou DST files) by part and/or file name.",
-                       {'part': {'type': 'string', 'enum': ['neck', 'sleeve', 'dfara', 'back', 'trousers', 'other']},
-                        'search': {'type': 'string'}, 'limit': {'type': 'integer', 'default': 30}}, []),
-    'preview': (t_preview, 'Render a PNG preview of an embroidery file (DST, PES, JEF, EXP, VP3...).',
-                {'file': {'type': 'string'}}, ['file']),
-    'check_design': (t_check, 'Check an embroidery file against machine-safety rules (short/long stitches, density, colours, trims).',
-                     {'file': {'type': 'string'}, 'fabric': {'type': 'string', 'enum': FABRIC_ENUM}}, ['file']),
-    'fabrics': (t_fabrics, 'List fabric profiles and their stitch settings.', {}, []),
+    'design': (t_design, 'Make an embroidery DST from a short request in any language (karakou parts: neck/sleeve/dfara/back/trousers, or shapes+text). Returns file, score, issues.',
+               {'text': {'type': 'string'}, 'output_path': {'type': 'string'}, 'seed': {'type': 'integer'},
+                'width_cm': {'type': 'number'}, 'fabric': _F, 'preview': _PV}, ['text']),
+    'image_to_design': (t_image, 'Convert an image (any format/resolution) to an embroidery DST.',
+                        {'image_path': {'type': 'string'}, 'width_cm': {'type': 'number'},
+                         'colors': {'type': 'integer', 'description': '0=auto'}, 'fabric': _F,
+                         'outline': {'type': 'boolean'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['image_path']),
+    'search_library': (t_search, "Search the user's DST library.",
+                       {'part': {'type': 'string'}, 'search': {'type': 'string'}, 'limit': {'type': 'integer'}}, []),
+    'preview': (t_preview, 'PNG preview of an embroidery file.', {'file': {'type': 'string'}, 'preview': _PV}, ['file']),
+    'check_design': (t_check, 'Machine-safety check of an embroidery file.', {'file': {'type': 'string'}, 'fabric': _F}, ['file']),
 }
+
+
+def compact(result):
+    """نتيجة مختصرة: الحقول المهمة فقط، والتحذيرات بدون الملاحظات (info)."""
+    if not isinstance(result, dict):
+        return result
+    out = {k: v for k, v in result.items() if k not in ('summary', 'check', 'understood_by', 'part_stats')}
+    chk = result.get('check')
+    if isinstance(chk, dict):
+        out['issues'] = [i['message'] for i in chk.get('issues', []) if i['level'] != 'info'][:5]
+        out['machine_ok'] = chk.get('ok')
+    v = result.get('verdict')
+    if isinstance(v, dict):
+        out['verdict'] = {'score': v.get('score'), 'ok': v.get('ok')}
+    if 'summary' in result:
+        lines = [l for l in result['summary'].split('\n') if l.strip() and not l.startswith('فهمت (') and not l.startswith('(')]
+        out['summary'] = ' | '.join(lines[:2])[:200]
+    if isinstance(out.get('issues'), list) and out['issues'] and isinstance(out['issues'][0], dict):
+        out['issues'] = [i['message'] for i in out['issues'] if i['level'] != 'info'][:5]
+    if 'thread_colors_in_order' in out:
+        out['colors'] = out.pop('thread_colors_in_order')
+    if 'results' in out:
+        out['results'] = [{'name': r['name'], 'part': r['part'], 'path': r['path']} for r in out['results']]
+    return out
 
 
 def tools_list():
@@ -192,12 +201,20 @@ def tools_list():
 
 def call(name, args):
     fn = TOOLS[name][0]
+    args = args or {}
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):     # لا شيء يُطبع على stdout غير بروتوكول MCP
-        result, pat = fn(args or {})
-    content = [{'type': 'text', 'text': json.dumps(result, ensure_ascii=False, indent=1)}]
-    if pat is not None:
-        content.append({'type': 'image', 'data': png_b64(pat), 'mimeType': 'image/png'})
+        result, pat = fn(args)
+        if pat is not None and isinstance(result, dict):
+            import embroidery_engine as eng
+            png = os.path.splitext(result.get('file') or os.path.join(out_dir(), 'preview.dst'))[0] + '.png'
+            eng.render_png(pat, png, px_per_mm=2, max_px=1600)
+            result['png'] = png
+    full = os.environ.get('DSTAI_MCP_VERBOSE') == '1'
+    text = json.dumps(result if full else compact(result), ensure_ascii=False, separators=(',', ':'))
+    content = [{'type': 'text', 'text': text}]
+    if pat is not None and args.get('preview'):
+        content.append({'type': 'image', 'data': png_b64(pat, 900), 'mimeType': 'image/png'})
     return {'content': content, 'isError': bool(isinstance(result, dict) and result.get('ok') is False)}
 
 
@@ -206,8 +223,7 @@ def handle(msg):
     if method == 'initialize':
         return {'protocolVersion': params.get('protocolVersion', PROTOCOL), 'capabilities': {'tools': {}},
                 'serverInfo': {'name': 'dst-ai', 'version': '1.0.0'},
-                'instructions': 'Embroidery design tools (offline). Prefer `design` for any request; '
-                                'show the user the preview image and the check report.'}
+                'instructions': 'Offline embroidery tools. Use design for any request; report verdict and issues.'}
     if method == 'ping':
         return {}
     if method == 'tools/list':

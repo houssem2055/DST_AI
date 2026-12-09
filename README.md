@@ -699,3 +699,30 @@ Outputs default to the `تصاميم_جديدة` folder next to the library.
 Wilcom `.emb` files are encrypted, proprietary OLE containers that store *objects* (not just stitches).
 No program outside Wilcom can write a valid EMB. Workflow: save **DST** (or EXP) from DST_AI → open it in
 Wilcom EmbroideryStudio → *Save As* EMB. Requests to save `.emb` are refused with this explanation.
+
+## 25. Other agents: Codex, Antigravity, opencode, Hermes Agent (low-token)
+
+`agents/skills/dst-designer/` is a portable skill in the open **SKILL.md** format (agentskills.io) that
+Claude Code, OpenAI Codex, Google Antigravity, opencode and Hermes Agent all read. It is deliberately
+short (~40 lines); the details live in `references/REFERENCE.md`, which agents load only when needed.
+
+```powershell
+python agents/install_agents.py          # copy the skill into every agent found on this PC
+python agents/install_agents.py --mcp    # + register the dst-ai MCP server (a .bak copy is kept of every edited file)
+python agents/install_agents.py --print  # only show what would be written
+```
+
+| Agent | Skill folder | MCP registration |
+|---|---|---|
+| Claude Code | `~/.claude/skills/` | `claude mcp add -s user dst-ai -- python mcp_server.py` (or the repo `.mcp.json`) |
+| Codex | `~/.codex/skills/` | `[mcp_servers.dst-ai]` in `~/.codex/config.toml` |
+| Antigravity | `~/.gemini/config/skills/` | `mcpServers.dst-ai` in `~/.gemini/config/mcp_config.json` |
+| opencode | `~/.config/opencode/skills/` | `mcp.dst-ai` (`type: local`) in `~/.config/opencode/opencode.json` |
+| Hermes Agent | `$HERMES_HOME/skills/creative/` | `hermes mcp add dst-ai --command python --args mcp_server.py` |
+
+**Token economy of the MCP server**
+* 5 tools with one-line descriptions (~500 tokens for the whole tool list).
+* Results are compact JSON (~150 tokens): `file`, `png` path, `verdict.score`, warn/error `issues` only.
+* The preview image is **not** attached unless the call passes `preview: true` — the PNG is written next to
+  the DST instead, so the agent can mention the path without paying for an image.
+* Set `DSTAI_MCP_VERBOSE=1` to get the full report.
