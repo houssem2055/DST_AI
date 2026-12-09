@@ -85,7 +85,7 @@ def cmd_design(a):
     path = save(pat, a.output)
     chk = info.pop('check')
     res = {'ok': True, 'mode': info['mode'], 'understood_by': info['how'], 'summary': summary, 'file': path,
-           'seed': info.get('seed'), 'fabric': a.fabric or info.get('fabric'),
+           'seed': info.get('seed'), 'verdict': info.get('verdict'), 'fabric': a.fabric or info.get('fabric'),
            'check': {'ok': chk['ok'], 'stats': chk['stats'], 'issues': [{'level': l, 'message': m} for l, m in chk['issues']]},
            **stats(pat)}
     if a.png:

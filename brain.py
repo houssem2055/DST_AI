@@ -168,9 +168,15 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         summary = dz.describe(spec) + ('\n' + '\n'.join(warns) if warns else '')
         words = [e.get('text') or e.get('shape') for e in spec['elements']]
         name = '_'.join(w for w in words if w)[:30] or 'design'
+    import quality
     fixed = R.autofix(pat)
-    chk = R.check(pat, text_heights=heights, metallic=u['metallic'], fabric=fab)
+    ev = quality.evaluate(pat, u['req']['part'] if u['mode'] == 'karakou' else None, fabric=fab,
+                          metallic=u['metallic'], text_heights=heights, symmetric=None if u['mode'] == 'karakou' else False)
+    chk = ev['check']
+    u['verdict'] = {k: ev[k] for k in ('score', 'ok', 'reasons')}
     rep = R.report_text(chk)
+    if u['mode'] != 'karakou':
+        rep += '\n' + quality.verdict_text(ev)
     if fixed:
         rep += '\n🔧 أُصلحت %d غرزة تلقائياً.' % fixed
     u['check'] = chk

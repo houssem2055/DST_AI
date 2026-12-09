@@ -102,7 +102,7 @@ def t_design(a):
         return {'ok': False, 'error': summary}, None
     path = save(pat, a.get('output_path'), name)
     return {'ok': True, 'file': path, 'mode': info['mode'], 'seed': info.get('seed'), 'understood_by': info['how'],
-            'summary': summary, 'check': check_dict(info['check']), **stats(pat)}, pat
+            'summary': summary, 'verdict': info.get('verdict'), 'check': check_dict(info['check']), **stats(pat)}, pat
 
 
 def t_image(a):

@@ -50,6 +50,9 @@ def _merge_lexicon():
 
 _merge_lexicon()
 
+CLASSIC_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جديد كلياً', 'إجرائي', 'classic', 'scratch', 'nouveau complet']}
+
+
 def understand(text):
     """يعيد dict للطلب، أو None إن لم يكن طلب قطعة كاراكو."""
     raw = re.findall(r'[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+|\d+(?:[.,]\d+)?|[^\W\d_]+', text)
@@ -102,6 +105,9 @@ def understand(text):
         req['color'] = colors[0]
         if len(colors) > 1:
             req['accent'] = colors[1]
+    nt = dz.norm(text)
+    if any(w in nt for w in CLASSIC_WORDS):
+        req['engine'] = 'classic'
     return req
 
 
@@ -114,7 +120,13 @@ def describe(req, meta):
         s += ' (%d وحدات مكررة)' % meta['repeat']
     s += '\nالزخارف: ' + ('، '.join(tops) if tops else 'متنوعة') + (' — بدون ' + '، '.join(no) if no else '')
     dens = {0.30: 'بسيط', 0.42: 'متوسط', 0.45: 'عادي', 0.55: 'كثيف'}.get(req['density'], '')
-    s += ' — الكثافة: %s (تغطية %d%%)' % (dens, round(meta['coverage'] * 100))
+    cov = meta.get('coverage', meta.get('verdict', {}).get('coverage', 0)) or 0
+    s += ' — الكثافة: %s (تغطية %d%%)' % (dens, round(cov * 100))
+    if meta.get('engine') == 'remix':
+        s += '\nالطريقة: قالب متعلَّم من تصميمك «%s» — أُبقي الهيكل (%d عنصر) واستُبدلت %d زخرفة بزخارف من مكتبتك' % (
+            meta['base'], meta['kept'], meta['replaced'])
+    elif meta.get('engine') == 'classic':
+        s += '\nالطريقة: تركيب إجرائي على قالب عام'
     if req.get('color'):
         s += '\nاللون: ' + dz.COLORS[req['color']][1]
         if req.get('accent'):
@@ -124,13 +136,39 @@ def describe(req, meta):
     return s
 
 
-def generate(lib, req, seed=None, progress=None):
-    if seed is None:
-        seed = random.randrange(10 ** 6)
+def generate(lib, req, seed=None, progress=None, attempts=4):
+    """يولّد عدة محاولات، يقيّم كل واحدة بالحَكَم (quality.py) ويحتفظ بالأفضل.
+    الطريقة الافتراضية: القالب المتعلَّم (remix) من تصاميمك؛ وإن لم يتوفر أساس مناسب: المؤلف الإجرائي."""
+    import quality
+    import remix
+    import rules as R
     col = dz.COLORS[req['color']][0] if req.get('color') else '#b91c1c'
     acc = dz.COLORS[req['accent']][0] if req.get('accent') else None
-    pat, meta = composer.compose(lib, req['part'], width=req['width'], height=req['height'], seed=seed,
-                                 density=req['density'], weights=req['weights'], only_src=req['only_src'],
-                                 color=col, accent=acc, guides=req['guides'], progress=progress)
-    meta['seed'] = seed
-    return pat, meta, describe(req, meta)
+    engine = req.get('engine', 'remix')
+    fixed_seed = seed is not None
+    if seed is None:
+        seed = random.randrange(10 ** 6)
+    best = None
+    tries = 1 if fixed_seed else attempts
+    for k in range(tries):
+        sd = seed + k * 7919
+        res, how = None, 'remix'
+        if engine == 'remix':
+            res = remix.remix(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
+                              weights=req['weights'], only_src=req['only_src'], color=col, accent=acc, guides=req['guides'])
+        if res is None:
+            how = 'classic'
+            res = composer.compose(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
+                                   density=req['density'], weights=req['weights'], only_src=req['only_src'],
+                                   color=col, accent=acc, guides=req['guides'], progress=progress)
+        pat, meta = res
+        R.autofix(pat)
+        ev = quality.evaluate(pat, req['part'], fabric='velvet', metallic=req.get('color') in ('gold', 'silver'))
+        meta.update(seed=sd, engine=how, verdict=ev, attempt=k + 1)
+        if best is None or ev['score'] > best[1]['verdict']['score']:
+            best = (pat, meta)
+        if ev['ok'] and ev['score'] >= 80:
+            break
+    pat, meta = best
+    return pat, meta, describe(req, meta) + '\n' + quality.verdict_text(meta['verdict']) + \
+        ('\n(أفضل محاولة من %d)' % meta['attempt'] if tries > 1 else '')

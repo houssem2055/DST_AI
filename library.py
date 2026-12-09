@@ -154,7 +154,7 @@ def analyze(path, keep_all=False):
     lab[(d > 6) | ~ndimage.binary_dilation(mask, iterations=1)] = 0
 
     # تقسيم المقاطع حسب الزخرفة التي تقع فيها كل غرزة
-    pieces = {}
+    pieces, rest = {}, []
     for ci, r in runs:
         ix = ((r[:, 0] - x0) / CELL).astype(int).clip(0, W - 1)
         iy = ((r[:, 1] - y0) / CELL).astype(int).clip(0, H - 1)
@@ -163,6 +163,8 @@ def analyze(path, keep_all=False):
         for seg, ls in zip(np.split(r, cut), np.split(L, cut)):
             if len(seg) >= 2 and ls[0] > 0:
                 pieces.setdefault(int(ls[0]), []).append((ci, seg))
+            elif len(seg) >= 2 and keep_all:
+                rest.append((ci, seg))         # خيوط رفيعة/قطع صغيرة: تبقى كما هي في القالب المتعلَّم
 
     # محور التناظر: نقارن التصميم مع صورته المعكوسة
     axis = (allp[:, 0].min() + allp[:, 0].max()) / 2
@@ -180,12 +182,17 @@ def analyze(path, keep_all=False):
         w, h = mx1 - mx0, my1 - my0
         n = sum(len(p) for _, p in pcs)
         if n < 25:
+            if keep_all:
+                rest.extend(pcs)
             continue
         sub = (lab[sl] == k) & mask[sl]
         fill = float(sub.sum() / max(sub.size, 1))
         # خطوط الإرشاد والإطار (اللون الأول عادة)
         if (min(w, h) < 2.5 and max(w, h) > 40) or (w > 0.85 * dw and h > 0.85 * dh and fill < 0.08):
-            guides.append(pcs)
+            if keep_all and not (w > 0.85 * dw and h > 0.85 * dh):
+                rest.extend(pcs)               # خط رفيع داخل التصميم وليس إطاراً
+            else:
+                guides.append(pcs)
             continue
         size = max(w, h)
         cx, cy = (mx0 + mx1) / 2, (my0 + my1) / 2
@@ -209,7 +216,7 @@ def analyze(path, keep_all=False):
         if keep_all:   # كل العناصر بمواضعها الحقيقية (للقالب المتعلَّم)
             comps.append({'pieces': [(ci, p.copy()) for ci, p in pcs], 'cx': cx, 'cy': cy, 'w': w, 'h': h, 'n': n,
                           'kind': kind, 'fill': fill, 'aspect': aspect, 'angle': angle, 'center': bool(on_axis),
-                          'big': bool(size > 0.55 * max(dw, dh))})
+                          'big': bool(size > 0.55 * max(dw, dh)), 'clean': bool(k <= nlab0)})
         if size > 0.55 * max(dw, dh):
             structure.append(rec)
             continue
@@ -221,7 +228,7 @@ def analyze(path, keep_all=False):
     return {'w': x1 - x0 - 4, 'h': y1 - y0 - 4, 'n': int(sum(len(r) for _, r in runs)),
             'colors': int(max(c for c, _ in runs) + 1), 'sym': sym,
             'motifs': motifs, 'structure': structure, 'has_guides': bool(guides),
-            'components': comps, 'axis': axis, 'mask_area': float(mask.sum() * CELL * CELL)}
+            'components': comps, 'rest': rest, 'axis': axis, 'mask_area': float(mask.sum() * CELL * CELL)}
 
 
 # ----------------------------------------------------------------------------

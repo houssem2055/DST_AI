@@ -1,0 +1,242 @@
+# -*- coding: utf-8 -*-
+"""
+القالب المتعلَّم (Remix): يأخذ تصميماً حقيقياً من مكتبتك كهيكل، يحتفظ بأغصانه ولفّاته والزخارف الكبيرة
+بغرزها الأصلية، ويستبدل الورود والأوراق والنقاط بزخارف أخرى من مكتبتك — مع الحفاظ على التناظر
+(نفس الزخرفة في الموضعين المتقابلين) وعلى التكرار (العناصر المتشابهة تُستبدل بنفس الزخرفة).
+"""
+import hashlib
+import json
+import math
+import os
+import pickle
+import random
+
+import numpy as np
+
+import composer
+import library as L
+
+GRID = 1.0
+REPLACEABLE = ('flower', 'leaf', 'dot')
+_cache = {}
+
+
+CDIR = os.path.join(L.HERE, 'cache', 'remix')
+QFILE = os.path.join(CDIR, 'quality.json')
+
+
+def _analysis(path):
+    """تحليل كامل للتصميم (مع حفظه على القرص لتسريع المرات القادمة)."""
+    if path in _cache:
+        return _cache[path]
+    os.makedirs(CDIR, exist_ok=True)
+    f = os.path.join(CDIR, hashlib.md5(path.encode('utf-8')).hexdigest() + '.pkl')
+    info = None
+    if os.path.exists(f) and os.path.getmtime(f) >= os.path.getmtime(path):
+        try:
+            with open(f, 'rb') as fh:
+                info = pickle.load(fh)
+        except Exception:
+            info = None
+    if info is None:
+        info = L.analyze(path, keep_all=True)
+        with open(f, 'wb') as fh:
+            pickle.dump(info, fh)
+    _cache[path] = info
+    return info
+
+
+def _qualities():
+    try:
+        with open(QFILE, encoding='utf-8') as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def quality_of(path, qs):
+    if path not in qs:
+        qs[path] = round(base_quality(_analysis(path)), 3)
+        os.makedirs(CDIR, exist_ok=True)
+        with open(QFILE, 'w', encoding='utf-8') as fh:
+            json.dump(qs, fh)
+    return qs[path]
+
+
+def pick_base(lib, part, rng, only_src=None):
+    ds = [d for d in lib.designs if d['part'] == part] or ([d for d in lib.designs if d['part'] == 'sleeve'] if part == 'trousers' else [])
+    if only_src:
+        sel = [d for d in lib.designs if only_src.lower() in d['name'].lower()]
+        ds = sel or ds
+    ds = [d for d in ds if d['n_motifs'] >= 4]
+    if only_src and len(ds) <= 3:
+        return ds[0] if ds else None
+    rng.shuffle(ds)
+    qs = _qualities()
+    known = [d for d in ds if d['path'] in qs]
+    for d in [d for d in ds if d['path'] not in qs][:6]:   # تعلّم تدريجي: نقيّم 6 ملفات جديدة كل مرة
+        quality_of(d['path'], qs)
+        known.append(d)
+    good = [d for d in known if qs[d['path']] >= 0.15]
+    if not good:
+        return None
+    w = [qs[d['path']] for d in good]
+    return rng.choices(good, w)[0]
+
+
+def base_quality(info):
+    """نسبة الغرز التي تنتمي إلى زخارف مستقلة قابلة للاستبدال (وليس شبكة أو تعبئة هندسية)."""
+    if not info or not info.get('components'):
+        return 0.0
+    tot = sum(c['n'] for c in info['components'])
+    good = sum(c['n'] for c in info['components'] if replaceable(c))
+    return good / max(tot, 1)
+
+
+def replaceable(c):
+    return (c['kind'] in REPLACEABLE and c.get('clean') and not c['big']
+            and (c['kind'] == 'dot' or (c['aspect'] < 2.6 and c['fill'] >= 0.3)))
+
+
+class Grid:
+    """شبكة إشغال بسيطة (1 مم) لمنع التداخل."""
+    def __init__(self, x0, y0, x1, y1):
+        self.x0, self.y0 = x0 - 5, y0 - 5
+        self.a = np.zeros((int((y1 - y0) / GRID) + 11, int((x1 - x0) / GRID) + 11), np.int32)
+
+    def idx(self, segs):
+        P = np.vstack([_dense(s) for s in segs])
+        ix = ((P[:, 0] - self.x0) / GRID).astype(int).clip(0, self.a.shape[1] - 1)
+        iy = ((P[:, 1] - self.y0) / GRID).astype(int).clip(0, self.a.shape[0] - 1)
+        return np.unique(iy * self.a.shape[1] + ix)
+
+    def add(self, cells, v=1):
+        self.a.flat[cells] += v
+
+    def overlap(self, cells):
+        return float((self.a.flat[cells] > 0).mean()) if len(cells) else 1.0
+
+
+def _dense(s, step=0.8):
+    if len(s) < 2:
+        return s
+    d = np.hypot(*np.diff(s, axis=0).T)
+    n = np.maximum(1, (d / step).astype(int))
+    out = [s[i] + (s[i + 1] - s[i]) * (np.arange(n[i])[:, None] / n[i]) for i in range(len(s) - 1)]
+    return np.vstack(out + [s[-1:]])
+
+
+def _sig(c):
+    """توقيع العناصر المتكررة (لا يتأثر بالدوران): نفس التوقيع ← نفس الزخرفة البديلة."""
+    a, b = max(c['w'], c['h']), min(c['w'], c['h'])
+    return (c['kind'], round(a / 5), round(b / 5), round(math.log2(max(c['n'], 1)) * 2))
+
+
+def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, only_src=None,
+          color='#b91c1c', accent=None, guides=True, keep_ratio=0.0):
+    """يعيد (pattern, meta) أو None إن لم يوجد تصميم أساس مناسب."""
+    rng = random.Random(seed)
+    base = pick_base(lib, part, rng, only_src)
+    if base is None:
+        return None
+    info = _analysis(base['path'])
+    if not info or not info['components']:
+        return None
+    comps = info['components']
+    axis, sym = info['axis'], info['sym']
+    weights = weights or {}
+    pool = composer.Pool(lib.motifs, part, rng, None, weights)
+    good = lambda m: m['src'] != base['name'] and (m['kind'] == 'dot' or (m['fill'] >= 0.3 and m['n'] >= 80 and m.get('aspect', 1) < 2.6))
+    pool.same = [m for m in pool.same if good(m)] or pool.same
+    pool.all = [m for m in pool.all if good(m)] or pool.all
+
+    symmetric = sym >= 0.6
+    # التصميم المتناظر: نعمل على النصف الأيمن + عناصر الوسط فقط ثم نعكس ← تناظر مثالي
+    if symmetric:
+        comps = [c for c in comps if c['center'] or c['cx'] >= axis - 0.5]
+    rest = []
+    big = max(info['w'], info['h'])
+    for _, r in info.get('rest', []):
+        ext = np.ptp(r, axis=0)
+        if max(ext) > 0.3 * big and (min(ext) < 3 or len(r) < max(ext) / 2):
+            continue                           # خط إرشاد (إطار / خط الوسط) وليس جزءاً من الزخرفة
+        if symmetric:
+            r = r[r[:, 0] >= axis - 0.3]
+        if len(r) >= 2:
+            rest.append(r)
+
+    P = np.vstack([p for c in comps for _, p in c['pieces']] + rest)
+    grid = Grid(*P.min(0), *P.max(0))
+    cy0 = (P[:, 1].min() + P[:, 1].max()) / 2
+    for c in comps:
+        c['_cells'] = grid.idx([p for _, p in c['pieces']])
+        grid.add(c['_cells'])
+    if rest:
+        grid.add(grid.idx(rest))
+
+    mapping = {}      # توقيع ← زخرفة بديلة (لتوحيد التكرار)
+    objs = []         # (segs, color, mirror?)
+    stats = {'kept': 0, 'replaced': 0, 'removed': 0, 'fallback': 0}
+
+    def try_replace(c):
+        key = _sig(c)
+        size = max(c['w'], c['h'])
+        cand = mapping.get(key) or pool.pick(c['kind'], size, None)
+        if cand is None:
+            return None
+        msz = max(cand['w'], cand['h'])
+        ang = 0.0
+        if c['aspect'] > 1.15 and cand.get('aspect', 1) > 1.15:   # نتبع اتجاه العنصر الأصلي (مثلاً على طول المنحنى)
+            ang = c['angle'] - composer.motif_axis(cand)
+            out = math.atan2(c['cy'] - cy0, c['cx'] - axis)       # رأس الزخرفة نحو الخارج
+            if math.cos(c['angle'] - out) < 0:
+                ang += math.pi
+        for shrink in (1.0, 0.88, 0.76):
+            sc = max(0.6, min(1.5, size / msz)) * shrink
+            segs = composer.place_motif(cand, c['cx'], c['cy'], ang, sc)
+            if symmetric and not c['center'] and min(sg[:, 0].min() for sg in segs) < axis + 0.5:
+                continue                       # لا تعبر الزخرفة خط الوسط
+            if grid.overlap(grid.idx(segs)) < 0.12:
+                mapping.setdefault(key, cand)
+                return segs, cand['kind']
+        return None
+
+    for c in sorted(comps, key=lambda c: -c['n']):
+        orig = [p for _, p in c['pieces']]
+        grid.add(c['_cells'], -1)
+        if replaceable(c) and weights.get(c['kind'], 1) == 0:
+            stats['removed'] += 1          # المستخدم طلب «بدون» هذا النوع
+            continue
+        replace = replaceable(c) and rng.random() >= keep_ratio
+        res = try_replace(c) if replace else None
+        if res is None:
+            segs, kind = orig, c['kind'] + '#orig'
+            stats['kept' if not replace else 'fallback'] += 1
+        else:
+            segs, kind = res
+            stats['replaced'] += 1
+        grid.add(grid.idx(segs))
+        col = accent if (accent and kind == 'flower') else color
+        objs.append(([sg - (axis, 0) for sg in segs if len(sg) >= 2], col, symmetric and not c['center']))
+    for r in rest:
+        objs.append(([r - (axis, 0)], color, symmetric))
+    full = []
+    for segs, col, mir in objs:
+        full.append((segs, col))
+        if mir:
+            full.append(([sg * (-1, 1) for sg in segs], col))
+    objs = full
+
+    # المقاس المطلوب: تكبير/تصغير موحد
+    Pn = np.vstack([s for segs, _ in objs for s in segs])
+    w0, h0 = np.ptp(Pn[:, 0]), np.ptp(Pn[:, 1])
+    k = 1.0
+    if width:
+        k = width / w0
+    elif height:
+        k = height / h0
+    if abs(k - 1) > 0.01:
+        k = max(0.6, min(1.6, k))
+        objs = [([s * k for s in segs], col) for segs, col in objs]
+    pat = composer.build(objs, color, guides)
+    return pat, {'base': base['name'], 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}
