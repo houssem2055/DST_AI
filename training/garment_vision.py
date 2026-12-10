@@ -4,7 +4,7 @@
     python training/garment_vision.py clusters 48    # تجميع الملفات + ورقة صور لكل عنقود في ../تحليل_الأزياء/sheets
     python training/garment_vision.py sheet <ids...> # ورقة صور لأرقام معيّنة
 
-كل شيء محلي (ملفات مصممين آخرين): لا يُرفع.
+كل شيء محلي (ملفات تصاميمك): لا يُرفع.
 """
 import json
 import os

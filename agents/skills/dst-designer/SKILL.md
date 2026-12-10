@@ -82,8 +82,8 @@ Report template (Arabic example):
 ## 6. Limits — say them honestly
 - Whole pieces are composed on templates from the user's library (plus generated motifs); not freehand drawing.
 - Image → embroidery is good for flat logos/drawings, poor for photographs.
-- Some library folders (MEGA, Telegram) contain other designers' files: use them only locally for learning; never
-  publish, sell or upload them or anything that copies them.
+- The MEGA, Telegram and DST_Files folders hold the user's own designs (shared under pseudonyms): they may be used as
+  templates, but design files are never uploaded to GitHub or anywhere else.
 
 ## 7. If something fails
 Read the error. Common: library still indexing (wait / run `index`), missing packages

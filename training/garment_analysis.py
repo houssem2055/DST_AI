@@ -5,7 +5,7 @@
 ثم ملخص لكل (لباس × قطعة) وصفحة HTML بصور مصغرة للمراجعة.
 
     python training/garment_analysis.py            # يكتب ../تحليل_الأزياء/index.html و garments.json
-الصفحة محلية فقط (فيها ملفات مصممين آخرين): لا تُرفع ولا تُنشر.
+الصفحة محلية فقط (فيها ملفات تصاميمك): لا تُرفع ولا تُنشر.
 """
 import collections
 import json
