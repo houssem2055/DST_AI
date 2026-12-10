@@ -233,7 +233,11 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
     import quality
     import remix
     import rules as R
-    col = dz.COLORS[req['color']][0] if req.get('color') else '#b91c1c'
+    fam = req.get('family') or 'karakou'
+    rule = L.garment_rule(fam, req['part'])
+    if rule and not req.get('width') and not req.get('size'):
+        req['width'] = rule['w_mm'][1]          # العرض المعتاد لهذه القطعة في هذا اللباس (من ملفاتك)
+    col =dz.COLORS[req['color']][0] if req.get('color') else '#b91c1c'
     acc = dz.COLORS[req['accent']][0] if req.get('accent') else None
     engine = req.get('engine', 'remix')
     fixed_seed = seed is not None
@@ -247,7 +251,7 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
         if engine == 'remix':
             res = remix.remix(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
                               weights=req['weights'], only_src=req['only_src'], color=col, accent=acc, guides=req['guides'],
-                              density=req['density'], technique=technique_set(req))
+                              density=req['density'], technique=technique_set(req), family=req.get('family') or 'karakou')
         if res is None:
             how = 'classic'
             res = composer.compose(lib, req['part'], width=req['width'], height=req['height'], seed=sd,

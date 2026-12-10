@@ -57,6 +57,29 @@ TECHNIQUES = ('fetla', 'terz', 'geometric', 'mixed')
 TECHNIQUE_AR = {'fetla': 'فتلة', 'terz': 'طرز', 'geometric': 'هندسي ملوّن', 'mixed': 'طرز ملوّن مختلط', 'majboud': 'مجبود'}
 
 
+FAMILY_AR = {'karakou': 'كاراكو / فرقاني', 'gandoura': 'قندورة', 'kabyle': 'قبائلي', 'robe': 'روب ملوّن', 'caftan': 'قفطان',
+             'chaoui': 'شاوي', 'logo': 'شعار'}
+_RULES = None
+
+
+def garment_map():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cache', 'garment_labels.json')
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding='utf-8') as f:
+        return {os.path.normcase(os.path.abspath(o['file'])): o for o in json.load(f)}
+
+
+def garment_rule(family, part):
+    """قاعدة القطعة في اللباس (العرض/الارتفاع/الألوان المعتادة) من garment_rules.json، أو None."""
+    global _RULES
+    if _RULES is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'garment_rules.json')
+        _RULES = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else {}
+    fr = _RULES.get(family or '', {})
+    return fr.get(part) or (fr.get('panel') if part in ('neck', 'back', 'chest') else None)
+
+
 def technique_of_label(label):
     if 'فتلة' in label:
         return 'fetla'
@@ -331,6 +354,7 @@ class Library:
         with open(CACHE, 'wb') as fh:
             pickle.dump({'v': VERSION, 'by_hash': by_hash}, fh)
         self.attach_techniques()
+        self.attach_garments()
         if progress:
             progress(len(files), len(files), '')
         return self
@@ -346,6 +370,16 @@ class Library:
         for m in self.motifs:
             m['technique'] = by_name.get(m['src'])
         self.has_techniques = bool(tm)
+        return self
+
+    def attach_garments(self):
+        """عائلة اللباس والقطعة بالصورة لكل تصميم (training/garment_classify.py ← cache/garment_labels.json).
+        family: karakou (كاراكو/فرقاني ذهبي) · gandoura · kabyle · robe · caftan · chaoui · logo."""
+        gm = garment_map()
+        for d in self.designs:
+            g = gm.get(os.path.normcase(os.path.abspath(d['path'])))
+            d['family'], d['vpiece'] = (g['family'], g['piece']) if g else (None, None)
+        self.has_garments = bool(gm)
         return self
 
     # --- إحصاءات "يتعلمها" من ملفاتك ---

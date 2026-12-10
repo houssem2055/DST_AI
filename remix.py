@@ -66,8 +66,20 @@ def quality_of(path, qs):
 OTHER_GARMENT_NAMES = ('chaou', 'kbayl', 'kabyl', 'kabil', 'tergui', 'targui')
 
 
-def pick_base(lib, part, rng, only_src=None, technique=None, width=None):
+PANEL_PARTS = ('neck', 'back', 'chest')
+
+
+def pick_base(lib, part, rng, only_src=None, technique=None, width=None, family=None):
     ds = [d for d in lib.designs if d['part'] == part] or ([d for d in lib.designs if d['part'] == 'sleeve'] if part == 'trousers' else [])
+    if family and not only_src:
+        # نفس اللباس أولاً: القوالب المسماة بالقطعة + القوالب التي عرفناها بالصورة (لوحة رقبة/ظهر، كم، ضفيرة)
+        vis = [d for d in lib.designs if d.get('family') == family and d['part'] == 'other'
+               and (d.get('vpiece') == part or (part in PANEL_PARTS and d.get('vpiece') == 'panel'))]
+        fam = [d for d in ds if d.get('family') == family] + vis
+        if len([d for d in fam if d['n_motifs'] >= 4]) >= 3:
+            ds = fam
+        else:
+            ds = [d for d in ds if d.get('family') not in ('kabyle', 'robe', 'logo') or d.get('family') == family] or ds
     if technique and not only_src:
         sel = [d for d in ds if d.get('technique') in technique]
         if 'geometric' not in technique:
@@ -79,6 +91,18 @@ def pick_base(lib, part, rng, only_src=None, technique=None, width=None):
         sel = [d for d in lib.designs if only_src.lower() in d['name'].lower()]
         ds = sel or ds
     ds = [d for d in ds if d['n_motifs'] >= 4]
+    rule = L.garment_rule(family or 'karakou', part) if not only_src else None
+    if rule:
+        # شكل القطعة في هذا اللباس (من ملفاتك): الكم أفقي ≈ 30×17، رقبة القندورة أطول من رقبة الكاراكو...
+        lo = 0.8 * rule['h_mm'][0] / rule['w_mm'][2]
+        hi = 1.25 * rule['h_mm'][2] / rule['w_mm'][0]
+        shaped = [d for d in ds if d.get('w') and d.get('h') and lo <= d['h'] / d['w'] <= hi]
+        if len(shaped) >= 6:
+            # الأقرب إلى نسبة القطعة في هذا اللباس (نصف القوالب) — قندورة أطول، كاراكو أعرض
+            target = rule['h_mm'][1] / rule['w_mm'][1]
+            shaped.sort(key=lambda d: abs(math.log(d['h'] / d['w'] / target)))
+            shaped = shaped[:max(3, len(shaped) // 2)]
+        ds = shaped if len(shaped) >= 3 else ds
     if width and not only_src:
         # قالب يمكن تكبيره/تصغيره إلى العرض المطلوب (حدود المقياس 0.6–1.6) — الأفضل قريب من 1
         fit = [d for d in ds if d.get('w') and 0.75 <= width / d['w'] <= 1.35]
@@ -147,14 +171,15 @@ def _sig(c):
 
 
 def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, only_src=None,
-          color='#b91c1c', accent=None, guides=True, keep_ratio=None, density=None, gen_share=None, technique=None):
+          color='#b91c1c', accent=None, guides=True, keep_ratio=None, density=None, gen_share=None, technique=None,
+          family=None):
     """يعيد (pattern, meta) أو None إن لم يوجد تصميم أساس مناسب.
     technique: مجموعة التقنيات المسموحة للقالب (fetla/terz/geometric/mixed). الزخارف البديلة تكون من تقنية القالب نفسها
     فقط — خلط الفتلة (خطوط) بالطرز (ساتان) يكسّر شكل القطعة."""
     if isinstance(technique, str):
         technique = (technique,)
     rng = random.Random(seed)
-    base = pick_base(lib, part, rng, only_src, technique, width)
+    base = pick_base(lib, part, rng, only_src, technique, width, family)
     if base is None:
         return None
     info = _analysis(base['path'])
@@ -278,4 +303,4 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
         k = max(0.6, min(1.6, k))
         objs = [([s * k for s in segs], col) for segs, col in objs]
     pat = composer.build(objs, color, guides)
-    return pat, {'base': base['name'], 'technique': tech, 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}
+    return pat, {'base': base['name'], 'technique': tech, 'family': base.get('family'), 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}

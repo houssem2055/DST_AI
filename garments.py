@@ -13,6 +13,7 @@ import designer as dz
 G = {
     # ---------------- الشرق ----------------
     'fergani': {
+        'family': 'gandoura',
         'ar': 'القندورة القسنطينية (الفرقاني)', 'region': 'الشرق',
         'words': ['قندورة قسنطينية', 'القندورة القسنطينية', 'قسنطينية', 'قسنطيني', 'فرقاني', 'الفرقاني', 'gandoura constantinoise', 'fergani', 'constantinoise'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
@@ -23,6 +24,7 @@ G = {
             'hem': {'ar': 'الحاشية (الذيل)', 'how': 'library', 'part': 'dfara', 'density': 0.55},
         }},
     'annabi': {
+        'family': 'gandoura',
         'ar': 'القندورة العنابية (الفتلة العنابية)', 'region': 'الشرق',
         'words': ['عنابية', 'العنابية', 'قندورة عنابية', 'فتلة عنابية', 'annabi', 'annabia'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
@@ -33,6 +35,7 @@ G = {
             'dlala': {'ar': 'الدلالة (غطاء الرأس)', 'how': 'classic', 'part': 'dfara', 'size': (400, 120)},
         }},
     'melhfa_chaouia': {
+        'family': 'chaoui',
         'ar': 'الملحفة الشاوية', 'region': 'الأوراس',
         'words': ['ملحفة شاوية', 'الملحفة الشاوية', 'شاوية', 'الشاوية', 'chaouia', 'chaoui'],
         'fabric': 'light', 'style': 'chaoui',
@@ -43,6 +46,7 @@ G = {
         }},
     # ---------------- الوسط ----------------
     'karakou': {
+        'family': 'karakou',
         'ar': 'الكاراكو العاصمي', 'region': 'الوسط',
         'words': ['كاراكو', 'الكاراكو', 'karakou', 'karako'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
@@ -55,6 +59,7 @@ G = {
             'trousers': {'ar': 'السروال', 'how': 'library', 'part': 'trousers'},
         }},
     'bedroun': {
+        'family': 'karakou',
         'ar': 'البدرون العاصمي', 'region': 'الوسط',
         'words': ['بدرون', 'البدرون', 'bedroun', 'badroun'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
@@ -64,6 +69,7 @@ G = {
             'trousers': {'ar': 'السروال', 'how': 'library', 'part': 'trousers'},
         }},
     'haik': {
+        'family': 'karakou',
         'ar': 'الحايك والعجار', 'region': 'الوسط',
         'words': ['حايك', 'الحايك', 'عجار', 'العجار', 'haik', 'hayek', 'adjar', 'ajar'],
         'fabric': 'light', 'color': 'white',
@@ -73,6 +79,7 @@ G = {
         }},
     # ---------------- الغرب ----------------
     'chedda': {
+        'family': 'karakou',
         'ar': 'الشدة التلمسانية', 'region': 'الغرب',
         'words': ['شدة', 'الشدة', 'شدة تلمسانية', 'الشدة التلمسانية', 'تلمسانية', 'chedda', 'chedda tlemcenienne'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
@@ -83,6 +90,7 @@ G = {
             'border': {'ar': 'الحاشية', 'how': 'library', 'part': 'dfara', 'density': 0.55},
         }},
     'blouza': {
+        'family': 'robe',
         'ar': 'البلوزة الوهرانية', 'region': 'الغرب',
         'words': ['بلوزة', 'البلوزة', 'بلوزة وهرانية', 'وهرانية', 'blouza', 'blousa', 'blouza oranaise'],
         'fabric': 'light', 'color': 'gold',
@@ -93,6 +101,7 @@ G = {
         }},
     # ---------------- القبائل ----------------
     'kabyle': {
+        'family': 'kabyle',
         'ar': 'الجبة القبائلية', 'region': 'القبائل',
         'words': ['جبة قبائلية', 'الجبة القبائلية', 'قبائلية', 'القبائلية', 'قبايلية', 'robe kabyle', 'kabyle', 'kabyle dress', 'taqendurt'],
         'fabric': 'woven', 'style': 'kabyle', 'technique': 'geometric',
@@ -105,12 +114,14 @@ G = {
         }},
     # ---------------- الجنوب ----------------
     'melhfa_sahara': {
+        'family': 'chaoui',
         'ar': 'الملحفة الصحراوية', 'region': 'الجنوب',
         'words': ['ملحفة صحراوية', 'الملحفة الصحراوية', 'صحراوية', 'تندوفية', 'melhfa', 'mlahfa', 'saharienne'],
         'fabric': 'light', 'style': 'sahara',
         'note': 'ألوان جذابة ونقوش بسيطة',
         'pieces': {'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (600, 60)}}},
     'tuareg': {
+        'family': 'chaoui',
         'ar': 'اللباس التارقي', 'region': 'الأهقار والطاسيلي',
         'words': ['تارقي', 'التارقي', 'تارقية', 'توارق', 'الطوارق', 'tuareg', 'touareg', 'targui', 'tamashek'],
         'fabric': 'light', 'style': 'tuareg', 'bg': '#1a237e',
@@ -120,6 +131,7 @@ G = {
             'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (500, 60)},
         }},
     'melhfa_nailia': {
+        'family': 'chaoui',
         'ar': 'الملحفة النايلية', 'region': 'أولاد نايل',
         'words': ['نايلية', 'النايلية', 'ملحفة نايلية', 'اولاد نايل', 'أولاد نايل', 'nailia', 'naili'],
         'fabric': 'light', 'style': 'nailia',
@@ -127,6 +139,7 @@ G = {
         'pieces': {'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (600, 80)}}},
     # ---------------- القفطان ----------------
     'caftan': {
+        'family': 'caftan',
         'ar': 'القفطان الجزائري', 'region': 'كل المناطق',
         'words': ['قفطان', 'القفطان', 'قفطان القاضي', 'قفطان الداي', 'قفطان البهجة', 'caftan', 'kaftan', 'qaftan'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
@@ -211,6 +224,7 @@ def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None):
             req['color'] = g.get('color')
         if g.get('technique') and not req.get('technique'):
             req['technique'] = g['technique']
+        req['family'] = g.get('family')          # قوالب نفس اللباس أولاً + مقاساته المعتادة (garment_rules.json)
         if how == 'classic':
             req['engine'] = 'classic'
             req['width'], req['height'] = p['size']
