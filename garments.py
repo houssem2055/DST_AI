@@ -147,7 +147,7 @@ G = {
         'pieces': {
             'front': {'ar': 'الواجهة والرقبة', 'how': 'library', 'part': 'neck'},
             'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve'},
-            'border': {'ar': 'الحاشية', 'how': 'library', 'part': 'dfara'},
+            'border': {'ar': 'حافة الأمام (تُطرَّز مرتين: يمين ويسار الفتحة)', 'how': 'library', 'part': 'strip'},
         }},
 }
 

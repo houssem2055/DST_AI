@@ -25,6 +25,7 @@ PARTS = [  # (مفتاح، كلمات في اسم الملف، الاسم الع
     ('dfara', ['dfara', 'dafara', 'dfra'], 'ضفيرة'),
     ('back', ['dhare', 'dhar', 'dos', 'dhr', 'dehar', 'dahr', 'dosp'], 'ظهر'),
     ('trousers', ['srwale', 'serwal', 'sarwal', 'bas', 'srwal', 'srwle', 'pantalon', 'pontalon', 'pantaon'], 'سروال'),
+    ('strip', ['hafa', 'fente', 'fonte', 'jenbe', '3arssa'], 'حافة الأمام'),   # شريط عمودي: فتحة القفطان، الجنب
 ]
 PART_AR = {k: ar for k, _, ar in PARTS}
 PART_AR['other'] = 'أخرى'

@@ -22,6 +22,8 @@ DFARA_WORDS = ('dfira', 'dfara', 'dfar', 'dfr', 'dfare')
 
 
 def piece_token(o):
+    if o['h'] >= 1.6 * o['w'] and 60 <= o['w'] <= (450 if o['family'] == 'caftan' else 200) and o['h'] >= 350 and (o['sym'] or 0) >= 0.85             and (o['piece'] in ('strip', 'other') or '3arssa' in o['name'].lower()):
+        return 'hafa'                     # شريط عمودي متناظر: حافة فتحة القفطان / الجنب
     if o['piece'] in TOKEN:
         return TOKEN[o['piece']]
     if o['piece'] == 'panel':
@@ -41,6 +43,8 @@ def main(families):
         if o['family'] not in families or max(o['w'], o['h']) > 1500:
             continue
         tok = piece_token(o)
+        if o['family'] not in ('gandoura', 'caftan') and tok != 'hafa':
+            continue                      # من الكاراكو نأخذ الأشرطة العمودية فقط (قوالب حافة الأمام)
         src = o['file']
         if not tok or not os.path.exists(src) or os.path.normcase(LIB) in os.path.normcase(os.path.abspath(src)):
             continue

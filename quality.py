@@ -13,7 +13,7 @@ import numpy as np
 import rules as R
 
 PASS = 65
-SYMMETRIC_PARTS = {'neck', 'sleeve', 'back', 'dfara', 'trousers'}
+SYMMETRIC_PARTS = {'neck', 'sleeve', 'back', 'dfara', 'trousers', 'strip'}
 
 
 def _raster(pat, cell=1.0):

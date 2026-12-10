@@ -74,6 +74,7 @@ PARTS = {
     'dfara': ['ظفيرة', 'الظفيرة', 'تحريجة', 'bordure', 'galon', 'galón', 'şerit', 'bordüre', 'bordo'],
     'back': ['الضهر', 'ضهرة', 'dos', 'espalda', 'sırt', 'sirt', 'rücken', 'schiena'],
     'trousers': ['سروال', 'السروال', 'pantalon', 'pantalón', 'pantolon', 'hose', 'pantaloni'],
+    'strip': ['حافة', 'الحافة', 'حاشية الأمام', 'فتحة', 'الفتحة', 'جنب', 'hafa', 'fente', 'bord', 'parmenture', 'placket'],
 }
 KINDS = {
     'flower': ['نوار', 'نوارات', 'ورودات', 'fleurs', 'flores', 'çiçekler', 'blumen', 'fiori'],
