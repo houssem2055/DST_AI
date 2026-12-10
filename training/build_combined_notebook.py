@@ -33,7 +33,7 @@ def main():
     Mo = load('train_motifgen_colab.ipynb')
     # المواضع معروفة من الدفترين: نتحقق منها حتى لا يُبنى دفتر خاطئ بصمت
     assert 'pip install' in src(P[1]) and 'FastLanguageModel.from_pretrained' in src(P[4])
-    assert 'save_pretrained_gguf' in src(P[9]) and 'files.upload' in src(Mo[2]) and 'motifgen.npz' in src(Mo[7])
+    assert 'save_pretrained_gguf' in src(P[9]) and 'files.upload' in src(Mo[2]) and 'MJ.acceptable' in src(Mo[6]) and 'motifgen.npz' in src(Mo[7])
     planner_settings = src(P[2]).split('\n', 1)[1]
     motif_settings = src(Mo[1]).split('\n', 1)[1].replace('MAX_ITERS, EVAL_EVERY = 24, 8e-4, 8000, 500',
                                                           'MAX_ITERS, EVAL_EVERY = 24, 8e-4, 15000, 500')
@@ -47,8 +47,12 @@ def main():
 
 **Before you start:** `Runtime → Change runtime type → T4 GPU`, then `Runtime → Run all`.
 
-When the upload button appears, select **all four files at once** (hold Ctrl):
-`motifs.npz`, `motifgen.py`, `train.jsonl`, `val.jsonl`.
+When the upload button appears, select **all six files at once** (hold Ctrl):
+`motifs.npz`, `motifgen.py`, `motif_judge.py`, `motif_ref.npz`, `train.jsonl`, `val.jsonl`.
+
+What is new in this version: the motif bank keeps only motifs that the **shape judge** accepts (they must look like
+your real library motifs, not scribbles), sampling is calmer (temperature 0.75), and the planner data teaches the
+**technique** (فتلة / مجبود / طرز / قبائلي) and the **woman's size** (مقاس 38, taille 40, ta9 42).
 
 The motif files download as soon as part 1 finishes, so even if the session stops later you keep them.
 Total time on a free T4: roughly 1.5–2 hours. Keep this tab open and the PC awake.
@@ -56,10 +60,10 @@ Total time on a free T4: roughly 1.5–2 hours. Keep this tab open and the PC aw
              cell('code', '# 0) Install (once, 2-3 min) — before anything imports torch\n' + src(P[1]).split('\n', 1)[1]),
              cell('code', '# Settings — motif generator\n' + motif_settings + '\n\n# Settings — planner\n' + planner_settings),
              cell('code', '''
-# 1) Upload the four files: motifs.npz, motifgen.py, train.jsonl, val.jsonl
+# 1) Upload the six files: motifs.npz, motifgen.py, motif_judge.py, motif_ref.npz, train.jsonl, val.jsonl
 import os
 from google.colab import files
-need = ["motifs.npz", "motifgen.py", "train.jsonl", "val.jsonl"]
+need = ["motifs.npz", "motifgen.py", "motif_judge.py", "motif_ref.npz", "train.jsonl", "val.jsonl"]
 while [f for f in need if not os.path.exists(f)]:
     print("missing:", [f for f in need if not os.path.exists(f)])
     files.upload()

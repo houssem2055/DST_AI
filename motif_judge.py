@@ -103,7 +103,9 @@ _ref = None
 def _reference():
     global _ref
     if _ref is None:
-        _ref = dict(np.load(REF_PATH)) if os.path.exists(REF_PATH) else build_reference()
+        alt = os.path.join(HERE, 'motif_ref.npz')          # في Colab: الملف المرفوع بجانب السكربت
+        path = REF_PATH if os.path.exists(REF_PATH) else alt
+        _ref = dict(np.load(path)) if os.path.exists(path) else build_reference()
     return _ref
 
 

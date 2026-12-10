@@ -23,7 +23,7 @@ one stitch at a time, from the motifs extracted from **your** effective designs.
 
 **Before you start:** `Runtime → Change runtime type → T4 GPU`. Time: ~40–60 min.
 
-Upload two files from `DST_AI`: `training/motif_data/motifs.npz` and `motifgen.py`.
+Upload four files from `DST_AI`: `training/motif_data/motifs.npz`, `motifgen.py`, `motif_judge.py` and `cache/motif_ref.npz`.
 At the end you download `motifgen.npz` (the model) and `motif_bank.npz` (thousands of checked generated motifs)
 and put both in `DST_AI/models/`.
 ''')
@@ -38,7 +38,7 @@ code('''
 # 1) Upload motifs.npz and motifgen.py
 import os
 from google.colab import files
-if not (os.path.exists("motifs.npz") and os.path.exists("motifgen.py")):
+while not all(os.path.exists(f) for f in ("motifs.npz", "motifgen.py", "motif_judge.py", "motif_ref.npz")):
     files.upload()
 import numpy as np, motifgen as M
 z = np.load("motifs.npz")
@@ -130,8 +130,9 @@ model.load_state_dict(torch.load("best.pt"))
 code('''
 # 4) Look at generated motifs (gray = jumps; each colour = one thread colour)
 import matplotlib.pyplot as plt
+import motif_judge as MJ
 @torch.no_grad()
-def gen(k, size_mm, temp=0.9, top_k=40, max_new=1500):
+def gen(k, size_mm, temp=0.75, top_k=40, max_new=1500):
     model.eval()
     x = torch.tensor([[M.BOS, M.KIND0 + M.KINDS.index(k), M.size_token(size_mm)]], device=dev)
     for _ in range(max_new):
@@ -146,14 +147,16 @@ fig, axs = plt.subplots(3, 5, figsize=(15, 9))
 for j, k in enumerate(M.KINDS):
     for r in range(3):
         pcs = gen(k, [8, 20, 30][r] if k != "dot" else 6); sc, why = M.score_motif(pcs, 20)
-        ax = axs[r, j]; ax.set_aspect("equal"); ax.axis("off"); ax.set_title("%s  %d" % (k, sc), fontsize=9)
+        real = MJ.realism(pcs, k)       # حَكَم الشكل: هل تشبه زخارف مكتبتك؟ (أقل من 10 = مرفوضة)
+        ax = axs[r, j]; ax.set_aspect("equal"); ax.axis("off")
+        ax.set_title("%s  machine %d  shape %d%s" % (k, sc, real, "" if real >= MJ.MIN_REAL else "  REJECTED"), fontsize=8)
         for c, p in pcs: ax.plot(p[:, 0], p[:, 1], lw=0.5, color=["#b8860b", "#8b0000", "#1f4e79", "#2e7d32"][c % 4])
 plt.show()
 ''')
 code('''
 # 5) Motif bank: generate many motifs on the GPU, keep only those that pass the checks
 @torch.no_grad()
-def gen_batch(k, size_mm, B=64, temp=0.9, top_k=40, max_new=1600):
+def gen_batch(k, size_mm, B=64, temp=0.75, top_k=40, max_new=1600):
     model.eval()
     x = torch.tensor([[M.BOS, M.KIND0 + M.KINDS.index(k), M.size_token(size_mm)]] * B, device=dev)
     done = torch.zeros(B, dtype=torch.bool, device=dev)
@@ -170,15 +173,19 @@ def gen_batch(k, size_mm, B=64, temp=0.9, top_k=40, max_new=1600):
 SIZES = {"flower": [10, 15, 20, 28, 38], "leaf": [10, 15, 20, 28], "swirl": [15, 20, 28, 38], "dot": [4, 6, 8], "cluster": [50, 60]}
 bank = []
 for k in M.KINDS:
-    got, tries = 0, 0
-    while got < BANK_PER_KIND and tries < 30:
+    got, tries, shape_rejected = 0, 0, 0
+    while got < BANK_PER_KIND and tries < 60:
         tries += 1
         s_mm = SIZES[k][tries % len(SIZES[k])]
         for pcs in gen_batch(k, s_mm):
             sc, why = M.score_motif(pcs, s_mm)
-            if sc >= 70 and got < BANK_PER_KIND:
-                bank.append((k, pcs, sc)); got += 1
-    print(k, got, "kept after", tries, "batches", flush=True)
+            if sc < 70 or got >= BANK_PER_KIND:
+                continue
+            if not MJ.acceptable(pcs, k):        # صالحة للماكينة لكن لا تشبه زخارف مكتبتك (خربشة)
+                shape_rejected += 1
+                continue
+            bank.append((k, pcs, sc)); got += 1
+    print(k, got, "kept after", tries, "batches;", shape_rejected, "rejected by the shape judge", flush=True)
 M.save_bank("motif_bank.npz", bank)
 ''')
 code('''
