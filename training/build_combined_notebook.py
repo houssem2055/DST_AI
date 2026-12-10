@@ -55,6 +55,8 @@ your real library motifs, not scribbles), sampling is calmer (temperature 0.75),
 **technique** (فتلة / مجبود / طرز / قبائلي) and the **woman's size** (مقاس 38, taille 40, ta9 42).
 
 The motif files download as soon as part 1 finishes, so even if the session stops later you keep them.
+Every result is **also saved to your Google Drive** in `MyDrive/DST_AI_models/<date_time>/` (you approve Drive access
+once at the start).
 Total time on a free T4: roughly 1.5–2 hours. Keep this tab open and the PC awake.
 '''),
              cell('code', '# 0) Install (once, 2-3 min) — before anything imports torch\n' + src(P[1]).split('\n', 1)[1]),
@@ -69,9 +71,28 @@ while [f for f in need if not os.path.exists(f)]:
     files.upload()
 print("all files ready")
 '''),
+             cell('code', '''
+# 1b) Google Drive: every result is also copied here, so nothing is lost if the browser download fails
+#     or the session disconnects. Sign in with the same Google account when asked.
+from google.colab import drive
+import shutil, glob, datetime
+drive.mount("/content/drive")
+SAVE_DIR = "/content/drive/MyDrive/DST_AI_models/" + datetime.datetime.now().strftime("%Y-%m-%d_%H%M")
+os.makedirs(SAVE_DIR, exist_ok=True)
+def save_to_drive(*patterns):
+    for pat in patterns:
+        for f in glob.glob(pat):
+            shutil.copy(f, SAVE_DIR)
+            print("saved to Drive:", SAVE_DIR + "/" + os.path.basename(f), "(%.1f MB)" % (os.path.getsize(f) / 1e6))
+print("Drive folder:", SAVE_DIR)
+'''),
              cell('markdown', '## Part 1 — motif generator')]
     cells.append(cell('code', '# load the motifs (tokenizing ~200k motifs takes a few minutes)\n' + motif_load))
     cells += [cell('code', src(c)) for c in Mo[3:8]]
+    cells.append(cell('code', '''
+# save the motif generator to Drive
+save_to_drive("motifgen.npz", "motif_bank.npz")
+'''))
     cells.append(cell('code', '''
 # free the GPU for part 2
 import gc
@@ -81,6 +102,11 @@ print("motif generator done — motifgen.npz and motif_bank.npz downloaded")
 '''))
     cells.append(cell('markdown', '## Part 2 — planner («عقل الفهم»)'))
     cells += [cell('code', src(c)) for c in P[4:10]]
+    cells.append(cell('code', '''
+# save the planner (GGUF) to Drive — the browser download of a 2.5 GB file often fails
+save_to_drive(OUT_NAME + "*/*.gguf", OUT_NAME + "*.gguf", "*.gguf")
+print("done. On your PC: open Google Drive → DST_AI_models → newest folder, download the files into DST_AI/models/")
+'''))
     cells.append(cell('markdown', '''
 ### After download (on your PC)
 * Put `motifgen.npz` and `motif_bank.npz` in `DST_AI/models/`.
