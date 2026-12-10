@@ -37,6 +37,9 @@ previous message).
    - `error` = machine danger (stitch longer than 12.1 mm on an axis, broken file): never hand it over as ready.
    - score < 65, `ok:false`, or it looks wrong → make it again **without** a seed (up to 3 tries), keep the best.
    - still weak → say so honestly and explain why (from `verdict.reasons`).
+   - **Shape fits the garment?** Sleeve = horizontal band ≈ 30 × 17 cm (kabyle ≈ 31 × 11); gandoura chest tall
+     ≈ 41 × 55; caftan front edge vertical ≈ 15 × 57; style matches the family (§4). Wrong shape/style → make it
+     again; if it keeps failing, the garment needs more templates (§4).
 4. **Report** in the user's language, short (see template). Do not paste JSON.
 5. **Edits.** "another one / واحد آخر" = same text, no seed. "same but …" = same seed + changed words
    ("أكثر ورود", "بدون نقاط", "أصغر 30 سم", "بدون إطار" → `--no-guides`).
@@ -45,6 +48,7 @@ Report template (Arabic example):
 ```
 ✅ رقبة كاراكو 38 × 24 سم — 105,669 غرزة — لونان (الأول: إطار الإرشاد الأصفر، الثاني: ذهبي)
 الحَكَم: 81/100 · فحص الماكينة: لا أخطاء · تحذير: 6 قفزات طويلة بدون قص
+الشكل: يوافق رقبة الكاراكو (لون واحد ذهبي، منحني متناظر)
 📁 C:\...\تصاميم_جديدة\neck_315218.dst   (رقم التصميم 315218 لإعادته)
 جرّب التطريز على قطعة قماش أولاً.
 ```
@@ -61,14 +65,35 @@ Report template (Arabic example):
   ≈ 40 cm for 38, 48 cm for 46; sleeve and back too). An explicit width in cm wins over the size. Braid/trousers
   follow the edge length, so size does not change them. Table and sewing-pattern notes: `docs/PATTERNS_AR.md`.
 
-## 4. Production advice to add when relevant
+## 4. Garments and pieces
+Each catalogue garment belongs to a **family** (`garments.py` 'family', names in `library.FAMILY_AR`):
+- **karakou** (also fergani-style velvet: karakou, bedroun, haik, chedda): velvet, **one colour gold/silver**, curved
+  floral satin, symmetric.
+- **gandoura** (fergani, annabi): like karakou but the **chest is a big plastron, taller than a karakou neck**, long hem.
+- **kabyle**: **geometric** lozenges/zigzag bands, **3–4 colours**, few curves.
+- **robe** (blouza, coloured robes): **multicolour, curved** satin.
+- **caftan**: open front; embroidery on the **two front edges** (vertical strip) + front/neck + sleeve.
+- **chaoui** (Chaoui/Saharan/Naili melhfa, Tuareg): geometric bands on the edges.
+
+The program takes templates **of the same garment only** (no kabyle or robe template in a karakou) and with the piece's
+usual proportions: **sleeve always a horizontal band**, gandoura chest taller, default width = that piece's usual width
+in that garment (`garment_rules.json`). Piece `strip` = **حافة الأمام** of the caftan: a vertical strip, embroidered
+**twice** (left and right of the opening) — tell the user to stitch the file twice (mirror the second if needed).
+Sizes per garment × piece: `references/REFERENCE.md` → Garment families.
+
+**"It came out like a karakou" / wrong style for the garment** = the library has too few files of that garment. Add the
+user's own files: `python training/import_garment_files.py <family>` (e.g. `gandoura caftan`; copies only, into
+`Desktop/2026/<family>/` as `<family>-<piece>-<name>`), then `python dst_cli.py index`, then make it again.
+Details: `docs/GARMENTS_AR.md`.
+
+## 5. Production advice to add when relevant
 - Velvet (karakou, fergani): water-soluble topping + firm backing. Metallic thread: 650–750 stitches/min, lighter top tension.
 - Design wider than the user's hoop (`warn` about size): needs a border/large frame or splitting.
 - Lettering under ~6 mm high embroiders poorly; suggest larger text or #60 thread.
 - EMB (Wilcom) cannot be written: give DST, the user opens it in Wilcom.
 - First colour in karakou files is the yellow guide frame + centre line (like the user's own files).
 
-## 5. Trained local models (automatic)
+## 6. Trained local models (automatic)
 - **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, trained on the user's effective designs): about
   half the motifs of a terz karakou/garment design are newly drawn. Each must pass machine checks **and** the shape
   judge (`motif_judge.py`: k-NN against the library's real motifs of the same kind; scribbles are rejected), else a
@@ -79,13 +104,13 @@ Report template (Arabic example):
 - Retrain both with `training/train_all_colab.ipynb` (README §28–29) after re-running `training/select_designs.py` and
   `training/extract_motifs.py` (both use all CPU cores).
 
-## 6. Limits — say them honestly
+## 7. Limits — say them honestly
 - Whole pieces are composed on templates from the user's library (plus generated motifs); not freehand drawing.
 - Image → embroidery is good for flat logos/drawings, poor for photographs.
 - The MEGA, Telegram and DST_Files folders hold the user's own designs (shared under pseudonyms): they may be used as
   templates, but design files are never uploaded to GitHub or anywhere else.
 
-## 7. If something fails
+## 8. If something fails
 Read the error. Common: library still indexing (wait / run `index`), missing packages
 (`pip install numpy scipy pyembroidery`), unknown garment (call `garment` with no name for the catalogue).
 Fix real bugs in the DST_AI code and commit there. Details: `references/REFERENCE.md` (read only when needed).

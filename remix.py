@@ -69,7 +69,16 @@ OTHER_GARMENT_NAMES = ('chaou', 'kbayl', 'kabyl', 'kabil', 'tergui', 'targui')
 PANEL_PARTS = ('neck', 'back', 'chest')
 
 
-def pick_base(lib, part, rng, only_src=None, technique=None, width=None, family=None):
+def pick_base(lib, part, rng, only_src=None, technique=None, width=None, family=None, set_id=None):
+    if set_id and not only_src:
+        # قطعة من نفس الطقم: كل قطع اللباس من نفس المنشور تتناسق (نفس الزخارف والروح)
+        same = [d for d in lib.designs if d.get('set') == set_id and d['part'] == part and d['n_motifs'] >= 4]
+        r = L.garment_rule(family or 'karakou', part)
+        if r:   # نفس قاعدة الشكل: لا نصف قطعة (40×78) ولا شريط بدل الظهر (48×12)
+            lo, hi = 0.8 * r['h_mm'][0] / r['w_mm'][2], 1.25 * r['h_mm'][2] / r['w_mm'][1]
+            same = [d for d in same if d.get('w') and d.get('h') and lo <= d['h'] / d['w'] <= hi]
+        if same:
+            return rng.choice(same)
     ds = [d for d in lib.designs if d['part'] == part] or ([d for d in lib.designs if d['part'] == 'sleeve'] if part == 'trousers' else [])
     if family and not only_src:
         # نفس اللباس أولاً: القوالب المسماة بالقطعة + القوالب التي عرفناها بالصورة (لوحة رقبة/ظهر، كم، ضفيرة)
@@ -95,7 +104,7 @@ def pick_base(lib, part, rng, only_src=None, technique=None, width=None, family=
     if rule:
         # شكل القطعة في هذا اللباس (من ملفاتك): الكم أفقي ≈ 30×17، رقبة القندورة أطول من رقبة الكاراكو...
         lo = 0.8 * rule['h_mm'][0] / rule['w_mm'][2]
-        hi = 1.25 * rule['h_mm'][2] / rule['w_mm'][0]
+        hi = 1.25 * rule['h_mm'][2] / rule['w_mm'][1]
         shaped = [d for d in ds if d.get('w') and d.get('h') and lo <= d['h'] / d['w'] <= hi]
         if len(shaped) >= 6:
             # الأقرب إلى نسبة القطعة في هذا اللباس (نصف القوالب) — قندورة أطول، كاراكو أعرض
@@ -172,14 +181,14 @@ def _sig(c):
 
 def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, only_src=None,
           color='#b91c1c', accent=None, guides=True, keep_ratio=None, density=None, gen_share=None, technique=None,
-          family=None):
+          family=None, set_id=None):
     """يعيد (pattern, meta) أو None إن لم يوجد تصميم أساس مناسب.
     technique: مجموعة التقنيات المسموحة للقالب (fetla/terz/geometric/mixed). الزخارف البديلة تكون من تقنية القالب نفسها
     فقط — خلط الفتلة (خطوط) بالطرز (ساتان) يكسّر شكل القطعة."""
     if isinstance(technique, str):
         technique = (technique,)
     rng = random.Random(seed)
-    base = pick_base(lib, part, rng, only_src, technique, width, family)
+    base = pick_base(lib, part, rng, only_src, technique, width, family, set_id)
     if base is None:
         return None
     info = _analysis(base['path'])
@@ -303,4 +312,4 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
         k = max(0.6, min(1.6, k))
         objs = [([s * k for s in segs], col) for segs, col in objs]
     pat = composer.build(objs, color, guides)
-    return pat, {'base': base['name'], 'technique': tech, 'family': base.get('family'), 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}
+    return pat, {'base': base['name'], 'technique': tech, 'family': base.get('family'), 'set': base.get('set'), 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}

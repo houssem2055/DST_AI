@@ -161,8 +161,9 @@ def t_garment(a):
     folder = a.get('output_dir') or os.path.join(out_dir(), gk)
     lib, files = get_lib(), []
     import embroidery_engine as eng
+    sid = garments.pick_set(lib, gk, a.get('seed')) if len(pieces) > 1 else None
     for pk in pieces:
-        pat, summary, pname, meta = garments.make_piece(lib, gk, pk, a.get('seed'), name)
+        pat, summary, pname, meta = garments.make_piece(lib, gk, pk, a.get('seed'), name, set_id=sid)
         R.autofix(pat)
         ev = quality.evaluate(pat, 'neck', fabric=meta['fabric'], metallic=meta['metallic'])
         path = save(pat, os.path.join(folder, pname + '.dst'), pname)

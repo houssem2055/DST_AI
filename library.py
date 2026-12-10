@@ -380,6 +380,8 @@ class Library:
         for d in self.designs:
             g = gm.get(os.path.normcase(os.path.abspath(d['path'])))
             d['family'], d['vpiece'] = (g['family'], g['piece']) if g else (None, None)
+            ms = re.search(r'-set(\d+)-', d['name'])
+            d['set'] = ms.group(1) if ms else None    # طقم من منشور واحد (أمام/ظهر/كم من نفس اللباس)
             folder = os.path.basename(os.path.dirname(d['path'])).lower()
             if folder in FAMILY_AR and folder != 'logo':
                 d['family'] = folder          # مجلد باسم اللباس (2026/gandoura، 2026/caftan…) يحسم العائلة
