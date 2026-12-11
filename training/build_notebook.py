@@ -110,7 +110,9 @@ code('''
 # Try your own sentences
 for t in ["dirli rakba karakou b nwar bzaf dhabi", "نحب كمام ساهل بلا جوهر", "je veux un caftan complet doré",
           "قلب حمر جوا دويرة زرقا وتحتو كتبلي \\"Lina\\"", "robe kabyle manche",
-          "ديرلي رقبة كاراكو بالفتلة مقاس 40", "rkba ta9 42 bla nwar majboud", "col karakou en satin taille 38"]:
+          "ديرلي رقبة كاراكو بالفتلة مقاس 40", "rkba ta9 42 bla nwar majboud", "col karakou en satin taille 38",
+          "ديرلي حافة القفطان مجبود دهبي", "nheb hafa ta3 roba b nwar", "fente de gandoura en fetla 60 cm",
+          "كمام قندورة معمّر بالطرز", "bghit dfara ta3 roba sahel"]:
     print(t, "->", plan(t, rows[0]["messages"][0]["content"]))
 ''')
 code('''

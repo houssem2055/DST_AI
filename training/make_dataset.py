@@ -57,10 +57,27 @@ PARTS = {
     'trousers': {'msa': ['سروال'], 'dz': ['سروال', 'السروال'], 'arabizi': ['sirwal', 'serwal'], 'mix': ['pantalon', 'سروال'],
                  'eg': ['بنطلون'], 'gulf': ['سروال'], 'fr': ['pantalon'], 'en': ['trousers', 'pants'], 'es': ['pantalón'],
                  'tr': ['pantolon'], 'de': ['hose'], 'it': ['pantaloni']},
+    # حافة الأمام / فتحة القفطان أو الروب (تُطرَّز مرتين: يمين ويسار الفتحة)
+    'strip': {'msa': ['حافة', 'حافة الأمام', 'فتحة'], 'dz': ['حافة', 'الحافة', 'الفتحة', 'جنب', 'حافة الفتحة'],
+              'arabizi': ['hafa', '7afa', 'fat7a', 'l7afa'], 'mix': ['fente', 'حافة', 'الفتحة'], 'eg': ['حافة', 'فتحة'],
+              'gulf': ['حافة', 'فتحة'], 'fr': ['fente', 'parmenture', 'bord devant'], 'en': ['placket', 'front opening', 'opening'],
+              'es': ['abertura'], 'tr': ['pervaz'], 'de': ['vorderkante', 'schlitz'], 'it': ['apertura', 'spacco']},
 }
 KARAKOU = {'msa': ['كاراكو', 'للكاراكو'], 'dz': ['كاراكو', 'تاع كاراكو', 'للكاراكو'], 'arabizi': ['karakou', 'karako'],
            'mix': ['karakou', 'كاراكو'], 'eg': ['كاراكو'], 'gulf': ['كاراكو'], 'fr': ['karakou', 'de karakou'],
            'en': ['karakou'], 'es': ['karakou'], 'tr': ['karakou'], 'de': ['karakou'], 'it': ['karakou']}
+
+# عائلة اللباس (library.FAMILY_AR): تختار قوالب نفس اللباس ومقاساته (garment_rules.json). الكاراكو هو الافتراضي (لا يُكتب).
+# القفطان والقبائلي والشاوي يمرّون عبر كتالوج الأزياء (mode=garment) مع حقل family.
+FAMILY = {
+    'gandoura': {'msa': ['قندورة', 'للقندورة'], 'dz': ['قندورة', 'تاع قندورة', 'للقندورة', 'تاع القندورة'],
+                 'arabizi': ['gandoura', 'ta3 gandoura', 'qandoura', 'gandoura ta3i'], 'mix': ['gandoura', 'قندورة'],
+                 'eg': ['قندورة'], 'gulf': ['قندورة'], 'fr': ['de gandoura', 'gandoura', 'pour gandoura'],
+                 'en': ['gandoura', 'for a gandoura'], 'es': ['gandoura'], 'tr': ['gandoura'], 'de': ['gandoura'], 'it': ['gandoura']},
+    'robe': {'msa': ['فستان', 'روب'], 'dz': ['روبة', 'تاع روبة', 'روب', 'للروبة'], 'arabizi': ['roba', 'ta3 roba', 'robe'],
+             'mix': ['robe', 'روبة'], 'eg': ['فستان'], 'gulf': ['فستان'], 'fr': ['de robe', 'robe', 'pour robe'],
+             'en': ['dress', 'for a dress'], 'es': ['vestido'], 'tr': ['elbise'], 'de': ['kleid'], 'it': ['abito']},
+}
 
 # التقنية (docs/TECHNIQUES_AR.md): فتلة = خطوط فقط، مجبود = ساتان معدني فوق حشوة، طرز = ساتان، هندسي = قبائلي ملوّن
 TECH = {
@@ -73,8 +90,9 @@ TECH = {
     'terz': {'msa': ['طرز', 'بالطرز'], 'dz': ['طرز', 'تاع طرز'], 'arabizi': ['terz', 'tarz'], 'mix': ['satin', 'طرز'],
              'eg': ['طرز'], 'gulf': ['طرز'], 'fr': ['en satin', 'terz'], 'en': ['satin', 'terz'], 'es': ['satén'],
              'tr': ['saten'], 'de': ['satin'], 'it': ['raso']},
-    'geometric': {'msa': ['قبائلي', 'هندسي'], 'dz': ['قبايلي', 'قبائلي'], 'arabizi': ['kbayli', 'kabyle'], 'mix': ['kabyle', 'قبائلي'],
-                  'eg': ['هندسي'], 'gulf': ['هندسي'], 'fr': ['kabyle', 'géométrique'], 'en': ['kabyle', 'geometric'],
+    # «kabyle» وحدها = الجبة القبائلية في كتالوج الأزياء (garments.py)، لذا التقنية الهندسية بكلمات أخرى
+    'geometric': {'msa': ['قبائلي', 'هندسي'], 'dz': ['قبايلي', 'قبائلي'], 'arabizi': ['kbayli', 'amazigh'], 'mix': ['amazigh', 'قبائلي'],
+                  'eg': ['هندسي'], 'gulf': ['هندسي'], 'fr': ['berbère', 'géométrique'], 'en': ['amazigh', 'geometric'],
                   'es': ['geométrico'], 'tr': ['geometrik'], 'de': ['geometrisch'], 'it': ['geometrico']},
 }
 
@@ -152,15 +170,24 @@ def pick(lang, table):
     return random.choice(v) if isinstance(v, list) else v
 
 
+_PROTECT = {w.lower() for langs in list(PARTS.values()) + list(TECH.values()) for ws in langs.values()
+            for w in (ws if isinstance(ws, list) else [ws]) for w in w.split()}   # كلمات القطعة والتقنية لا تُشوَّه
+
+
 def noise(s, lang):
     r = random.random()
     if lang in ('msa', 'dz', 'eg', 'gulf', 'mix') and r < 0.25:
         s = s.replace('ة', 'ه') if random.random() < 0.5 else s.replace('أ', 'ا').replace('إ', 'ا')
     if r > 0.85:
         s = s.lower() if random.random() < 0.5 else s.capitalize()
-    if r > 0.95 and len(s) > 12:   # خطأ إملائي: حذف حرف
-        i = random.randrange(3, len(s) - 3)
-        s = s[:i] + s[i + 1:]
+    if r > 0.95 and len(s) > 12:   # خطأ إملائي: حذف حرف داخل كلمة طويلة (لا نمسح كلمة القطعة القصيرة ولا الفراغ)
+        ws = s.split(' ')
+        long_ = [k for k, w in enumerate(ws) if len(w) >= 7 and not any(ch.isdigit() for ch in w) and w.lower() not in _PROTECT]
+        if long_:
+            k = random.choice(long_)
+            i = random.randrange(2, len(ws[k]) - 2)
+            ws[k] = ws[k][:i] + ws[k][i + 1:]
+            s = ' '.join(ws)
     return ' '.join(s.split())
 
 
@@ -169,9 +196,14 @@ def noise(s, lang):
 # ---------------------------------------------------------------------------
 def gen_karakou(lang):
     part = random.choice(list(PARTS))
-    plan = {'mode': 'karakou', 'part': part, 'technique': None, 'size': None, 'width_cm': None, 'motifs': {}, 'density': 'normal', 'color': None, 'accent': None, 'fabric': None}
+    plan = {'mode': 'karakou', 'part': part, 'family': None, 'technique': None, 'size': None, 'width_cm': None, 'motifs': {}, 'density': 'normal', 'color': None, 'accent': None, 'fabric': None}
     words = [pick(lang, OPEN), pick(lang, PARTS[part])]
-    if random.random() < 0.6:
+    fam_p = 0.45 if part == 'strip' else 0.25
+    if random.random() < fam_p:
+        fam = random.choice(list(FAMILY))
+        plan['family'] = fam
+        words.append(pick(lang, FAMILY[fam]))
+    elif random.random() < 0.6:
         words.append(pick(lang, KARAKOU))
     if random.random() < 0.35:
         t = random.choices(list(TECH), [4, 3, 2, 1])[0]
@@ -212,7 +244,8 @@ def gen_karakou(lang):
         f = random.choice(list(FABRIC))
         plan['fabric'] = f
         words.append(FABRIC[f][lang])
-    head, rest = words[:2], words[2:]
+    nh = 3 if plan.get('family') else 2          # «رقبة قندورة»: العائلة بعد القطعة مباشرة
+    head, rest = words[:nh], words[nh:]
     random.shuffle(rest)
     return plan, ' '.join(w for w in head + rest if w)
 
@@ -292,12 +325,13 @@ def gen_garment(lang):
     ar = [w for w in g['words'] if not w.isascii()]
     la = [w for w in g['words'] if w.isascii()]
     name = random.choice(ar if (lang in ARABIC_LANGS or (lang == 'mix' and random.random() < 0.6)) and ar else (la or ar))
-    plan = {'mode': 'garment', 'garment': gk, 'piece': None, 'set': False, 'color': None, 'width_cm': None}
+    plan = {'mode': 'garment', 'garment': gk, 'family': g.get('family'), 'piece': None, 'set': False, 'color': None, 'width_cm': None}
     parts = [pick(lang, OPEN)]
     r = random.random()
     if r < 0.45:
         pk = random.choice(list(g['pieces']))
-        w = pick(lang, PIECE.get(pk, {}))
+        pdef = g['pieces'][pk]
+        w = pick(lang, PARTS['strip'] if pdef.get('part') == 'strip' else PIECE.get(pk, {}))
         if w and w not in name:
             plan['piece'] = pk
             parts.append(w)

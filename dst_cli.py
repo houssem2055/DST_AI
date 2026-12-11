@@ -54,13 +54,39 @@ def verify(pat, **kw):
 
 def save(pat, path):
     path = os.path.abspath(path)
-    if os.path.splitext(path)[1].lower() == '.dst':
-        eng.write_dst(pat, path, label=os.path.splitext(os.path.basename(path))[0])
-    elif os.path.splitext(path)[1].lower() == '.emb':
-        raise SystemExit('EMB (Wilcom) format is closed/proprietary and cannot be written. Save as .dst and open it in Wilcom.')
-    else:
-        eng.write_other_format(pat, path)
+    label = os.path.splitext(os.path.basename(path))[0]
+    if os.path.splitext(path)[1].lower() == '.emb':
+        # EMB (Wilcom) مشفّر: نكتبه بمحرك Wilcom المثبّت محلياً (wilcom.py). بدونه: DST بنفس الاسم.
+        import wilcom
+        r = wilcom.save_emb(pat, path, label) if wilcom.available() else {'ok': False}
+        if not r.get('ok'):
+            path = os.path.splitext(path)[0] + '.dst'
+            EMB_NOTE[path] = EMB_MSG
+    ext = os.path.splitext(path)[1].lower()
+
+    def write():
+        if ext == '.dst':
+            eng.write_dst(pat, path, label=label)
+        elif ext == '.emb':
+            wilcom.save_emb(pat, path, label)
+        else:
+            eng.write_other_format(pat, path)
+    if ext != '.emb':
+        write()
+    # فحص الدقة: نقرأ الملف من القرص ونقارن كل غرزة بمكانها (حد الصيغة 0.1 مم). إعادة كتابة مرة عند الخطأ.
+    import precision
+    pr = precision.verify_safe(pat, path)
+    if pr.get('ok') is False:
+        write()
+        pr = precision.verify_safe(pat, path)
+    PRECISION[path] = pr
     return path
+
+
+PRECISION = {}     # مسار الملف ← نتيجة precision.verify
+EMB_NOTE = {}
+EMB_MSG = ('لم يُعثر على Wilcom (أو فشل التحويل) فحُفظ الملف DST بنفس الاسم. '
+           'افتحه في Wilcom ثم File › Save As › EMB.')
 
 
 def stats(pat):
@@ -84,7 +110,9 @@ def cmd_design(a):
         return 1
     path = save(pat, a.output)
     chk = info.pop('check')
-    res = {'ok': True, 'mode': info['mode'], 'understood_by': info['how'], 'summary': summary, 'file': path,
+    pr = PRECISION.get(path, {})
+    summary = summary + '\n' + pr.get('message', '') + ('\n⚠ ' + EMB_NOTE[path] if path in EMB_NOTE else '')
+    res = {'ok': True, 'mode': info['mode'], 'understood_by': info['how'], 'summary': summary, 'file': path, 'precision': pr,
            'seed': info.get('seed'), 'verdict': info.get('verdict'), 'fabric': a.fabric or info.get('fabric'),
            'check': {'ok': chk['ok'], 'stats': chk['stats'], 'issues': [{'level': l, 'message': m} for l, m in chk['issues']]},
            **stats(pat)}
@@ -100,7 +128,7 @@ def cmd_image(a):
     pat = DG.image_to_pattern(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven', density=a.density, outline=a.outline)
     chk = verify(pat, fabric=a.fabric or 'woven')
     path = save(pat, a.output)
-    info = {'ok': True, 'mode': 'image', 'file': path, 'check': chk, **stats(pat)}
+    info = {'ok': True, 'mode': 'image', 'file': path, 'check': chk, 'precision': PRECISION.get(path), **stats(pat)}
     if a.png:
         png(pat, a.png)
         info['preview'] = os.path.abspath(a.png)
@@ -132,7 +160,9 @@ def cmd_garment(a):
         ev = quality.evaluate(pat, 'neck', fabric=meta['fabric'], metallic=meta['metallic'])
         path = save(pat, os.path.join(a.output, name + '.dst'))
         png(pat, os.path.splitext(path)[0] + '.png')
-        files.append({'piece': pk, 'file': path, 'stitches': pat.stitch_count(), 'score': ev['score'], 'ok': ev['ok']})
+        pr = PRECISION.get(path, {})
+        files.append({'piece': pk, 'file': path, 'stitches': pat.stitch_count(), 'score': ev['score'], 'ok': ev['ok'],
+                      'precision_ok': pr.get('ok'), 'precision': pr.get('message')})
     out({'ok': True, 'garment': gk, 'files': files})
     return 0
 
@@ -175,6 +205,7 @@ def cmd_check(a):
             return 1
         res['fixed_stitches'] = fixed
         res['fixed_file'] = save(pat, path)
+        res['precision'] = PRECISION.get(res['fixed_file'])
     out(res)
     return 0
 

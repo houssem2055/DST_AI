@@ -166,6 +166,21 @@ def analyze(path, keep_all=False):
     # 1) إزالة خطوط الإرشاد (الإطار + خط الوسط) قبل التقطيع
     guides = []
     keep = []
+    # إطار/خط وسط مخيط كمسار مستقل: غرز مستقيمة أفقية/عمودية فقط وتمتد على كامل التصميم. في الملفات ذات
+    # اللون الواحد (50-rakba1) يلمس الإطار الزخارف فلا تكشفه طريقة الصورة أدناه، فيخرج بلون التصميم.
+    plain = []
+    for c, r in runs:
+        st = np.diff(r, axis=0)
+        ln = np.hypot(st[:, 0], st[:, 1])
+        mv = ln > 0.3
+        if mv.sum() >= 8 and (np.ptp(r[:, 0]) > 0.8 * dw or np.ptp(r[:, 1]) > 0.8 * dh):
+            ax = (np.abs(st[mv, 0]) < 0.15) | (np.abs(st[mv, 1]) < 0.15)
+            if ax.mean() > 0.97 and np.median(ln[mv]) > 1.5:
+                guides.append((c, r))
+                continue
+        plain.append((c, r))
+    if plain:
+        runs = plain
     for ci in sorted({c for c, _ in runs}):
         cr = [r for r in runs if r[0] == ci]
         cm = ndimage.binary_dilation(_raster(cr, x0, y0, W, H), iterations=2)
@@ -217,7 +232,13 @@ def analyze(path, keep_all=False):
         iy = ((r[:, 1] - y0) / CELL).astype(int).clip(0, H - 1)
         L = lab[iy, ix]
         cut = np.where(np.diff(L) != 0)[0] + 1
-        for seg, ls in zip(np.split(r, cut), np.split(L, cut)):
+        # كل قطعة تبدأ من آخر نقطة في السابقة: الغرزة التي تعبر الحد تبقى (وإلا تُفقد غرزة ساتان عند كل حد
+        # فتظهر فراغات بيضاء داخل الأعمدة). التسمية من النقطة الثانية (داخل القطعة الجديدة).
+        starts = np.concatenate([[0], cut - 1])
+        ends = np.concatenate([cut, [len(r)]])
+        segs_ = [r[a:b] for a, b in zip(starts, ends)]
+        labs_ = [np.concatenate([L[b - 1:b], L[a + 1:b]]) if a else L[a:b] for a, b in zip(starts, ends)]
+        for seg, ls in zip(segs_, labs_):
             if len(seg) >= 2 and ls[0] > 0:
                 pieces.setdefault(int(ls[0]), []).append((ci, seg))
             elif len(seg) >= 2 and keep_all:

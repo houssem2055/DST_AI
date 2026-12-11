@@ -47,8 +47,8 @@ def main():
 
 **Before you start:** `Runtime → Change runtime type → T4 GPU`, then `Runtime → Run all`.
 
-When the upload button appears, select **all six files at once** (hold Ctrl):
-`motifs.npz`, `motifgen.py`, `motif_judge.py`, `motif_ref.npz`, `train.jsonl`, `val.jsonl`.
+Put the folder **تدريب_موحد** (with `motifs.npz`, `motifgen.py`, `motif_judge.py`, `motif_ref.npz`, `train.jsonl`,
+`val.jsonl`) in your Google Drive; the notebook copies the files from there (works in the browser and in VS Code).
 
 What is new in this version: the motif bank keeps only motifs that the **shape judge** accepts (they must look like
 your real library motifs, not scribbles), sampling is calmer (temperature 0.75), and the planner data teaches the
@@ -62,21 +62,26 @@ Total time on a free T4: roughly 1.5–2 hours. Keep this tab open and the PC aw
              cell('code', '# 0) Install (once, 2-3 min) — before anything imports torch\n' + src(P[1]).split('\n', 1)[1]),
              cell('code', '# Settings — motif generator\n' + motif_settings + '\n\n# Settings — planner\n' + planner_settings),
              cell('code', '''
-# 1) Upload the six files: motifs.npz, motifgen.py, motif_judge.py, motif_ref.npz, train.jsonl, val.jsonl
-import os
-from google.colab import files
-need = ["motifs.npz", "motifgen.py", "motif_judge.py", "motif_ref.npz", "train.jsonl", "val.jsonl"]
-while [f for f in need if not os.path.exists(f)]:
-    print("missing:", [f for f in need if not os.path.exists(f)])
-    files.upload()
-print("all files ready")
-'''),
-             cell('code', '''
-# 1b) Google Drive: every result is also copied here, so nothing is lost if the browser download fails
-#     or the session disconnects. Sign in with the same Google account when asked.
+# 1) Google Drive + the six files. Works in the browser AND in VS Code (Colab extension).
+#    Put the folder تدريب_موحد in your Google Drive (any place): the files are copied from there.
+#    Every result is also saved to MyDrive/DST_AI_models/<date_time>/ so nothing is lost.
+import os, shutil, glob, datetime
 from google.colab import drive
-import shutil, glob, datetime
 drive.mount("/content/drive")
+need = ["motifs.npz", "motifgen.py", "motif_judge.py", "motif_ref.npz", "train.jsonl", "val.jsonl"]
+src_dirs = [d for d in glob.glob("/content/drive/MyDrive/**/", recursive=True)
+            if os.path.basename(d.rstrip("/")) == "تدريب_موحد"]
+for d in src_dirs:
+    for f in need:
+        if not os.path.exists(f) and os.path.exists(d + f):
+            shutil.copy(d + f, f); print("from Drive:", d + f)
+missing = [f for f in need if not os.path.exists(f)]
+if missing:                     # fallback: upload by hand (browser only)
+    from google.colab import files
+    while missing:
+        print("missing:", missing); files.upload()
+        missing = [f for f in need if not os.path.exists(f)]
+print("all files ready")
 SAVE_DIR = "/content/drive/MyDrive/DST_AI_models/" + datetime.datetime.now().strftime("%Y-%m-%d_%H%M")
 os.makedirs(SAVE_DIR, exist_ok=True)
 def save_to_drive(*patterns):
@@ -84,11 +89,18 @@ def save_to_drive(*patterns):
         for f in glob.glob(pat):
             shutil.copy(f, SAVE_DIR)
             print("saved to Drive:", SAVE_DIR + "/" + os.path.basename(f), "(%.1f MB)" % (os.path.getsize(f) / 1e6))
+def download(path):             # browser download when possible; in VS Code the copy in Drive is enough
+    save_to_drive(path)
+    try:
+        from google.colab import files
+        files.download(path)
+    except Exception as e:
+        print("(browser download not available here — use the copy in Drive)", type(e).__name__)
 print("Drive folder:", SAVE_DIR)
 '''),
              cell('markdown', '## Part 1 — motif generator')]
     cells.append(cell('code', '# load the motifs (tokenizing ~200k motifs takes a few minutes)\n' + motif_load))
-    cells += [cell('code', src(c)) for c in Mo[3:8]]
+    cells += [cell('code', src(c).replace('files.download(', 'download(')) for c in Mo[3:8]]
     cells.append(cell('code', '''
 # save the motif generator to Drive
 save_to_drive("motifgen.npz", "motif_bank.npz")
@@ -101,7 +113,7 @@ gc.collect(); torch.cuda.empty_cache()
 print("motif generator done — motifgen.npz and motif_bank.npz downloaded")
 '''))
     cells.append(cell('markdown', '## Part 2 — planner («عقل الفهم»)'))
-    cells += [cell('code', src(c)) for c in P[4:10]]
+    cells += [cell('code', src(c).replace('files.download(', 'download(')) for c in P[4:10]]
     cells.append(cell('code', '''
 # save the planner (GGUF) to Drive — the browser download of a 2.5 GB file often fails
 save_to_drive(OUT_NAME + "*/*.gguf", OUT_NAME + "*.gguf", "*.gguf")

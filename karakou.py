@@ -103,6 +103,9 @@ def width_for_size(part, size):
     return None
 
 
+# «سترة كاراكو» / «كاراكو بالورود» بلا قطعة = واجهة السترة (الرقبة)، وهي القطعة الأساسية.
+# يلزم ذكر الكاراكو نفسه: «veste» وحدها قد تكون طلب اسم أو شكل على سترة عادية.
+JACKET_WORDS = {dz.norm(w) for w in ['كاراكو', 'الكاراكو', 'كراكو', 'الكراكو', 'كركو', 'karakou', 'karako', 'karaku', 'karakow', 'caraco']}
 CLASSIC_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جديد كلياً', 'إجرائي', 'classic', 'scratch', 'nouveau complet']}
 
 
@@ -166,7 +169,11 @@ def understand(text):
             unit, _ = dz._lookup(nxt, dz.UNITS)
             nums.append(v * (unit or (10.0 if v <= 150 else 1.0)))
     if req['part'] is None:
-        return None
+        if not any(t in JACKET_WORDS for t in toks):
+            return None
+        req['part'] = 'neck'
+        req['jacket'] = True
+        req['family'] = 'karakou'           # قوالب الكاراكو فقط (واجهة السترة كما في أمر الزي)
     if nums:
         req['width'] = nums[0]
         if len(nums) > 1:
@@ -177,6 +184,8 @@ def understand(text):
         req['color'] = colors[0]
         if len(colors) > 1:
             req['accent'] = colors[1]
+    elif req.get('jacket'):
+        req['color'] = 'gold'               # سترة الكاراكو بالذهبي ما لم يُذكر لون
     nt = dz.norm(text)
     if any(w in nt for w in CLASSIC_WORDS):
         req['engine'] = 'classic'
@@ -213,6 +222,9 @@ def describe(req, meta):
             s += ' — الورود: ' + dz.COLORS[req['accent']][1]
     if req.get('only_src'):
         s += '\nالزخارف من ملف: ' + req['only_src']
+    if req.get('jacket'):
+        s += ('\nالسترة: هذه واجهة السترة (الرقبة). باقي القطع: «كم كاراكو»، «ظهر كاراكو»، «ضفيرة كاراكو»، '
+              'أو كل القطع معاً بأمر الزي: garment «كاراكو»')
     return s
 
 
@@ -260,7 +272,7 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
                                    color=col, accent=acc, guides=req['guides'], progress=progress)
         pat, meta = res
         R.autofix(pat)
-        ev = quality.evaluate(pat, req['part'], fabric='velvet', metallic=req.get('color') in ('gold', 'silver'))
+        ev = quality.evaluate(pat, req['part'], fabric='velvet', metallic=req.get('color') in ('gold', 'silver') and meta.get('technique') != 'fetla')
         meta.update(seed=sd, engine=how, verdict=ev, attempt=k + 1)
         if best is None or ev['score'] > best[1]['verdict']['score']:
             best = (pat, meta)

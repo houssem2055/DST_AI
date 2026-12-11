@@ -172,6 +172,7 @@ embroidered twice (left + right of the opening).
 ### Adding the user's files for a garment
 ```
 python training/import_garment_files.py gandoura caftan   # copy only (never move/overwrite) → Desktop/2026/<family>/<family>-<piece>-<name>.dst
+python training/classify_styles.py --new                   # label technique of the new files only (else never used)
 python dst_cli.py index                                    # re-index the library
 ```
 Pieces come from `cache/garment_labels.json` (chest/neck → rakba, back → dhar, sleeve → monche, hem → dfara,

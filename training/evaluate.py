@@ -20,7 +20,8 @@ def internal_to_plan(u):
     if not u:
         return {}
     if u['mode'] == 'garment':
-        return {'mode': 'garment', 'garment': u['garment'], 'piece': u.get('piece'), 'set': u.get('set') or None}
+        return {'mode': 'garment', 'garment': u['garment'], 'family': u.get('family'), 'piece': u.get('piece'),
+                'set': u.get('set') or None}
     if u['mode'] == 'karakou':
         r = u['req']
         base = {'flower': 3, 'leaf': 4, 'dot': 2, 'swirl': 1}
@@ -32,7 +33,14 @@ def internal_to_plan(u):
             elif v > b:
                 motifs[k] = 3
         dens = {0.30: 'simple', 0.55: 'dense'}.get(r['density'])
-        return {'mode': 'karakou', 'part': r['part'], 'width_cm': round(r['width'] / 10) if r.get('width') else None,
+        width = r.get('width')
+        if width and r.get('size'):
+            import karakou as K
+            if K.width_for_size(r['part'], r['size']) == width:     # العرض محسوب من المقاس وليس مذكوراً
+                width = None
+        fam = r.get('family') if r.get('family') not in ('karakou', None) else None
+        return {'mode': 'karakou', 'part': r['part'], 'family': fam, 'technique': r.get('technique'), 'size': r.get('size'),
+                'width_cm': round(width / 10) if width else None,
                 'motifs': motifs or None, 'density': dens, 'color': r.get('color'), 'accent': r.get('accent'),
                 'fabric': u.get('fabric') if u.get('fabric') not in ('velvet', None) else None}
     s = u['spec']
@@ -46,8 +54,8 @@ def internal_to_plan(u):
             'size_cm': None}
 
 
-FIELDS = {'karakou': ['part', 'width_cm', 'motifs', 'density', 'color', 'accent'],
-          'garment': ['garment', 'piece', 'set', 'color', 'width_cm'],
+FIELDS = {'karakou': ['part', 'family', 'technique', 'size', 'width_cm', 'motifs', 'density', 'color', 'accent'],
+          'garment': ['garment', 'family', 'piece', 'set', 'color', 'width_cm'],
           'simple': ['elements', 'layout', 'size_cm']}
 
 
