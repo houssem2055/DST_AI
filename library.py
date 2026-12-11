@@ -17,7 +17,8 @@ import pyembroidery as pe
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'cache', 'library.pkl')
-VERSION = 4
+VERSION = 6   # 6: نقاط float32 (نصف الحجم) + فهرس المسارات؛ 5: إطار الإرشاد كمسار مستقل + تناظر بسماحية + غرزة الحد
+COMPAT = {5}  # فهارس قديمة تُحوَّل دون إعادة التحليل (نفس النتائج، فقط النوع float32)
 
 PARTS = [  # (مفتاح، كلمات في اسم الملف، الاسم العربي)
     ('neck', ['rakaba', 'rakba', 'rkaba', 'rakabe', 'col', 'rakapa', 'rqkqbq', 'rakbadhare'], 'رقبة'),
@@ -173,7 +174,7 @@ def analyze(path, keep_all=False):
         st = np.diff(r, axis=0)
         ln = np.hypot(st[:, 0], st[:, 1])
         mv = ln > 0.3
-        if mv.sum() >= 8 and (np.ptp(r[:, 0]) > 0.8 * dw or np.ptp(r[:, 1]) > 0.8 * dh):
+        if mv.sum() >= 8 and (np.ptp(r[:, 0]) > 0.95 * (dw - 4) or np.ptp(r[:, 1]) > 0.95 * (dh - 4)):
             ax = (np.abs(st[mv, 0]) < 0.15) | (np.abs(st[mv, 1]) < 0.15)
             if ax.mean() > 0.97 and np.median(ln[mv]) > 1.5:
                 guides.append((c, r))
@@ -246,7 +247,9 @@ def analyze(path, keep_all=False):
 
     # محور التناظر: نقارن التصميم مع صورته المعكوسة
     axis = (allp[:, 0].min() + allp[:, 0].max()) / 2
-    sym = float((mask & mask[:, ::-1]).sum() / max(mask.sum(), 1))
+    # سماحية 2 خلية (≈1.2 مم) مثل الحَكَم: خطوط الفتلة الرفيعة تخطئ صورتها المعكوسة ببكسل واحد فكانت قوالب
+    # متناظرة تماماً (KC92، 50-rakba1) تُقاس 0.4 فتُعامل كغير متناظرة وتختلف جهتاها. أنصاف الرقبة تبقى < 0.5.
+    sym = float((mask & ndimage.binary_dilation(mask, iterations=2)[:, ::-1]).sum() / max(mask.sum(), 1))
 
     objs = ndimage.find_objects(lab)
     motifs, structure, comps = [], [], []
@@ -309,6 +312,44 @@ def analyze(path, keep_all=False):
             'components': comps, 'rest': rest, 'axis': axis, 'mask_area': float(mask.sum() * CELL * CELL)}
 
 
+def _f32(info):
+    """نقاط الغرز بدقة float32: ملف DST دقته 0.1 مم، وfloat32 يحفظ 0.001 مم — نصف الذاكرة ونصف الفهرس."""
+    if not info or 'error' in info:
+        return info
+    for key in ('motifs', 'structure', 'components'):
+        for m in info.get(key, ()):
+            m['pieces'] = [(ci, np.asarray(p, np.float32)) for ci, p in m['pieces']]
+    if info.get('rest'):
+        info['rest'] = [(ci, np.asarray(p, np.float32)) for ci, p in info['rest']]
+    return info
+
+
+def _analyze_job(path):
+    try:
+        return path, _f32(analyze(path))
+    except Exception as ex:                       # noqa: BLE001
+        return path, {'error': str(ex)}
+
+
+def _can_spawn():
+    """العمليات الفرعية على ويندوز تعيد استيراد البرنامج الرئيسي: آمن فقط إن كان محمياً بـ __main__ أو تفاعلياً."""
+    import sys
+    main = sys.modules.get('__main__')
+    path = getattr(main, '__file__', None)
+    if not path or not os.path.exists(path):
+        return False
+    try:
+        with open(path, encoding='utf-8', errors='ignore') as fh:
+            return "__name__ == '__main__'" in fh.read() or '__name__ == "__main__"' in fh.read()
+    except OSError:
+        return False
+
+
+def _file_hash(path):
+    with open(path, 'rb') as fh:
+        return hashlib.md5(fh.read()).hexdigest()
+
+
 # ----------------------------------------------------------------------------
 class Library:
     def __init__(self, root):
@@ -327,35 +368,81 @@ class Library:
         return sorted(out)
 
     def build(self, progress=None):
-        old = {}
+        """الفهرسة: التصاميم غير المتغيّرة تُقرأ من الفهرس مباشرة (بلا قراءة الملف ولا md5)،
+        والجديدة تُحلَّل على كل أنوية المعالج، ثم يُحفظ الفهرس مرة واحدة إن تغيّر شيء."""
+        old, old_paths, ver = {}, {}, None
         if os.path.exists(CACHE):
             try:
                 with open(CACHE, 'rb') as fh:
                     data = pickle.load(fh)
-                if data.get('v') == VERSION:
+                ver = data.get('v')
+                if ver == VERSION or ver in COMPAT:
                     old = data['by_hash']
+                    old_paths = data.get('paths', {})
+                    if ver != VERSION:
+                        for info in old.values():
+                            _f32(info)
             except Exception:
-                old = {}
-        by_hash = {}
-        seen_sig = set()
+                old, old_paths = {}, {}
         files = self.files()
-        self.designs, self.motifs, self.structures = [], [], []
+        n = len(files)
+        # 1) البصمة: من الفهرس إن لم يتغيّر المقاس وتاريخ التعديل، وإلا md5
+        paths, hashes = {}, []
         for i, f in enumerate(files):
-            if progress:
-                progress(i, len(files), os.path.basename(f))
+            if progress and i % 50 == 0:
+                progress(i, n, os.path.basename(f))
             try:
-                with open(f, 'rb') as fh:
-                    hsh = hashlib.md5(fh.read()).hexdigest()
+                st = os.stat(f)
             except OSError:
+                hashes.append(None)
                 continue
-            if hsh in by_hash:
-                continue          # نسخة مكررة (موجودة في مجلد آخر)
-            info = old.get(hsh)
-            if info is None:
+            key = (st.st_size, st.st_mtime_ns)
+            prev = old_paths.get(f)
+            if prev and prev[0] == key and prev[1] in old:
+                hsh = prev[1]
+            else:
                 try:
-                    info = analyze(f)
-                except Exception as ex:
-                    info = {'error': str(ex)}
+                    hsh = _file_hash(f)
+                except OSError:
+                    hashes.append(None)
+                    continue
+            paths[f] = (key, hsh)
+            hashes.append(hsh)
+        # 2) التحليل المتوازي للملفات الجديدة فقط
+        todo, seen = [], set()
+        for f, h in zip(files, hashes):
+            if h and h not in old and h not in seen:
+                seen.add(h)
+                todo.append((f, h))
+        new = {}
+        if todo:
+            done = 0
+            if len(todo) >= 8 and _can_spawn():
+                try:
+                    from concurrent.futures import ProcessPoolExecutor
+                    workers = max(1, min(len(todo), (os.cpu_count() or 2) - 1))
+                    hmap = {f: h for f, h in todo}
+                    with ProcessPoolExecutor(workers) as ex:
+                        for f, info in ex.map(_analyze_job, [f for f, _ in todo], chunksize=4):
+                            new[hmap[f]] = info
+                            done += 1
+                            if progress:
+                                progress(done, len(todo), 'تحليل: ' + os.path.basename(f))
+                except Exception:                 # noqa: BLE001 — بلا عمليات فرعية: نكمل على نواة واحدة
+                    pass
+            for f, h in todo:
+                if h not in new:
+                    new[h] = _analyze_job(f)[1]
+                    done += 1
+                    if progress:
+                        progress(done, len(todo), 'تحليل: ' + os.path.basename(f))
+        # 3) التجميع
+        by_hash, seen_sig = {}, set()
+        self.designs, self.motifs, self.structures = [], [], []
+        for f, hsh in zip(files, hashes):
+            if not hsh or hsh in by_hash:
+                continue          # نسخة مكررة (موجودة في مجلد آخر)
+            info = old.get(hsh) if hsh in old else new.get(hsh)
             by_hash[hsh] = info
             if not info or 'error' in info:
                 continue
@@ -372,9 +459,14 @@ class Library:
                 self.motifs.append(dict(m, part=part, src=name))
             for s in info['structure']:
                 self.structures.append(dict(s, part=part, src=name, dw=info['w'], dh=info['h']))
-        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        with open(CACHE, 'wb') as fh:
-            pickle.dump({'v': VERSION, 'by_hash': by_hash}, fh)
+        # نعيد كتابة الفهرس فقط إذا تغيّر شيء، وبشكل ذرّي: ملف مؤقت ثم استبدال —
+        # حتى لا تُفسده عمليتان تكتبان في نفس الوقت، ولا نضيّع وقتاً في كل طلب.
+        if set(by_hash) != set(old) or ver != VERSION or paths != old_paths:
+            os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+            tmp = CACHE + '.%d.tmp' % os.getpid()
+            with open(tmp, 'wb') as fh:
+                pickle.dump({'v': VERSION, 'by_hash': by_hash, 'paths': paths}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, CACHE)
         self.attach_techniques()
         self.attach_garments()
         if progress:

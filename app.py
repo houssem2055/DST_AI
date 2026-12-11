@@ -1203,7 +1203,7 @@ class SettingsScreen(tk.Frame):
 # الشريط الجانبي + النافذة
 # ============================================================================
 NAV = [('design', 'صمّم بالكلام', '✦'), ('garments', 'الأزياء الجزائرية', '⚜'), ('image', 'من صورة إلى تطريز', '▣'),
-       ('library', 'مكتبتي', '▤'), ('shapes', 'أشكال وكتابة', '◆')]
+       ('manual', 'تصميم يدوي', '✎'), ('library', 'مكتبتي', '▤'), ('shapes', 'أشكال وكتابة', '◆')]
 
 
 class Sidebar(tk.Frame):
@@ -1296,6 +1296,8 @@ class App(tk.Tk):
         self.screens = {'design': DesignScreen(self.stack, self), 'garments': GarmentsScreen(self.stack, self),
                         'image': ImageScreen(self.stack, self), 'library': LibraryScreen(self.stack, self),
                         'settings': SettingsScreen(self.stack, self)}
+        import manual_ui
+        self.screens['manual'] = manual_ui.screen_class(globals())(self.stack, self)
         self.current = None
         self.show('design')
         self.side.set_status('lib', 'المكتبة: أفهرس...', False)
