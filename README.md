@@ -831,6 +831,8 @@ weakest on Latin-letter darija (arabizi). A small LLM fine-tuned for this one jo
   with typos. Each sentence is built *from* its plan, so every label is correct. No internet images or texts are used.
 * **Training:** `training/train_planner_colab.ipynb` — Google Colab, free T4 GPU, LoRA with Unsloth, ~30–45 min,
   exports `q4_k_m` GGUF. (This PC has an AMD iGPU and no CUDA, so local training is not practical.)
+* **Kaggle instead of Colab:** `training/train_all_kaggle.ipynb` trains both models from a private Kaggle
+  dataset of extracted features (`python training/prepare_kaggle_dataset.py`); Arabic steps in `docs/KAGGLE_AR.md`.
 * **Use:** import the GGUF into LM Studio (`lms import`) or Ollama (`ollama create dst-ai-planner -f training/Modelfile`).
   `brain.py` detects a model whose name contains `dst-ai-planner` (or `planner_model` in `cache/settings.json`)
   and uses it first; the built-in parser remains the fallback. LM Studio needs `LM_API_TOKEN` if auth is on.
