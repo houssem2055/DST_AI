@@ -7,9 +7,10 @@
  2. تنعيم وإزالة التشويش، ثم معرفة الخلفية من الزوايا.
  3. تقليل الألوان (k-means) — Wilcom: لكل منطقة لون واحد يقلل القص وتغيير الخيوط.
  4. تنظيف كل لون: حذف النقاط الصغيرة وسد الثقوب الصغيرة.
- 5. تتبع حدود كل منطقة كمنحنيات (vector) وتنعيمها.
- 6. تعبئة Tatami مع بطانة وتعويض شد حسب القماش، الفاتح أولاً والغامق آخراً
-    (Wilcom: الخلفية قبل الأمام والتفاصيل في الآخر)، وإطار ساتان اختياري.
+ 5. تتبع حدود كل منطقة كمنحنيات (vector): إزالة درج البكسل + تبسيط + زوايا منحنية.
+ 6. الأجزاء الأرفع من 6 مم (خطوط، سيقان، حروف) ← أعمدة ساتان بعرضها الحقيقي على خط وسطها.
+ 7. الباقي تعبئة Tatami باتجاه المحور الطويل لكل منطقة، مع بطانة وتعويض شد حسب القماش،
+    الفاتح أولاً والغامق آخراً (Wilcom: الخلفية قبل الأمام والتفاصيل في الآخر)، وإطار ساتان اختياري.
 """
 import os
 import subprocess
@@ -183,10 +184,205 @@ def trace(mask):
 
 
 def smooth(ring, passes=3, keep=2):
+    """تنعيم بسيط (متوسط متحرك) — يُستعمل فقط إن طُلب؛ الافتراضي smooth_curve."""
     P = ring
     for _ in range(passes):
         P = (np.roll(P, 1, 0) + 2 * P + np.roll(P, -1, 0)) / 4
     return P[::keep] if len(P) > 12 else P
+
+
+def _rdp(P, eps):
+    """Douglas–Peucker: حذف النقاط التي لا تغيّر الشكل أكثر من eps."""
+    if len(P) < 3:
+        return P
+    a, b = P[0], P[-1]
+    ab = b - a
+    L = np.hypot(*ab)
+    if L < 1e-9:
+        d = np.hypot(*(P - a).T)
+    else:
+        d = np.abs(ab[0] * (P[:, 1] - a[1]) - ab[1] * (P[:, 0] - a[0])) / L
+    i = int(np.argmax(d))
+    if d[i] <= eps:
+        return np.array([a, b])
+    return np.vstack([_rdp(P[:i + 1], eps)[:-1], _rdp(P[i:], eps)])
+
+
+def smooth_curve(ring, px_mm, tol_mm=0.12):
+    """حواف ناعمة مثل الرسم اليدوي: درج البكسل يُزال ثم تبسيط ثم تدوير الزوايا (Chaikin)."""
+    P = np.asarray(ring, float)
+    if len(P) < 8:
+        return P
+    for _ in range(2):                                  # إزالة «الدرج» (نصف بكسل)
+        P = (np.roll(P, 1, 0) + 2 * P + np.roll(P, -1, 0)) / 4
+    k = int(np.argmax(P[:, 0]))                         # نبدأ من نقطة طرفية حتى لا ينكسر الإغلاق
+    P = np.roll(P, -k, 0)
+    Q = _rdp(np.vstack([P, P[:1]]), tol_mm / px_mm)[:-1]
+    if len(Q) < 3:
+        return P
+    # الزوايا الحادة (حروف، مربعات) تبقى حادة: نكرر رأسها فلا يقصّه Chaikin
+    v1, v2 = Q - np.roll(Q, 1, 0), np.roll(Q, -1, 0) - Q
+    cosang = (v1 * v2).sum(1) / (np.hypot(*v1.T) * np.hypot(*v2.T) + 1e-9)
+    sharp = cosang < np.cos(np.radians(50))
+    Q = np.repeat(Q, np.where(sharp, 3, 1), axis=0)
+    for _ in range(2):                                  # Chaikin: المنحنيات ناعمة بلا درج
+        A, B = Q, np.roll(Q, -1, 0)
+        Q = np.empty((len(A) * 2, 2))
+        Q[0::2] = 0.75 * A + 0.25 * B
+        Q[1::2] = 0.25 * A + 0.75 * B
+    keep = np.r_[True, np.hypot(*np.diff(Q, axis=0).T) > 1e-6]
+    return Q[keep]
+
+
+def principal_angle(mask):
+    """اتجاه المحور الطويل للمنطقة بالدرجات (صفوف الغرز موازية له: قص وتغيير اتجاه أقل)."""
+    r, c = np.nonzero(mask)
+    if len(r) < 10:
+        return 45.0
+    X = np.c_[c - c.mean(), -(r - r.mean())]
+    w, v = np.linalg.eigh(X.T @ X / len(X))
+    if w[1] < w[0] * 1.15:                             # شبه دائرية: لا اتجاه مميز
+        return 45.0
+    ax = v[:, 1]
+    return float(np.degrees(np.arctan2(ax[1], ax[0])) % 180)
+
+
+# ----------------------------------------------------------------------------
+# الأجزاء الرفيعة → ساتان (خط الوسط + عرض متغير)
+# ----------------------------------------------------------------------------
+def _thin(m):
+    """تنحيف Zhang–Suen: هيكل بعرض بكسل واحد."""
+    m = np.pad(m.astype(np.uint8), 1)
+    while True:
+        changed = False
+        for step in (0, 1):
+            P = [np.roll(np.roll(m, -dr, 0), -dc, 1) for dr, dc in
+                 ((-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1))]
+            B = sum(P)
+            A = sum(((P[i] == 0) & (P[(i + 1) % 8] == 1)).astype(np.uint8) for i in range(8))
+            if step == 0:
+                c1, c2 = P[0] * P[2] * P[4], P[2] * P[4] * P[6]
+            else:
+                c1, c2 = P[0] * P[2] * P[6], P[0] * P[4] * P[6]
+            rm = (m == 1) & (B >= 2) & (B <= 6) & (A == 1) & (c1 == 0) & (c2 == 0)
+            if rm.any():
+                m[rm] = 0
+                changed = True
+        if not changed:
+            return m[1:-1, 1:-1].astype(bool)
+
+
+def _paths(skel, min_px):
+    """مسارات الهيكل: الأطول أولاً (قطر الشجرة)، ثم الفروع المتبقية الطويلة."""
+    pts = set(zip(*np.nonzero(skel)))
+    nb = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+    out = []
+
+    def bfs(src, left):
+        prev, far, q = {src: None}, src, [src]
+        for p in q:
+            far = p
+            for dr, dc in nb:
+                n = (p[0] + dr, p[1] + dc)
+                if n in left and n not in prev:
+                    prev[n] = p
+                    q.append(n)
+        return far, prev
+
+    while pts:
+        a, _ = bfs(next(iter(pts)), pts)
+        b, prev = bfs(a, pts)
+        path = [b]
+        while prev[path[-1]] is not None:
+            path.append(prev[path[-1]])
+        comp = set(prev)
+        if len(path) >= min_px:
+            out.append(np.array(path, float))
+            pts -= set(path)
+            # الفروع الصغيرة الملاصقة للمسار تُهمل (يغطيها عرض الساتان)
+        else:
+            pts -= comp
+    return out
+
+
+def satin_column(pat, P, W, density=0.34, underlay=True):
+    """عمود ساتان على خط وسط P (مم) بعرض W (مم) لكل نقطة: بطانة جري ذهاباً، والساتان إياباً."""
+    seg = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
+    if seg[-1] < 1.0:
+        return
+    t = np.arange(0, seg[-1], density)
+    C = np.c_[np.interp(t, seg, P[:, 0]), np.interp(t, seg, P[:, 1])]
+    w = np.interp(t, seg, W)
+    if underlay and seg[-1] > 3:
+        tu = np.arange(0, seg[-1], 2.0)
+        pat.move_to(np.interp(tu[0], seg, P[:, 0]), np.interp(tu[0], seg, P[:, 1]))
+        for x in tu[1:]:
+            pat.stitch(np.interp(x, seg, P[:, 0]), np.interp(x, seg, P[:, 1]))
+        C, w = C[::-1], w[::-1]
+    n = len(C)
+    for i in range(n):
+        a, b = C[max(0, i - 2)], C[min(n - 1, i + 2)]
+        tg = b - a
+        tg = tg / (np.hypot(*tg) + 1e-9)
+        nr = np.array([-tg[1], tg[0]])
+        side = 1 if i % 2 == 0 else -1
+        x, y = C[i] + nr * side * w[i] / 2
+        if i == 0:
+            pat.move_to(x, y)
+        else:
+            pat.stitch(x, y)
+
+
+def _line_like(part, px_mm):
+    """هل الجزء «خط» يصلح للساتان؟ مسار واحد بلا تفرّع ولا زاوية حادة، وعرض شبه ثابت، وطوله ≥ 5 أضعاف عرضه.
+    يعيد (خط الوسط بالبكسل، العرض بالمم لكل نقطة) أو None."""
+    sk = _thin(part)
+    n_sk = int(sk.sum())
+    if n_sk < 4:
+        return None
+    paths = _paths(sk, 2)
+    if not paths:
+        return None
+    P = paths[0]
+    if len(P) < 0.9 * n_sk:                                # تفرّع (حرف A، ساق بغصن…)
+        return None
+    dt = ndimage.distance_transform_edt(part)
+    w = 2 * dt[P[:, 0].astype(int), P[:, 1].astype(int)] * px_mm
+    core = w[len(w) // 6: len(w) - len(w) // 6] if len(w) > 12 else w
+    if core.mean() <= 0 or core.std() / core.mean() > 0.35:   # عرض متغير كثيراً: إسفين/زاوية متبقية
+        return None
+    length = len(P) * px_mm * 1.1 + core.mean()          # الهيكل أقصر من الشكل بنصف العرض من كل طرف
+    if length < max(6.0, 5 * core.mean()):              # خطوط حقيقية فقط (ساق، قوس، حد) — لا ضربات الحروف القصيرة
+        return None
+    k = max(2, int(round(1.5 / px_mm)))                    # الاتجاه على نافذة ≈1.5 مم
+    if len(P) > 2 * k + 1:
+        d = P[2 * k:] - P[:-2 * k]
+        ang = np.degrees(np.arctan2(d[:, 0], d[:, 1]))
+        if len(ang) > k and np.max(np.abs((ang[k:] - ang[:-k] + 180) % 360 - 180)) > 40:
+            return None                                    # زاوية حادة (L, N…): تعبئة أنظف
+    return P, w
+
+
+def split_thin(m, px_mm, max_w=6.0):
+    """يفصل المنطقة: الأجزاء الأعرض من max_w تعبئة، والخطوط الرفيعة الواضحة (سيقان، أقواس، حدود) ساتان.
+    يعيد (قناع التعبئة، [(خط الوسط بالبكسل، العرض بالمم)])."""
+    r = max(1, int(round(max_w / 2 / px_mm)))
+    st = ndimage.generate_binary_structure(2, 1)
+    thick = ndimage.binary_opening(m, structure=st, iterations=r)
+    if thick.any():                                    # التعبئة تتداخل قليلاً مع الساتان فلا تظهر فجوة
+        thick = ndimage.binary_dilation(thick, iterations=max(1, int(0.4 / px_mm))) & m
+    thin = m & ~thick
+    lab, n = ndimage.label(thin, structure=np.ones((3, 3)))
+    cols = []
+    fill = thick.copy()
+    for i in range(1, n + 1):
+        part = lab == i
+        res = _line_like(part, px_mm) if part.sum() * px_mm * px_mm >= 1.5 else None
+        if res is None:
+            fill |= part                                   # قطع صغيرة/مدورة/متفرعة: تبقى تعبئة
+        else:
+            cols.append(res)
+    return fill, cols
 
 
 def signed_area(P):
@@ -195,10 +391,12 @@ def signed_area(P):
 
 
 # ----------------------------------------------------------------------------
-# 6) التحويل
+# التحويل
 # ----------------------------------------------------------------------------
 def image_to_pattern(rgb, width_mm, ncolors=3, fabric='woven', density='normal', outline=False,
-                     min_area=4.0):
+                     min_area=4.0, satin=True, auto_angle=True):
+    """satin: الأجزاء الأرفع من 6 مم تُطرَّز ساتان بعرضها الحقيقي (مثل Wilcom).
+    auto_angle: زاوية غرز كل منطقة حسب محورها الطويل (بدل زوايا ثابتة)."""
     from dst_ai.design import designer as dz
     if not ncolors:   # تلقائي: نستعمل الألوان الرئيسية فقط ونلحق ألوان الحواف بأقربها
         _, C = auto_colors(rgb)
@@ -217,23 +415,75 @@ def image_to_pattern(rgb, width_mm, ncolors=3, fabric='woven', density='normal',
     angles = [45, 135, 0, 90, 30, 120, 60, 150]
     pat = eng.Pattern()
     regions = []
+    prev_angle = None
+
+    def to_mm(R):
+        return np.c_[R[:, 1] * px, (H - R[:, 0]) * px]
+
     for n_, j in enumerate(order):
         m = clean_mask(labels == j, px, min_area=min_area)
         if m.sum() * px * px < min_area:
             continue
-        rings = []
-        for R in trace(m):
-            R = smooth(R)
-            mm = np.c_[R[:, 0] * px, (H - R[:, 1]) * px]
-            if abs(signed_area(mm)) < 0.5:
-                continue
-            rings.append([tuple(p) for p in mm])
-        if not rings:
-            continue
+        fill_m, lines = split_thin(m, px) if satin else (m, [])
         col = '#%02x%02x%02x' % tuple(int(v) for v in C[j])
-        regions.append((col, rings))
+        # كل منطقة كبيرة متصلة تأخذ اتجاهها؛ الأجزاء الصغيرة (حروف، نقاط) اتجاه واحد مشترك للّون
+        groups = []                                     # [(الزاوية أو None، الحلقات)]
+        labc, nc = ndimage.label(fill_m, structure=np.ones((3, 3)))
+        small = []
+        for ci in range(1, nc + 1):
+            part = labc == ci
+            rr = []
+            for R in trace(part):
+                R = smooth_curve(R, px)
+                mm = np.c_[R[:, 0] * px, (H - R[:, 1]) * px]
+                if abs(signed_area(mm)) >= 0.5:
+                    rr.append([tuple(p) for p in mm])
+            if not rr:
+                continue
+            if auto_angle and part.sum() * px * px >= 150:
+                groups.append((principal_angle(part), rr))
+            else:
+                small += rr
+        if small:
+            groups.append((None, small))
+        rings = [r for _, rr in groups for r in rr]
+        cols = []
+        for P, w in lines:
+            w = np.clip(w + pull, 0.8, 6.5)
+            Pm = to_mm(P)
+            for end in (0, -1):                             # الهيكل يتوقف قبل الطرف بنصف العرض: نمده
+                k = 1 if end == 0 else -2
+                d = Pm[end] - Pm[k]
+                d = d / (np.hypot(*d) + 1e-9) * (w[end] / 2 * 0.8)
+                if end == 0:
+                    Pm, w = np.vstack([Pm[0] + d, Pm]), np.r_[w[0] * 0.7, w]
+                else:
+                    Pm, w = np.vstack([Pm, Pm[-1] + d]), np.r_[w, w[-1] * 0.7]
+            Pm = ndimage.uniform_filter1d(Pm, 7, axis=0, mode='nearest')      # خط وسط ناعم
+            w = ndimage.uniform_filter1d(w, 9, mode='nearest')
+            if len(Pm) >= 2 and np.hypot(*np.diff(Pm, axis=0).T).sum() >= 1.0:
+                cols.append((Pm, w))
+        if not rings and not cols:
+            continue
         pat.set_color(col)
-        eng.fill_rings(pat, rings, angle=angles[n_ % len(angles)], spacing=sp, stitch_len=slen, underlay=ul, pull=pull)
+        for a, rr in groups:
+            if a is None:
+                a = angles[n_ % len(angles)]
+            elif prev_angle is not None and abs(((a - prev_angle + 90) % 180) - 90) < 25:
+                a = (a + 45) % 180                     # لونان متتاليان: اتجاهان مختلفان فيظهر الفرق
+            eng.fill_rings(pat, rr, angle=a, spacing=sp, stitch_len=slen, underlay=ul, pull=pull)
+        if groups:
+            prev_angle = a
+            regions.append((col, rings))
+        # أعمدة الساتان: الأقرب فالأقرب (قفزات أقصر)
+        pos = np.array(pat.pos) if pat.pos else np.zeros(2)
+        while cols:
+            k = min(range(len(cols)), key=lambda i: min(np.hypot(*(cols[i][0][0] - pos)), np.hypot(*(cols[i][0][-1] - pos))))
+            P, w = cols.pop(k)
+            if np.hypot(*(P[-1] - pos)) < np.hypot(*(P[0] - pos)):
+                P, w = P[::-1], w[::-1]
+            satin_column(pat, P, w, underlay=bool(ul))
+            pos = np.array(pat.pos)
     if outline and regions:
         dark = '#%02x%02x%02x' % tuple(int(v) for v in C[order[-1]])
         pat.set_color(dark)
