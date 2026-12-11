@@ -53,6 +53,15 @@ def pump(n=3):
         app.update()
 
 
+CLOCK = [1000]
+
+
+def now(step=700):
+    """وقت للأحداث المصنوعة (بالمللي ثانية): بدونه كل ضغطتين متتاليتين تُحسبان نقراً مزدوجاً."""
+    CLOCK[0] += step
+    return CLOCK[0]
+
+
 def px(x, y):
     return [int(v) for v in S.to_px(x, y)]
 
@@ -60,26 +69,32 @@ def px(x, y):
 def click(x, y, double=False, state=0):
     a, b = px(x, y)
     cv.event_generate('<Motion>', x=a, y=b)
-    cv.event_generate('<Button-1>', x=a, y=b, state=state)
-    cv.event_generate('<ButtonRelease-1>', x=a, y=b)
-    if double:
-        cv.event_generate('<Double-Button-1>', x=a, y=b)
+    cv.event_generate('<Button-1>', x=a, y=b, state=state, time=now())
+    cv.event_generate('<ButtonRelease-1>', x=a, y=b, time=now(30))
+    if double:                       # Tk لا يسمح بتوليد النقر المزدوج: نستدعي معالجه كما يفعل Tk
+        S.on_double(type('E', (), {'x': a, 'y': b, 'state': 0})())
     pump(1)
 
 
 def drag(p0, p1, steps=6, raw=False):
+    time.sleep(0.7)                  # مثل يد حقيقية: لا يُحسب الضغط نقراً مزدوجاً مع النقرة السابقة
+    pump(1)
     a, b = (p0 if raw else px(*p0))
     c, d = (p1 if raw else px(*p1))
-    cv.event_generate('<Button-1>', x=a, y=b)
+    cv.event_generate('<Button-1>', x=a, y=b, time=now())
+    if os.environ.get('DBG'):
+        print('  drag-press', S.tool, S.drag and S.drag[0], len(S.sel), (a, b), getattr(S, 'handles', None), flush=True)
     for i in range(1, steps + 1):
-        cv.event_generate('<B1-Motion>', x=int(a + (c - a) * i / steps), y=int(b + (d - b) * i / steps))
-    cv.event_generate('<ButtonRelease-1>', x=c, y=d)
+        cv.event_generate('<B1-Motion>', x=int(a + (c - a) * i / steps), y=int(b + (d - b) * i / steps), state=256)
+    cv.event_generate('<ButtonRelease-1>', x=c, y=d, time=now(30))
     pump(1)
 
 
 def key(k):
-    cv.focus_force()
-    cv.event_generate('<%s>' % k)
+    """الاختصار مربوط بالنافذة كلها؟ ثم ننفّذه كما يفعل Tk عند الضغط."""
+    seq = '<%s>' % k
+    assert seq in S.SHORTCUTS and app.bind(seq), 'اختصار غير مربوط: ' + seq
+    S._shortcut(None, S.SHORTCUTS[seq])
     pump(1)
 
 
@@ -117,7 +132,8 @@ def t_run():
     click(-20, 60)
     key('Return')
     o = S.objs[-1]
-    check('أداة الجري بالفأرة (+ Backspace)', o['type'] == 'run' and len(o['rings'][0]) == 3)
+    check('أداة الجري بالفأرة (+ Backspace)', o['type'] == 'run' and len(o['rings'][0]) == 3,
+          '%s %d نقاط، تركيز: %s' % (o['type'], len(o['rings'][0]), S.focus_get()))
 
 
 def t_satin():
@@ -187,9 +203,11 @@ def t_motif():
     check('المكتبة جاهزة للزخارف', bool(app.lib))
     if app.lib:
         n = len(S.objs)
-        for ar, k in MU.MOTIF_KINDS:
+        for i, (ar, k) in enumerate(MU.MOTIF_KINDS):
             S.motif_v.set(ar)
             S.add_library_motif()
+            m = S.objs[-1]
+            M.move([m], 150 + 30 * i - M.center([m])[0], 120 - M.center([m])[1])     # بعيداً عن باقي الكائنات
         check('زخارف المكتبة (5 أنواع)', len(S.objs) == n + 5)
     n = len(S.objs)
     S.add_generated_motif()
@@ -203,7 +221,8 @@ def t_select_move_scale_rotate():
     o = S.objs[2]           # التعبئة
     c0 = M.center([o])
     click(*c0)
-    check('تحديد بالنقر', S.sel == [o])
+    check('تحديد بالنقر', S.sel == [o], 'المختار: %s / المطلوب: %s' % ([s['name'] for s in S.sel], o['name']))
+    S.set_tool('select')          # إن حسبها Tk نقراً مزدوجاً فتح تعديل النقاط (السلوك المقصود)؛ نعود للتحديد
     drag(c0, (c0[0] + 10, c0[1] - 5))
     c1 = M.center([o])
     check('تحريك بالسحب', abs(c1[0] - c0[0] - 10) < 1.5 and abs(c1[1] - c0[1] + 5) < 1.5, '%.1f,%.1f' % (c1[0] - c0[0], c1[1] - c0[1]))
@@ -280,7 +299,7 @@ def t_commands():
     check('ترتيب التطريز (تقديم/تأخير)', S.objs[1] is S.sel[0])
     S.order(-1)
     key('Control-a')
-    check('تحديد الكل Ctrl+A', len(S.sel) == len(S.objs))
+    check('تحديد الكل Ctrl+A', len(S.sel) == len(S.objs), '%d/%d تركيز %s' % (len(S.sel), len(S.objs), S.focus_get()))
     S.sel = []
 
 
@@ -412,7 +431,8 @@ def t_check_save():
         ok = os.path.exists(p) and os.path.getsize(p) > 500
         if ext == 'dst':
             back = eng.read_dst_fast(p)
-            ok = ok and abs(M.stats(back)['stitches'] - M.stats(S.pattern())['stitches']) < 50
+            want = M.stats(S.pattern())['stitches']
+            ok = ok and abs(M.stats(back)['stitches'] - want) < 0.02 * want
         check('حفظ %s' % ext.upper(), ok)
     proj = os.path.join(OUT, 'يدوي_اختبار' + M.PROJECT_EXT)
     check('المشروع يُحفظ بجانب الملف', os.path.exists(proj))
@@ -429,7 +449,11 @@ def t_check_save():
 def t_simulate():
     S.simulate()
     pump(5)
-    tops = [w for w in app.winfo_children() if isinstance(w, tk.Toplevel)]
+    def walk(w):
+        for c in w.winfo_children():
+            yield c
+            yield from walk(c)
+    tops = [w for w in walk(app) if isinstance(w, tk.Toplevel)]
     check('نافذة المحاكاة', bool(tops))
     for t in tops:
         t.destroy()

@@ -103,14 +103,26 @@ def screen_class(ns):
             cv.bind('<MouseWheel>', self.on_wheel)
             cv.bind('<Button-2>', lambda e: setattr(self, 'pan', (e.x, e.y, self.ox, self.oy)))
             cv.bind('<B2-Motion>', self.on_pan)
-            for seq, fn in (('<Delete>', self.delete), ('<Control-z>', self.undo), ('<Control-y>', self.redo),
-                            ('<Control-c>', self.copy), ('<Control-v>', self.paste), ('<Control-d>', self.duplicate),
-                            ('<Control-a>', self.select_all), ('<Return>', self.finish_draft), ('<Escape>', self.cancel),
-                            ('<BackSpace>', self.back_point), ('<Control-s>', self.save)):
-                cv.bind(seq, lambda e, f=fn: f())
-            for key, (dx, dy) in (('Left', (-1, 0)), ('Right', (1, 0)), ('Up', (0, 1)), ('Down', (0, -1))):
-                cv.bind('<%s>' % key, lambda e, d=(dx, dy): self.nudge(d, 0.5))
-                cv.bind('<Shift-%s>' % key, lambda e, d=(dx, dy): self.nudge(d, 5.0))
+            self.SHORTCUTS = {'<Delete>': self.delete, '<Control-z>': self.undo, '<Control-y>': self.redo,
+                              '<Control-c>': self.copy, '<Control-v>': self.paste, '<Control-d>': self.duplicate,
+                              '<Control-a>': self.select_all, '<Return>': self.finish_draft, '<Escape>': self.cancel,
+                              '<BackSpace>': self.back_point, '<Control-s>': self.save}
+            for key, d in (('Left', (-1, 0)), ('Right', (1, 0)), ('Up', (0, 1)), ('Down', (0, -1))):
+                self.SHORTCUTS['<%s>' % key] = lambda d=d: self.nudge(d, 0.5)
+                self.SHORTCUTS['<Shift-%s>' % key] = lambda d=d: self.nudge(d, 5.0)
+            top = self.winfo_toplevel()
+            for seq, fn in self.SHORTCUTS.items():
+                top.bind(seq, lambda e, f=fn: self._shortcut(e, f), add='+')
+
+        def _shortcut(self, e, fn):
+            """اختصارات لوحة المفاتيح تعمل في كل النافذة ما دامت هذه الخانة ظاهرة — إلا أثناء الكتابة في حقل."""
+            if not self.winfo_ismapped():
+                return None
+            w = self.focus_get()
+            if isinstance(w, (tk.Entry, tk.Text, tk.Spinbox, ttk.Entry, ttk.Spinbox, ttk.Combobox)):
+                return None
+            fn()
+            return 'break'
 
         def _section(self, parent, title):
             f = tk.Frame(parent, bg=C['surface'], padx=12, pady=8)
@@ -124,7 +136,8 @@ def screen_class(ns):
             out = {}
             for i, (key, text, ic, cmd) in enumerate(items):
                 b = Pill(g, text, cmd, kind='chip', icon=ic, padx=6, pady=5, radius=6)
-                b.grid(row=i // cols, column=cols - 1 - i % cols, sticky='ew', padx=2, pady=2)
+                rtl = getattr(ns.get('i18n'), 'rtl', lambda: True)()
+                b.grid(row=i // cols, column=(cols - 1 - i % cols) if rtl else i % cols, sticky='ew', padx=2, pady=2)
                 out[key] = b
             for c in range(cols):
                 g.grid_columnconfigure(c, weight=1)
@@ -132,7 +145,7 @@ def screen_class(ns):
 
         def _toolbox(self, p):
             s = self._section(p, 'أدوات الرسم')
-            self.tool_btns = self._grid_buttons(s, [(k, t, ic, lambda k=k: self.set_tool(k)) for k, t, ic in TOOLS])
+            self.tool_btns = self._grid_buttons(s, [(k, t, ic, lambda k=k: self.set_tool(k)) for k, t, ic in TOOLS], cols=2)
             self.set_tool('select')
 
             s = self._section(p, 'اللون')
@@ -190,19 +203,21 @@ def screen_class(ns):
         def _topbar(self, mid):
             bar = tk.Frame(mid, bg=C['canvas'], pady=8)
             bar.pack(fill='x', padx=8)
-            row1 = tk.Frame(bar, bg=C['canvas'])
+            row1 = ns['Flow'](bar, gap=4)              # يلتف إن ضاق العرض
             row1.pack(fill='x')
-            row2 = tk.Frame(bar, bg=C['canvas'])
+            row0 = tk.Frame(bar, bg=C['canvas'])          # خيارات العرض والطارة في سطر مستقل
+            row0.pack(fill='x', pady=(6, 0))
+            row2 = ns['Flow'](bar, gap=3)
             row2.pack(fill='x', pady=(6, 0))
             for text, ic, cmd, kind in (('حفظ', '💾', self.save, 'primary'), ('فحص الماكينة', '✔', self.check, 'secondary'),
                                         ('محاكاة', '▶', self.simulate, 'secondary'), ('فتح مشروع', '📂', self.open_project, 'ghost'),
                                         ('جديد', '🗋', self.new, 'ghost')):
-                Pill(row1, text, cmd, kind=kind, icon=ic, padx=10, pady=5).pack(side='left', padx=2)
+                row1.add(Pill(row1, text, cmd, kind=kind, icon=ic, padx=10, pady=5))
             for text, var in (('غرز', self.stitch_view), ('شبكة', self.grid_on), ('التقاط', self.snap_on),
                               ('دمج الألوان', self.merge)):
-                ttk.Checkbutton(row1, text=text, variable=var, command=self.redraw).pack(side='right', padx=4)
-            tk.Label(row1, text='الطارة (مم)', font=F['small'], bg=C['canvas'], fg=C['text2']).pack(side='right', padx=(8, 2))
-            cb = ttk.Combobox(row1, textvariable=self.hoop, values=list(HOOPS), state='readonly', width=16, justify='center')
+                ttk.Checkbutton(row0, text=text, variable=var, command=self.redraw).pack(side='right', padx=4)
+            tk.Label(row0, text='الطارة (مم)', font=F['small'], bg=C['canvas'], fg=C['text2']).pack(side='right', padx=(8, 2))
+            cb = ttk.Combobox(row0, textvariable=self.hoop, values=list(HOOPS), state='readonly', width=16, justify='center')
             cb.pack(side='right')
             cb.bind('<<ComboboxSelected>>', lambda e: self.fit())
             acts = [('↶', 'تراجع', self.undo), ('↷', 'إعادة', self.redo), ('⧉', 'تكرار', self.duplicate),
@@ -212,8 +227,8 @@ def screen_class(ns):
                     ('✺', 'تكرار دائري', self.repeat_circular), ('⊞', 'توسيط', self.center_sel),
                     ('⫷', 'محاذاة', self.align_menu), ('▲', 'تقديم', lambda: self.order(1)),
                     ('▼', 'تأخير', lambda: self.order(-1)), ('⤢', 'ملاءمة العرض', self.fit)]
-            for ic, text, cmd in acts:
-                Pill(row2, text, cmd, kind='chip', icon=ic, padx=6, pady=3, radius=6).pack(side='right', padx=1)
+            for ic, text, cmd in acts:          # تلتف على سطرين في الشاشات الضيقة
+                row2.add(Pill(row2, text, cmd, kind='chip', icon=ic, padx=6, pady=3, radius=6))
 
         def _props_panel(self, left):
             top = tk.Frame(left, bg=C['surface'], padx=12, pady=10)
@@ -452,7 +467,9 @@ def screen_class(ns):
             kind = dict(SHAPES)[self.shape_v.get()]
             style = dict(STYLES)[self.style_v.get()]
             x, y = self._place()
-            self.add([M.shape(kind, x, y, float(self.shape_w.get()), style=style, color=self.color)])
+            o = M.shape(kind, x, y, float(self.shape_w.get()), style=style, color=self.color)
+            o['name'] = self.shape_v.get()
+            self.add([o])
 
         def add_text(self):
             t = self.text_v.get().strip()
@@ -666,6 +683,7 @@ def screen_class(ns):
 
         # ------------------------------------------------------------------ الفأرة
         def hit(self, x, y):
+            """الكائن تحت المؤشر فعلاً: داخل التعبئة أو قرب خط الغرز (الأعلى في الترتيب يفوز عند التساوي)."""
             mx, my = (x - self.ox) / self.z, (self.oy - y) / self.z
             tol = 6 / self.z
             best = None
@@ -673,10 +691,11 @@ def screen_class(ns):
                 if o.get('hidden'):
                     continue
                 x0, y0, x1, y1 = M.bbox([o])
-                if x0 - tol <= mx <= x1 + tol and y0 - tol <= my <= y1 + tol:
-                    area = (x1 - x0) * (y1 - y0)
-                    if best is None or area < best[0]:
-                        best = (area, o)
+                if not (x0 - tol <= mx <= x1 + tol and y0 - tol <= my <= y1 + tol):
+                    continue
+                d = M.hit_distance(o, mx, my)
+                if d <= tol and (best is None or d < best[0] - 1e-9):
+                    best = (d, o)
             return best[1] if best else None
 
         def on_down(self, e):
@@ -694,6 +713,8 @@ def screen_class(ns):
                     self.commit()
                     self.drag = ('node', n)
                     return
+                if self.sel and self._edge_at(e.x, e.y):
+                    return                       # على حافة الشكل المحدد: نبقيه (لإضافة نقطة بالنقر المزدوج)
                 o = self.hit(e.x, e.y)
                 self.sel = [o] if o else []
                 self.show_props()
@@ -777,8 +798,10 @@ def screen_class(ns):
 
         def on_double(self, e):
             if self.tool in ('run', 'satin', 'fill'):
-                if self.draft and len(self.draft) > 1 and math.dist(self.draft[-1], self.draft[-2]) < 1e-6:
-                    self.draft.pop()
+                # Tk يرسل النقر المزدوج بدل النقرة الثانية: نضيف النقطة إن لم تكن آخر نقطة ثم ننهي
+                p = self.to_mm(e.x, e.y)
+                if not self.draft or math.dist(self.draft[-1], p) > 3 / self.z:
+                    self.draft.append(p)
                 self.finish_draft()
             elif self.tool == 'nodes' and self.sel:
                 seg = self._edge_at(e.x, e.y)
@@ -875,10 +898,20 @@ def screen_class(ns):
                 iid = self.tree.insert('', 'end', values=('—' if o.get('hidden') else '👁', M.TYPE_AR[o['type']],
                                                           '%d. %s' % (i + 1, o['name'])))
                 self._tree_ids[iid] = o
-                if o in self.sel:
-                    self.tree.selection_add(iid)
+            self._sync_tree()
+
+        def _sync_tree(self):
+            """قائمة الترتيب تتبع التحديد في اللوحة (بلا أن ترسل تحديدها القديم من جديد)."""
+            ids = [i for i, o in getattr(self, '_tree_ids', {}).items() if any(o is s for s in self.sel)]
+            if set(self.tree.selection()) == set(ids):
+                return
+            self._syncing = True
+            self.tree.selection_set(ids)
+            self.after_idle(lambda: setattr(self, '_syncing', False))
 
         def _tree_select(self, _=None):
+            if getattr(self, '_syncing', False):
+                return
             ids = self.tree.selection()
             sel = [self._tree_ids[i] for i in ids if i in getattr(self, '_tree_ids', {})]
             if [id(o) for o in sel] != [id(o) for o in self.sel]:
@@ -895,6 +928,8 @@ def screen_class(ns):
                 self.changed()
 
         def show_props(self):
+            if hasattr(self, '_tree_ids'):
+                self._sync_tree()
             for w in self.props.winfo_children():
                 w.destroy()
             p = self.props

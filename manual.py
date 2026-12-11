@@ -30,6 +30,9 @@ DEFAULTS = {
     'stitches': {},
 }
 TYPE_AR = {'run': 'جري', 'satin': 'ساتان', 'fill': 'تعبئة', 'stitches': 'غرز جاهزة'}
+SHAPE_AR = {'heart': 'قلب', 'star': 'نجمة', 'circle': 'دائرة', 'flower': 'وردة', 'crescent': 'هلال', 'square': 'مربع',
+            'diamond': 'معيّن', 'triangle': 'مثلث', 'ring': 'حلقة', 'oval': 'بيضوي', 'drop': 'قطرة', 'hexagon': 'سداسي',
+            'octagon': 'ثماني', 'pentagon': 'خماسي', 'rectangle': 'مستطيل', 'cross': 'صليب', 'arrow': 'سهم'}
 
 
 def new_obj(kind, rings, color='#C9A227', name=None, **p):
@@ -51,9 +54,9 @@ def shape(kind, cx, cy, w, h=None, style='fill', color='#C9A227', points=5, **p)
     sx, sy = w / max(x1 - x0, 1e-9), h / max(y1 - y0, 1e-9)
     rings = [[(cx + x * sx, cy + y * sy) for x, y in r] for r in rings]
     if style == 'fill':
-        return new_obj('fill', rings, color, name=kind, **p)
+        return new_obj('fill', rings, color, name=SHAPE_AR.get(kind, kind), **p)
     rings = [list(r) + [r[0]] for r in rings]
-    return new_obj(style, rings, color, name=kind, **({'smooth': False} if style == 'satin' else {}), **p)
+    return new_obj(style, rings, color, name=SHAPE_AR.get(kind, kind), **({'smooth': False} if style == 'satin' else {}), **p)
 
 
 def text(t, cx, cy, height, font='Arial', bold=True, color='#C9A227', style='fill', **p):
@@ -102,6 +105,50 @@ def center(objs):
     return (x0 + x1) / 2, (y0 + y1) / 2
 
 
+def pivot(objs):
+    """مركز الدوران: متوسط النقاط — لا يتحرك مع الدوران (‎+15° ثم ‎-15° يعيد الشكل بالضبط)."""
+    pts = [pt for o in objs for r in o['rings'] for pt in r]
+    if not pts:
+        return 0.0, 0.0
+    a = np.asarray(pts, float).mean(0)
+    return float(a[0]), float(a[1])
+
+
+def _point_in(rings, x, y):
+    inside = False
+    for r in rings:
+        n = len(r)
+        for i in range(n):
+            (x1, y1), (x2, y2) = r[i], r[(i + 1) % n]
+            if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                inside = not inside
+    return inside
+
+
+def _dist_to_path(r, x, y):
+    a = np.asarray(r, float)
+    if len(a) < 2:
+        return float('inf') if not len(a) else float(np.hypot(*(a[0] - (x, y))))
+    p, q = a[:-1], a[1:]
+    d = q - p
+    L2 = (d ** 2).sum(1)
+    L2[L2 == 0] = 1e-9
+    t = np.clip(((x - p[:, 0]) * d[:, 0] + (y - p[:, 1]) * d[:, 1]) / L2, 0, 1)
+    proj = p + d * t[:, None]
+    return float(np.hypot(proj[:, 0] - x, proj[:, 1] - y).min())
+
+
+def hit_distance(o, x, y):
+    """بعد النقطة عن الكائن بالمم (0 = داخل تعبئة)؛ للاختيار بالنقر."""
+    if o['type'] == 'fill' and _point_in(o['rings'], x, y):
+        return 0.0
+    d = min((_dist_to_path(list(r) + ([r[0]] if o['type'] == 'fill' else []), x, y) for r in o['rings']),
+            default=float('inf'))
+    if o['type'] == 'satin':
+        d -= o['p'].get('width', 2) / 2
+    return max(0.0, d)
+
+
 def _apply(objs, fn):
     for o in objs:
         o['rings'] = [[list(fn(x, y)) for x, y in r] for r in o['rings']]
@@ -112,7 +159,7 @@ def move(objs, dx, dy):
 
 
 def rotate(objs, deg, about=None):
-    cx, cy = about or center(objs)
+    cx, cy = about or pivot(objs)
     a = math.radians(deg)
     c, s = math.cos(a), math.sin(a)
     _apply(objs, lambda x, y: (cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c))

@@ -17,6 +17,7 @@ import pyembroidery as pe
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'cache', 'library.pkl')
+SNAP = os.path.join(HERE, 'cache', 'library_snapshot.pkl')   # النتيجة النهائية فقط (تشغيل سريع إن لم يتغيّر شيء)
 VERSION = 6   # 6: نقاط float32 (نصف الحجم) + فهرس المسارات؛ 5: إطار الإرشاد كمسار مستقل + تناظر بسماحية + غرزة الحد
 COMPAT = {5}  # فهارس قديمة تُحوَّل دون إعادة التحليل (نفس النتائج، فقط النوع float32)
 
@@ -370,6 +371,18 @@ class Library:
     def build(self, progress=None):
         """الفهرسة: التصاميم غير المتغيّرة تُقرأ من الفهرس مباشرة (بلا قراءة الملف ولا md5)،
         والجديدة تُحلَّل على كل أنوية المعالج، ثم يُحفظ الفهرس مرة واحدة إن تغيّر شيء."""
+        files = self.files()
+        stats = {}
+        for f in files:
+            try:
+                st = os.stat(f)
+                stats[f] = (st.st_size, st.st_mtime_ns)
+            except OSError:
+                pass
+        if self._load_snapshot(stats):
+            if progress:
+                progress(len(files), len(files), '')
+            return self
         old, old_paths, ver = {}, {}, None
         if os.path.exists(CACHE):
             try:
@@ -384,19 +397,16 @@ class Library:
                             _f32(info)
             except Exception:
                 old, old_paths = {}, {}
-        files = self.files()
         n = len(files)
         # 1) البصمة: من الفهرس إن لم يتغيّر المقاس وتاريخ التعديل، وإلا md5
         paths, hashes = {}, []
         for i, f in enumerate(files):
             if progress and i % 50 == 0:
                 progress(i, n, os.path.basename(f))
-            try:
-                st = os.stat(f)
-            except OSError:
+            key = stats.get(f)
+            if key is None:
                 hashes.append(None)
                 continue
-            key = (st.st_size, st.st_mtime_ns)
             prev = old_paths.get(f)
             if prev and prev[0] == key and prev[1] in old:
                 hsh = prev[1]
@@ -467,11 +477,37 @@ class Library:
             with open(tmp, 'wb') as fh:
                 pickle.dump({'v': VERSION, 'by_hash': by_hash, 'paths': paths}, fh, protocol=pickle.HIGHEST_PROTOCOL)
             os.replace(tmp, CACHE)
+        self._save_snapshot(stats)
         self.attach_techniques()
         self.attach_garments()
         if progress:
             progress(len(files), len(files), '')
         return self
+
+    def _load_snapshot(self, stats):
+        if not os.path.exists(SNAP) or not os.path.exists(CACHE):
+            return False
+        try:
+            with open(SNAP, 'rb') as fh:
+                d = pickle.load(fh)
+            if d.get('v') != VERSION or d.get('stats') != stats:
+                return False
+            self.designs, self.motifs, self.structures = d['designs'], d['motifs'], d['structures']
+        except Exception:                          # noqa: BLE001
+            return False
+        self.attach_techniques()
+        self.attach_garments()
+        return True
+
+    def _save_snapshot(self, stats):
+        try:
+            tmp = SNAP + '.%d.tmp' % os.getpid()
+            with open(tmp, 'wb') as fh:
+                pickle.dump({'v': VERSION, 'stats': stats, 'designs': self.designs, 'motifs': self.motifs,
+                             'structures': self.structures}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, SNAP)
+        except OSError:
+            pass
 
     def attach_techniques(self):
         """التقنية لكل تصميم وزخرفة من تصنيف الأساليب (training/classify_styles.py ← تصنيف_الأساليب/styles.json).
