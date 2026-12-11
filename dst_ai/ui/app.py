@@ -12,6 +12,7 @@
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -47,7 +48,30 @@ C = dict(canvas='#F6F2EA', surface='#FFFFFF', sunken='#EFE9DD', velvet='#2B1520'
          text='#1F1A24', text2='#5F5867', muted='#8C8494', on_accent='#FFFFFF', on_velvet='#F3E6C8',
          border='#E4DCCB', border2='#CFC4AE', gold='#A8781F', gold_dark='#8E6418', gold_soft='#F3E6C8',
          burg='#7A2335', burg_soft='#F5E3E6', ok='#2F7A55', ok_soft='#E2F1E8', warn='#A86412',
-         warn_soft='#FBEBD5', err='#B42318', err_soft='#FCE4E2')
+         warn_soft='#FBEBD5', err='#B42318', err_soft='#FCE4E2',
+         inverse='#1F1A24', on_inverse='#FFFFFF', paper='#FBF8F2', grid='#EEE7DA', grid2='#E2D8C6')
+# المظهر الداكن: نفس المفاتيح، ألوان هادئة على خلفية بنفسجية داكنة (تباين النص ≥ 7:1)
+DARK = dict(canvas='#16121A', surface='#201A25', sunken='#2A2230', velvet='#110A0F', velvet2='#1F121A',
+            text='#F1ECF3', text2='#BDB4C4', muted='#8C8394', on_accent='#FFFFFF', on_velvet='#F3E6C8',
+            border='#342B3B', border2='#4B4154', gold='#C9973A', gold_dark='#A97C26', gold_soft='#3B2F1D',
+            burg='#E58A9C', burg_soft='#3B2028', ok='#5CC48D', ok_soft='#1B3327', warn='#E3A456',
+            warn_soft='#3A2C18', err='#F07563', err_soft='#3E1D1A',
+            inverse='#F1ECF3', on_inverse='#16121A', paper='#1B1620', grid='#2A2230', grid2='#3A3142')
+LIGHT = dict(C)
+
+
+def apply_theme(name):
+    """يُستدعى قبل بناء أي نافذة: 'light' أو 'dark'."""
+    C.clear()
+    C.update(DARK if name == 'dark' else LIGHT)
+    C['_name'] = 'dark' if name == 'dark' else 'light'
+
+
+C['_name'] = 'light'
+# أيقونات الشريط الجانبي من خط أيقونات ويندوز (يعمل دون إنترنت)؛ الرمز الثاني بديل إن لم يوجد الخط
+ICONS = {'design': ('\uF4A5', '✦'), 'garments': ('\uE8EC', '⚜'), 'image': ('\uEB9F', '▣'), 'manual': ('\uE70F', '✎'),
+         'library': ('\uE8F1', '▤'), 'shapes': ('\uE8D2', '◆'), 'settings': ('\uE713', '⚙'),
+         'dark': ('\uE708', '☾'), 'light': ('\uE706', '☀')}
 FAB_BG = {'velvet': '#2B1520', 'woven': '#ECE6DA', 'knit': '#E3E7EC', 'light': '#F4EEF2', 'heavy': '#5B4A3A',
           'towel': '#F1F1EC'}
 GARMENT_BG = {'fergani': '#2B1520', 'annabi': '#14213D', 'karakou': '#101010', 'chedda': '#3B0A14', 'blouza': '#F1E7D8',
@@ -163,7 +187,7 @@ class Pill(tk.Canvas):
     """زر / شارة بزوايا مستديرة (primary · secondary · ghost · chip · chip_on · tag · dark)."""
     STY = {'primary': ('gold', 'on_accent', None, 'gold_dark'), 'secondary': ('surface', 'text', 'border2', 'sunken'),
            'ghost': (None, 'burg', None, 'sunken'), 'chip': ('sunken', 'text2', 'border', 'border'),
-           'chip_on': ('text', 'on_accent', None, 'text'), 'tag': ('gold_soft', 'text', None, 'gold_soft'),
+           'chip_on': ('inverse', 'on_inverse', None, 'inverse'), 'tag': ('gold_soft', 'text', None, 'gold_soft'),
            'dark': ('velvet2', 'on_velvet', None, 'velvet')}
 
     def __init__(self, master, text, command=None, kind='secondary', icon=None, font=None, padx=16, pady=7,
@@ -800,8 +824,10 @@ class GarmentsScreen(tk.Frame):
         t = tk.Frame(head, bg=C['canvas'])
         t.pack(side='right')
         label(t, 'الأزياء التقليدية الجزائرية', 'title').pack(fill='x')
-        label(t, '13 زيّاً من كل الجهات — اختر زيّاً ثم قطعة، أو ولّد الطقم كاملاً (DST + معاينة لكل قطعة)', 'body',
-              'text2').pack(fill='x')
+        sub = label(t, '13 زيّاً من كل الجهات — اختر زيّاً ثم قطعة، أو ولّد الطقم كاملاً (DST + معاينة لكل قطعة)', 'body',
+                    'text2')
+        sub.configure(wraplength=620, justify='right' if i18n.rtl() else 'left')     # لا يُقص بجانب الأزرار
+        sub.pack(fill='x')
         self.filt = tk.Frame(self, bg=C['canvas'], padx=30)
         self.filt.pack(fill='x')
         regions = ['الكل']
@@ -838,7 +864,8 @@ class GarmentsScreen(tk.Frame):
         b.pack(fill='x')
         tk.Label(b, text=g['ar'], font=F['h3'], bg=C['surface'], fg=C['text'], anchor='e', justify='right',
                  wraplength=self.CARD_W - 20).pack(fill='x')
-        tk.Label(b, text='%s · %s' % (g['region'], g.get('note', '').split('،')[0][:40]), font=F['small'],
+        note = re.split('،|,', i18n.tr(g.get('note', '')))[0].strip()      # نترجم أولاً ثم نأخذ الجزء الأول
+        tk.Label(b, text='%s · %s' % (i18n.tr(g['region']), note[:60]), font=F['small'],
                  bg=C['surface'], fg=C['muted'], anchor='e', justify='right', wraplength=self.CARD_W - 20).pack(fill='x')
         tk.Label(b, text=' · '.join(p['ar'] for p in g['pieces'].values()), font=F['small'], bg=C['surface'],
                  fg=C['burg'], anchor='e', justify='right', wraplength=self.CARD_W - 20).pack(fill='x')
@@ -1171,12 +1198,18 @@ class SettingsScreen(tk.Frame):
         label(self, 'الإعدادات', 'title').pack(fill='x')
         c0 = card(self, pad=18)
         c0.pack(fill='x', pady=(16, 0))
-        tk.Label(c0, text='لغة الواجهة', font=F['h3'], bg=C['surface'], fg=C['text'], anchor='e').pack(fill='x')
-        r0 = tk.Frame(c0, bg=C['surface'])
-        r0.pack(fill='x', pady=(8, 0))
-        for code, name in i18n.LANGS.items():
-            Pill(r0, name, lambda c=code: app.set_language(c), kind='chip_on' if code == i18n.LANG else 'chip',
-                 padx=14, pady=6).pack(side='right', padx=3)
+        row = tk.Frame(c0, bg=C['surface'])
+        row.pack(fill='x')
+        for title, opts, cur, fn in (('لغة الواجهة', list(i18n.LANGS.items()), i18n.LANG, app.set_language),
+                                     ('المظهر', [('light', 'فاتح'), ('dark', 'داكن')], C['_name'], app.set_theme)):
+            col = tk.Frame(row, bg=C['surface'])
+            col.pack(side='right', padx=(0, 40))
+            tk.Label(col, text=title, font=F['h3'], bg=C['surface'], fg=C['text'], anchor='e').pack(fill='x')
+            r0 = tk.Frame(col, bg=C['surface'])
+            r0.pack(fill='x', pady=(8, 0))
+            for code, name in opts:
+                Pill(r0, name, lambda c=code, fn=fn: fn(c), kind='chip_on' if code == cur else 'chip',
+                     icon=icon(code) if code in ('light', 'dark') else None, padx=14, pady=6).pack(side='right', padx=3)
         c1 = card(self, pad=18)
         c1.pack(fill='x', pady=(16, 0))
         tk.Label(c1, text='مكتبة التصاميم', font=F['h3'], bg=C['surface'], fg=C['text'], anchor='e').pack(fill='x')
@@ -1225,6 +1258,12 @@ class SettingsScreen(tk.Frame):
 # ============================================================================
 # الشريط الجانبي + النافذة
 # ============================================================================
+def icon(key):
+    """رمز الأيقونة: من خط ويندوز إن وُجد وإلا الرمز البديل."""
+    a, b = ICONS[key]
+    return a if F.get('_icons') else b
+
+
 NAV = [('design', 'صمّم بالكلام', '✦'), ('garments', 'الأزياء الجزائرية', '⚜'), ('image', 'من صورة إلى تطريز', '▣'),
        ('manual', 'تصميم يدوي', '✎'), ('library', 'مكتبتي', '▤'), ('shapes', 'أشكال وكتابة', '◆')]
 
@@ -1243,11 +1282,14 @@ class Sidebar(tk.Frame):
         for code, short in (('ar', 'ع'), ('fr', 'FR'), ('en', 'EN')):
             Pill(lr, short, lambda c=code: app.set_language(c), kind='chip_on' if code == i18n.LANG else 'chip',
                  padx=8, pady=2, radius=6).pack(side='right', padx=2)
+        other = 'light' if C['_name'] == 'dark' else 'dark'
+        Pill(lr, '', lambda: app.set_theme(other), kind='chip', icon=icon(other), font=F['icon_s'],
+             padx=7, pady=2, radius=6).pack(side='left')
         for key, text, ic in NAV:
-            self.items[key] = self._item(key, text, ic)
+            self.items[key] = self._item(key, text, icon(key))
         bottom = tk.Frame(self, bg=C['surface'], padx=10, pady=14)
         bottom.pack(side='bottom', fill='x')
-        self.items['settings'] = self._item('settings', 'الإعدادات', '⚙', parent=bottom)
+        self.items['settings'] = self._item('settings', 'الإعدادات', icon('settings'), parent=bottom)
         st = tk.Frame(bottom, bg=C['sunken'], padx=12, pady=10)
         st.pack(fill='x', pady=(0, 8), before=self.items['settings'])
         self.dots = {}
@@ -1264,7 +1306,7 @@ class Sidebar(tk.Frame):
     def _item(self, key, text, ic, parent=None):
         f = tk.Frame(parent or self, bg=C['surface'], padx=12, pady=9, cursor='hand2')
         f.pack(fill='x', padx=10 if parent is None else 0, pady=1)
-        i = tk.Label(f, text=ic, font=F['bodym'], bg=C['surface'], fg=C['text2'], width=2)
+        i = tk.Label(f, text=ic, font=F['icon'], bg=C['surface'], fg=C['text2'], width=2)
         i.pack(side='right')
         t = tk.Label(f, text=text, font=F['body'], bg=C['surface'], fg=C['text2'], anchor='e')
         t.pack(side='right', fill='x', expand=True, padx=(0, 8))
@@ -1343,6 +1385,10 @@ class App(tk.Tk):
         F.update(title=(base, 19, 'bold'), h2=(base, 14, 'bold'), h3=(base, 11, 'bold'), body=(base, 10),
                  bodym=(base, 10, 'bold'), small=(base, 9), btn=(base, 10, 'bold'), num=(base, 14, 'bold'),
                  score=(base, 24, 'bold'))
+        ic = next((f for f in ('Segoe Fluent Icons', 'Segoe MDL2 Assets') if f in fam), None)
+        F['icon'] = (ic, 13) if ic else F['bodym']
+        F['icon_s'] = (ic, 11) if ic else F['small']
+        F['_icons'] = bool(ic)
 
     def _style(self):
         st = ttk.Style(self)
@@ -1364,8 +1410,77 @@ class App(tk.Tk):
         st.map('Treeview', background=[('selected', C['gold_soft'])], foreground=[('selected', C['text'])])
         st.configure('Thin.Vertical.TScrollbar', gripcount=0, background=C['border'], troughcolor=C['canvas'],
                      bordercolor=C['canvas'], arrowsize=0, width=8)
+        self._checkbox_images(st)
+        self._window_icon()
+        st.configure('Thin.Vertical.TScrollbar', background=C['border2'])
+        st.configure('TSpinbox', fieldbackground=C['surface'], foreground=C['text'], background=C['sunken'],
+                     bordercolor=C['border2'], arrowcolor=C['burg'])
+        st.configure('TCombobox', foreground=C['text'], selectbackground=C['gold_soft'], selectforeground=C['text'])
+        st.map('TCombobox', fieldbackground=[('readonly', C['surface'])], foreground=[('readonly', C['text'])])
+        st.configure('TEntry', foreground=C['text'], insertcolor=C['text'])
+        st.configure('TCheckbutton', foreground=C['text'], background=C['surface'])
+        st.map('TCheckbutton', background=[('active', C['surface'])])
+        st.configure('Treeview', foreground=C['text'])
+        self.option_add('*TCombobox*Listbox.background', C['surface'])
+        self.option_add('*TCombobox*Listbox.foreground', C['text'])
+        self.option_add('*TCombobox*Listbox.selectBackground', C['gold_soft'])
+        self.option_add('*TCombobox*Listbox.selectForeground', C['text'])
         self.option_add('*TCombobox*Listbox.font', F['body'])
         self.option_add('*TCombobox*Listbox.justify', 'right')
+
+    def _checkbox_images(self, st):
+        """مربعات اختيار مرسومة بألوان البرنامج (بدل ✕ الافتراضي): مربع مستدير، وعند التفعيل عنابي بعلامة ✓."""
+        try:
+            from PIL import Image, ImageDraw, ImageTk
+        except ImportError:
+            return
+        k, n = 4, 18                                   # رسم بدقة ×4 ثم تصغير = حواف ناعمة
+        def make(on, hover=False):
+            im = Image.new('RGBA', (n * k, n * k), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            box = (k, k, (n - 1) * k, (n - 1) * k)
+            if on:
+                d.rounded_rectangle(box, radius=4 * k, fill=C['burg'])
+                d.line([(4.5 * k, 9.2 * k), (7.6 * k, 12.2 * k), (13.4 * k, 6 * k)], fill=C['on_accent'] if C['_name'] == 'light' else C['canvas'],
+                       width=int(2.2 * k), joint='curve')
+            else:
+                d.rounded_rectangle(box, radius=4 * k, fill=C['surface'], outline=C['burg'] if hover else C['border2'], width=int(1.6 * k))
+            return ImageTk.PhotoImage(im.resize((n, n), Image.LANCZOS), master=self)
+        self._cb_img = (make(False), make(True), make(False, True))
+        try:
+            st.element_create('Dst.indicator', 'image', self._cb_img[0], ('selected', self._cb_img[1]),
+                              ('active', self._cb_img[2]), border=0, sticky='')
+        except tk.TclError:
+            return
+        st.layout('TCheckbutton', [('Checkbutton.padding', {'sticky': 'nswe', 'children': [
+            ('Dst.indicator', {'side': 'left', 'sticky': ''}),
+            ('Checkbutton.focus', {'side': 'left', 'sticky': 'w', 'children': [('Checkbutton.label', {'sticky': 'nswe'})]})]})])
+        for name in ('Sunken.TCheckbutton', 'Canvas.TCheckbutton'):
+            st.layout(name, st.layout('TCheckbutton'))
+        st.configure('TCheckbutton', padding=(2, 3), indicatormargin=6)
+
+    def _window_icon(self):
+        """أيقونة النافذة: إبرة ذهبية وغرز على قطيفة عنابية."""
+        try:
+            from PIL import Image, ImageDraw, ImageTk
+        except ImportError:
+            return
+        out = []
+        for n in (16, 32, 48, 256):
+            k = 4
+            im = Image.new('RGBA', (n * k, n * k), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            S = n * k
+            d.rounded_rectangle((0, 0, S - 1, S - 1), radius=S // 5, fill='#3A1C2B')
+            g = '#D9A93F'
+            for i in range(4):                      # خط غرز متعرج
+                x0 = S * (0.18 + i * 0.16)
+                d.line([(x0, S * 0.72), (x0 + S * 0.08, S * 0.58), (x0 + S * 0.16, S * 0.72)], fill=g, width=max(2, S // 22))
+            d.line([(S * 0.30, S * 0.22), (S * 0.80, S * 0.50)], fill='#F3E6C8', width=max(2, S // 16))   # إبرة
+            d.ellipse((S * 0.24, S * 0.16, S * 0.36, S * 0.28), outline='#F3E6C8', width=max(1, S // 28))
+            out.append(ImageTk.PhotoImage(im.resize((n, n), Image.LANCZOS), master=self))
+        self._icons = out
+        self.iconphoto(True, *out)
 
     def set_language(self, code):
         """حفظ اللغة ثم إعادة تشغيل البرنامج بها (النصوص تُبنى عند الإنشاء)."""
@@ -1377,11 +1492,23 @@ class App(tk.Tk):
                'fr': 'La langue s’applique au redémarrage. Redémarrer maintenant ?',
                'en': 'The language applies after a restart. Restart now?'}[code]
         if messagebox.askyesno(i18n.LANGS[code], msg, parent=self):
-            exe = sys.executable
-            if os.path.basename(exe).lower() == 'python.exe' and os.path.exists(exe[:-10] + 'pythonw.exe'):
-                exe = exe[:-10] + 'pythonw.exe'
-            subprocess.Popen([exe, os.path.join(HERE, 'app.py')], cwd=HERE)
-            self.destroy()
+            self.restart()
+
+    def set_theme(self, name):
+        """المظهر الفاتح/الداكن: يُحفظ ويُطبَّق بإعادة التشغيل (الألوان تُبنى مع النوافذ)."""
+        if name == C['_name']:
+            return
+        self.settings['theme'] = name
+        save_settings(self.settings)
+        if messagebox.askyesno('المظهر', 'يُطبَّق المظهر بعد إعادة تشغيل البرنامج. أعيد تشغيله الآن؟', parent=self):
+            self.restart()
+
+    def restart(self):
+        exe = sys.executable
+        if os.path.basename(exe).lower() == 'python.exe' and os.path.exists(exe[:-10] + 'pythonw.exe'):
+            exe = exe[:-10] + 'pythonw.exe'
+        subprocess.Popen([exe, os.path.join(HERE, 'app.py')], cwd=HERE)
+        self.destroy()
 
     def _brain_status(self):
         s = brain.status()
@@ -1434,7 +1561,9 @@ class App(tk.Tk):
 
 
 def main():
-    i18n.install(load_settings().get('lang', 'ar'))   # اللغة قبل بناء أي نافذة
+    st = load_settings()
+    apply_theme(st.get('theme', 'light'))             # المظهر واللغة قبل بناء أي نافذة
+    i18n.install(st.get('lang', 'ar'))
     App().mainloop()
 
 
