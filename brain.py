@@ -238,8 +238,10 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
     import quality
     fixed = R.autofix(pat)
     part = u['req']['part'] if u['mode'] == 'karakou' else ('neck' if u['mode'] == 'garment' else None)
+    # نفس حكم karakou.generate: قالب غير متناظر أصلاً (نصف رقبة، symmetry < 0.6) لا يُعاقَب على التناظر
+    tsym = meta.get('symmetry') if u['mode'] in ('karakou', 'garment') and isinstance(meta, dict) else None
     ev = quality.evaluate(pat, part, fabric=fab, metallic=u['metallic'], text_heights=heights,
-                          symmetric=False if u['mode'] == 'simple' else True)
+                          symmetric=False if u['mode'] == 'simple' or (tsym is not None and tsym < 0.6) else True)
     chk = ev['check']
     u['verdict'] = {k: ev[k] for k in ('score', 'ok', 'reasons')}
     rep = R.report_text(chk)

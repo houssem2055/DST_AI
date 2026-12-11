@@ -1,0 +1,400 @@
+"""تصميم جديد كلياً — لا قالب ولا زخرفة من ملفاتك ولا من أي نموذج مدرَّب.
+
+كل شيء يُرسم رياضياً من رقم التصميم (seed):
+  * الهيكل: أغصان تنمو عشوائياً داخل شكل القطعة (الرقبة/الكم/الظهر/الضفيرة) — تنحني وتتفرع وتنتهي بلفّة
+    أو وردة، ثم يُعكس النصف الأيمن (تناظر تام كما في الكاراكو).
+  * الزخارف: وردة بتلات (5–8)، وردة مزدوجة، توليب، ورقة، بُطة (paisley/boteh)، لفّة، برعم، نقطة —
+    كلها ساتان منحني بعرض متغير (بتلة أعرض في الوسط، غصن يرقّ في طرفه).
+شكل القطعة نفسه (حدود الرقبة، الكم…) هندسي عام من composer.template. الخياطة والترتيب والفحص
+مثل باقي البرنامج (composer.build ← sew_connected، ثم الحَكَم وفحص الدقة).
+"""
+import math
+import random
+
+import numpy as np
+
+import composer as C
+import embroidery_engine as eng
+
+MAX_SATIN = 6.8        # مم: rules.SATIN_SPLIT = 7 — الأعرض يُقسم في الوسط فيفسد الشكل
+
+
+# ----------------------------------------------------------------------------
+# ساتان بعرض متغير
+# ----------------------------------------------------------------------------
+def satin(path, width, density=0.42):
+    """width: رقم أو دالة t∈[0,1] ← عرض (مم). يعيد [تبطين، زقزاق]."""
+    path = np.asarray(path, float)
+    if len(path) < 2 or np.hypot(*np.diff(path, axis=0).T).sum() < 1.0:
+        return []
+    pts = np.array(eng.resample([tuple(p) for p in path], density, closed=False))
+    n = len(pts)
+    if n < 3:
+        return []
+    under = np.array(eng.resample([tuple(p) for p in path], 2.0, closed=False))
+    wf = width if callable(width) else (lambda t, w=width: w)
+    zz = np.empty((n, 2))
+    for i in range(n):
+        a, b = pts[max(0, i - 1)], pts[min(n - 1, i + 1)]
+        tg = b - a
+        tg /= (np.linalg.norm(tg) + 1e-9)
+        nr = np.array([-tg[1], tg[0]])
+        w = min(MAX_SATIN, max(0.35, wf(i / (n - 1))))
+        zz[i] = pts[i] + nr * (1 if i % 2 == 0 else -1) * w / 2
+    return [under, zz] if len(under) >= 2 else [zz]
+
+
+def bezier(p0, p1, p2, n=40):
+    t = np.linspace(0, 1, n)[:, None]
+    return (1 - t) ** 2 * p0 + 2 * (1 - t) * t * p1 + t ** 2 * p2
+
+
+def rot(segs, ang, x, y, s=1.0):
+    c, si = math.cos(ang), math.sin(ang)
+    R = np.array([[c, -si], [si, c]]) * s
+    return [p @ R.T + (x, y) for p in segs]
+
+
+# ----------------------------------------------------------------------------
+# الزخارف (إحداثيات محلية، الأصل في المركز أو القاعدة)
+# ----------------------------------------------------------------------------
+def leaf(L, W, bend=0.15, tip=0.8):
+    """ورقة/بتلة من القاعدة (0,0) نحو +x."""
+    mid = bezier(np.array([0.0, 0]), np.array([L / 2, bend * L]), np.array([L, 0.0]))
+    return satin(mid, lambda t: W * math.sin(math.pi * t) ** tip)
+
+
+def dot(r):
+    """قرص ساتان: عرض دائري على خط قطره 2r."""
+    line = np.array([(-r, 0.0), (r, 0.0)])
+    return satin(line, lambda t: 2 * r * math.sqrt(max(0.0, 1 - (2 * t - 1) ** 2)), density=0.38)
+
+
+def spiral(R, turns=1.4, w0=1.6, w1=0.6, side=1):
+    a = np.linspace(0, 2 * math.pi * turns, max(30, int(18 * turns * R / 3)))
+    r = R * (1 - 0.78 * a / a[-1])
+    pts = np.c_[r * np.cos(side * a), r * np.sin(side * a)]
+    return satin(pts, lambda t: w0 + (w1 - w0) * t)
+
+
+def flower(r, n, rng, layers=1):
+    """وردة بتلات منتظمة (بتلة أولى للأعلى ← متناظرة حول المحور العمودي)."""
+    segs = []
+    for layer in range(layers):
+        rr = r * (1 - 0.32 * layer)
+        off = (math.pi / n) * layer
+        pl = rr * 0.74
+        pw = min(MAX_SATIN, rr * (0.62 if n <= 6 else 0.5) * rng.uniform(0.9, 1.05), 2 * math.pi * rr * 0.55 / n)
+        for k in range(n):
+            a = math.pi / 2 + off + 2 * math.pi * k / n
+            segs += rot(leaf(pl, pw, bend=0.0, tip=0.5), a, rr * 0.24 * math.cos(a), rr * 0.24 * math.sin(a))
+    segs += dot(min(3.0, max(0.9, r * 0.24)))
+    return segs
+
+
+def tulip(r, rng):
+    """توليب: ثلاث بتلات نحو الأعلى + قاعدة."""
+    segs = rot(leaf(r * 1.1, min(MAX_SATIN, r * 0.55), bend=0.0, tip=0.7), math.pi / 2, 0, 0)
+    for s in (-1, 1):
+        segs += rot(leaf(r, min(MAX_SATIN, r * 0.45), bend=0.18 * s, tip=0.75), math.pi / 2 + s * 0.55, 0, 0)
+    segs += dot(max(0.9, r * 0.18))
+    return [p + (0, -r * 0.3) for p in segs]
+
+
+def boteh(r, side=1):
+    """بُطة (paisley): جسم دائري يلتف إلى ذيل رفيع."""
+    a = np.linspace(0, 2 * math.pi * 1.05, 120)
+    rad = r * (0.25 + 0.75 * (a / a[-1]) ** 0.6)
+    pts = np.c_[rad * np.cos(side * a + math.pi), rad * np.sin(side * a + math.pi)]
+    body = satin(pts[::-1], lambda t: min(MAX_SATIN, 0.6 + r * 0.32 * math.sin(math.pi * t) ** 0.8))
+    return body + dot(max(0.8, r * 0.18))
+
+
+def bud(r, rng):
+    """برعم: قطرة نحو الأعلى + كأسان صغيرتان عند القاعدة."""
+    segs = rot(leaf(r * 1.5, min(MAX_SATIN, r * 0.85), bend=0.0, tip=0.55), math.pi / 2, 0, -r * 0.6)
+    for s in (-1, 1):
+        segs += rot(leaf(r * 0.75, r * 0.3, bend=0.2 * s), math.pi / 2 + s * 1.0, 0, -r * 0.6)
+    return segs
+
+
+def motif(kind, size, rng):
+    r = size / 2
+    if kind == 'flower':
+        return flower(r, rng.choice([5, 6, 7, 8]), rng, layers=1 if r < 6 else rng.choice([1, 2]))
+    if kind == 'tulip':
+        return tulip(r, rng)
+    if kind == 'boteh':
+        return boteh(r, rng.choice([-1, 1]))
+    if kind == 'swirl':
+        return spiral(r, rng.uniform(1.2, 1.8), min(2.4, 0.25 * r + 0.8), 0.6, rng.choice([-1, 1]))
+    if kind == 'bud':
+        return bud(r, rng)
+    if kind == 'leaf':
+        return [p - (r, 0) for p in leaf(size, size * rng.uniform(0.32, 0.45), rng.uniform(-0.2, 0.2))]
+    return dot(min(r, 2.2))
+
+
+# ----------------------------------------------------------------------------
+# نمو الأغصان
+# ----------------------------------------------------------------------------
+class Grower:
+    def __init__(self, cv, rng, S, objs, color, accent):
+        self.cv, self.rng, self.S, self.objs = cv, rng, S, objs
+        self.color, self.accent = color, accent
+        self.tips = []                 # (نقطة، اتجاه، حجم) لأطراف تنتهي بوردة
+        self.paths = []                # الأغصان المرسومة (لتعليق الغصينات عليها)
+
+    def free(self, p, pad=2):
+        cv = self.cv
+        ix, iy = int((p[0] - cv.x0) / C.GRID), int((p[1] - cv.y0) / C.GRID)
+        if not (pad <= ix < cv.W - pad and pad <= iy < cv.H - pad):
+            return False
+        win = (slice(iy - pad, iy + pad + 1), slice(ix - pad, ix + pad + 1))
+        return bool(cv.inside[win].all()) and not cv.occ[win].any() and p[0] > 2.0
+
+    def put(self, segs, color=None, pad=1, ignore=None):
+        """ignore=(نقطة، نصف قطر): نقطة الاتصال بالغصن الأب لا تُحسب تداخلاً."""
+        chk = segs
+        if ignore is not None:
+            q, r = np.asarray(ignore[0], float), ignore[1]
+            chk = [s[np.hypot(*(s - q).T) > r] for s in segs]
+            chk = [s for s in chk if len(s)]
+            if not chk:
+                return False
+        m = self.cv.cells(chk, pad=pad)
+        if not self.cv.fits(m):
+            return False
+        mm = self.cv.cells([s * (-1, 1) for s in chk], pad=pad)     # صورته المعكوسة أيضاً
+        if not self.cv.fits(mm, check_inside=False):
+            return False
+        self.cv.take(self.cv.cells(segs, pad=pad) or m)
+        self.cv.take(self.cv.cells([s * (-1, 1) for s in segs], pad=pad) or mm)
+        self.objs.append((segs, color or self.color))
+        return True
+
+    def stem(self, p, ang, length, w0, depth, attach=None):
+        """غصن ينمو بانحناء ناعم (انحناء يتغير ببطء)؛ إن صادف عائقاً ينعطف تدريجياً أو يتوقف — بلا زوايا حادة."""
+        rng, step = self.rng, 2.5
+        pts, a, curv = [np.array(p, float)], ang, rng.uniform(-0.06, 0.06)
+        for _ in range(int(length / step)):
+            curv = max(-0.09, min(0.09, curv + rng.uniform(-0.025, 0.025)))
+            ok = False
+            for turn in (0.0, 0.12, -0.12, 0.25, -0.25):
+                na = a + curv + turn
+                d = np.array([math.cos(na), math.sin(na)])
+                q = pts[-1] + step * d
+                if self.free(q + (3.0 + w0 / 2) * d, pad=max(2, int(w0 / 2) + 1)) and self.free(q, pad=1):
+                    a, ok = na, True
+                    if turn:
+                        curv = 0.5 * curv + 0.5 * turn       # يبقى منعطفاً بنعومة
+                    pts.append(q)
+                    break
+            if not ok:
+                break
+        if len(pts) < 6:
+            return False
+        path = C.spline(pts[::2] + ([pts[-1]] if len(pts) % 2 == 0 else []), step=1.0)
+        end_curl = rng.random() < 0.5
+        if end_curl:
+            cr = rng.uniform(2.5, 4.5) * (1 if depth == 0 else 0.75)
+            path = np.vstack([path, C.curl(path[-1], path[-1] - path[-2], cr, rng.choice([-1, 1]), turns=1.2)])
+        w1 = max(2.0, w0 * 0.55)
+        wf = lambda t: w0 + (w1 - w0) * t
+        segs = satin(path, wf)
+        if not segs or not self.put(segs, pad=1, ignore=(attach, 4.0) if attach is not None else None):
+            return False
+        L = len(path)
+        self.paths.append((path, wf, depth, L if not end_curl else int(L * 0.8)))
+        if not end_curl:
+            self.tips.append((path[-1], math.atan2(*(path[-1] - path[-4])[::-1]), w0))
+        # أوراق متناوبة على طول الغصن
+        side = rng.choice([-1, 1])
+        i = int(L * 0.12)
+        while i < L * (0.75 if end_curl else 0.85):
+            p0, tg = path[i], path[min(L - 1, i + 2)] - path[max(0, i - 2)]
+            ta = math.atan2(tg[1], tg[0])
+            for la in (ta + side * rng.uniform(0.75, 1.05), ta + side * 1.3):
+                ll = rng.uniform(9.0, 15.0) * (1 if depth == 0 else 0.85)
+                w = wf(i / L)
+                lf = rot(leaf(ll, ll * rng.uniform(0.40, 0.50), bend=-side * rng.uniform(0.05, 0.18)), la,
+                         *(p0 + (w * 0.45) * np.array([math.cos(la), math.sin(la)])))
+                if self.put(lf, pad=1, ignore=(p0, w + 2.0)):
+                    break
+            side = -side
+            i += rng.randint(3, 6)
+        # فروع
+        if depth < 3:
+            for _ in range(rng.randint(1, 3 if depth == 0 else 2) if depth < 2 else rng.randint(0, 1)):
+                j = rng.randint(int(L * 0.2), max(int(L * 0.2) + 1, int(L * 0.7)))
+                tg = path[min(L - 1, j + 2)] - path[max(0, j - 2)]
+                ba = math.atan2(tg[1], tg[0]) + rng.choice([-1, 1]) * rng.uniform(0.55, 0.95)
+                self.stem(path[j] + (wf(j / L) * 0.5 + 0.4) * np.array([math.cos(ba), math.sin(ba)]), ba,
+                          length * rng.uniform(0.35, 0.6), max(2.6, wf(j / L) * 0.8), depth + 1, attach=path[j])
+        return True
+
+    def sprig(self, kinds, wts, size_rng):
+        """غصين قصير يخرج من غصن موجود وينتهي بزخرفة — زخارف متصلة بالهيكل بدل نقاط متناثرة."""
+        rng = self.rng
+        if not self.paths:
+            return False
+        path, wf, depth, Lmax = rng.choice(self.paths)
+        L = len(path)
+        i = rng.randint(int(L * 0.08), max(int(L * 0.08) + 1, Lmax - 1))
+        p0, tg = path[i], path[min(L - 1, i + 2)] - path[max(0, i - 2)]
+        ta = math.atan2(tg[1], tg[0])
+        side = rng.choice([-1, 1])
+        a0 = ta + side * rng.uniform(0.5, 1.1)
+        w = wf(i / L)
+        ln = rng.uniform(4.0, 9.0)
+        bend = side * rng.uniform(-0.25, 0.35)
+        st0 = p0 + w * 0.45 * np.array([math.cos(a0), math.sin(a0)])
+        end = st0 + ln * np.array([math.cos(a0 + bend), math.sin(a0 + bend)])
+        ctl = st0 + ln * 0.55 * np.array([math.cos(a0), math.sin(a0)])
+        stalk = bezier(st0, ctl, end, 20)
+        ea = math.atan2(*(stalk[-1] - stalk[-3])[::-1])
+        kind = rng.choices(kinds, wts)[0]
+        sz = rng.uniform(*size_rng) * (0.7 if kind in ('dot', 'swirl') else 1)
+        mot = motif(kind, sz, rng)
+        if kind in ('tulip', 'bud', 'flower'):
+            mot = rot(mot, ea - math.pi / 2, 0, 0)
+            off = sz * (0.5 if kind == 'flower' else 0.35)
+        elif kind == 'leaf':
+            mot = rot([q + (sz / 2, 0) for q in mot], ea, 0, 0)
+            off = 0.0
+        else:
+            mot = rot(mot, ea, 0, 0)
+            off = sz * 0.5
+        mot = [q + end + off * np.array([math.cos(ea), math.sin(ea)]) for q in mot]
+        segs = satin(stalk, lambda t: max(1.6, min(w, 2.6) * (1 - 0.25 * t))) + mot
+        col = self.accent if (self.accent and kind in ('flower', 'tulip')) else None
+        return self.put(segs, col, pad=1, ignore=(p0, w + 2.0))
+
+
+def _seeds(part, W, H, rng):
+    """نقاط بداية الأغصان واتجاهاتها (النصف الأيمن)."""
+    if part == 'neck':
+        return [((rng.uniform(0.05, 0.12) * W, -rng.uniform(0.80, 0.88) * H), rng.uniform(0.6, 1.1)),
+                ((rng.uniform(0.33, 0.40) * W, -rng.uniform(0.05, 0.10) * H), -rng.uniform(1.4, 1.8)),
+                ((rng.uniform(0.15, 0.22) * W, -rng.uniform(0.55, 0.65) * H), rng.uniform(-0.3, 0.4))]
+    if part in ('sleeve', 'strip'):
+        return [((rng.uniform(0.04, 0.10) * W, -rng.uniform(0.88, 0.95) * H), rng.uniform(0.4, 0.9)),
+                ((rng.uniform(0.15, 0.25) * W, -rng.uniform(0.88, 0.95) * H), rng.uniform(0.9, 1.4))]
+    if part == 'back':
+        return [((rng.uniform(0.04, 0.08) * W, -rng.uniform(0.10, 0.18) * H), rng.uniform(-0.4, 0.1)),
+                ((rng.uniform(0.04, 0.08) * W, -rng.uniform(0.82, 0.90) * H), rng.uniform(-0.1, 0.4)),
+                ((rng.uniform(0.25, 0.32) * W, -0.5 * H), rng.uniform(-0.8, 0.8))]
+    return [((rng.uniform(0.04, 0.10) * W, -rng.uniform(0.80, 0.90) * H), rng.uniform(0.3, 0.8)),
+            ((rng.uniform(0.04, 0.10) * W, -rng.uniform(0.10, 0.20) * H), -rng.uniform(0.3, 0.8))]
+
+
+def compose(part='neck', width=None, height=None, seed=None, density=0.55, color='#b91c1c', accent=None,
+            guides=True, weights=None):
+    rng = random.Random(seed)
+    dw, dh = C.DEFAULT_SIZE.get(part, (300, 300))
+    if width and not height:
+        height = width * dh / dw
+    if height and not width:
+        width = height * dw / dh
+    W, H = width or dw, height or dh
+    part_t = 'sleeve' if part == 'trousers' else part
+    repeat = 1
+    if part_t == 'dfara':
+        repeat = max(1, round(W / (H * 0.75)))
+        W = W / repeat
+    region, _, _, solids = C.template(part_t, W, H)
+    cv = C.Canvas(region)
+    half, center = [], []
+    g = Grower(cv, rng, W, half, color, accent)
+
+    # 1) الحدود العامة للقطعة (حد فتحة الرقبة…) — هندسة فقط
+    for kind, pts, w in solids:
+        segs = C.satin_path(pts, w, w) if kind == 'satin' else None
+        if segs:
+            center.append((segs, color))
+            cv.take(cv.cells(segs, pad=2))
+    # 2) زخرفة الوسط على المحور (وردة كبيرة متناظرة)
+    ys = [y for y in np.linspace(-0.2 * H, -0.85 * H, 14)]
+    rng.shuffle(ys)
+    for y in ys[:4]:
+        size = min(0.22 * W, 0.22 * H) * rng.uniform(0.8, 1.1)
+        kind = rng.choice(['flower', 'flower', 'tulip'])
+        segs = motif(kind, size, rng)
+        segs = [p + (0, y) for p in segs]
+        m = cv.cells(segs, pad=1)
+        if cv.fits(m):
+            cv.take(m)
+            center.append((segs, accent or color))
+            break
+    # 3) الأغصان
+    for p, a in _seeds(part_t, W, H, rng):
+        g.stem(p, a, rng.uniform(0.45, 0.8) * max(W, H) * 0.6, rng.uniform(4.2, 5.2), 0)
+    tries = 0
+    while not g.paths and tries < 40:                  # لم ينمُ أي غصن: بدايات عشوائية قرب المحور
+        tries += 1
+        q = (rng.uniform(0.05, 0.3) * W, -rng.uniform(0.1, 0.9) * H)
+        if g.free(np.array(q), pad=2):
+            g.stem(q, rng.uniform(-math.pi, math.pi), 0.4 * max(W, H), 2.2, 0)
+    # فروع إضافية من الأغصان الموجودة حتى يملأ الهيكل القطعة (يبقى كل شيء متصلاً)
+    tries = 0
+    while cv.coverage() < density * 0.6 and tries < 300 and g.paths:
+        tries += 1
+        path, wf, depth, Lmax = rng.choice([pp for pp in g.paths if pp[2] < 2] or g.paths)
+        L = len(path)
+        j = rng.randint(int(L * 0.1), max(int(L * 0.1) + 1, Lmax - 1))
+        tg = path[min(L - 1, j + 2)] - path[max(0, j - 2)]
+        ba = math.atan2(tg[1], tg[0]) + rng.choice([-1, 1]) * rng.uniform(0.5, 1.0)
+        g.stem(path[j] + (wf(j / L) * 0.5 + 0.4) * np.array([math.cos(ba), math.sin(ba)]), ba,
+               rng.uniform(0.18, 0.4) * max(W, H), max(2.6, wf(j / L) * 0.85), depth + 1, attach=path[j])
+    # 4) ورود في أطراف الأغصان
+    for p, a, w0 in g.tips:
+        size = rng.uniform(0.08, 0.13) * min(W, H) + 4
+        kind = rng.choice(['flower', 'tulip', 'bud', 'boteh'])
+        for shrink in (1.0, 0.8, 0.62):
+            sz = size * shrink
+            q = p + (sz / 2 + 0.5) * np.array([math.cos(a), math.sin(a)])
+            segs = rot(motif(kind, sz, rng), a - math.pi / 2 if kind in ('tulip', 'bud') else 0, *q)
+            if g.put(segs, accent if kind in ('flower', 'tulip') else None, ignore=(p, 3.0)):
+                break
+    # 5) ملء الفراغات بزخارف مرسومة
+    ws = {'flower': 3, 'leaf': 2, 'swirl': 2, 'dot': 2, 'boteh': 1.5, 'bud': 1.5, 'tulip': 1}
+    for k, v in (weights or {}).items():
+        if k in ws:
+            ws[k] = ws[k] * (v / 3.0 if v else 0)
+        elif k == 'cluster' and v:
+            ws['bud'] *= v / 3.0
+    kinds, wts = zip(*[(k, v) for k, v in ws.items() if v > 0]) if any(ws.values()) else (('dot',), (1,))
+    tries = 0
+    while cv.coverage() < density * 0.92 and tries < 3500:      # غصينات بزخارف معلّقة على الأغصان
+        tries += 1
+        stage = tries / 3500
+        sr = (0.05, 0.085) if stage < 0.5 else (0.035, 0.06)
+        g.sprig(kinds, wts, (sr[0] * min(W, H) + 3, sr[1] * min(W, H) + 4))
+    xs = np.where(cv.inside.any(0))[0]
+    yi = np.where(cv.inside.any(1))[0]
+    tries = placed = 0
+    while cv.coverage() < density and tries < 2000 and placed < 30:  # قليل من النقاط/اللفّات الحرة للفراغات
+        tries += 1
+        kind = rng.choice(['dot', 'dot', 'swirl', 'flower'])
+        sz = max(2.5, rng.uniform(0.02, 0.04) * min(W, H))
+        cx = cv.x0 + (rng.choice(xs) + 0.5) * C.GRID
+        cy = cv.y0 + (rng.choice(yi) + 0.5) * C.GRID
+        if cx < sz / 2 + 2:
+            continue
+        ix, iy = int((cx - cv.x0) / C.GRID), int((cy - cv.y0) / C.GRID)
+        if not cv.inside[iy, ix] or cv.occ[iy, ix]:
+            continue
+        segs = rot(motif(kind, sz, rng), 0 if kind == 'flower' else rng.uniform(0, 2 * math.pi), cx, cy)
+        if min(p[:, 0].min() for p in segs) >= 1.5 and g.put(segs):
+            placed += 1
+
+    # 6) التناظر + التكرار
+    objs = list(center)
+    for segs, col in half:
+        objs.append((segs, col))
+        objs.append(([s * (-1, 1) for s in segs], col))
+    if repeat > 1:
+        objs = [([s + ((k - (repeat - 1) / 2) * W, 0) for s in segs], col) for k in range(repeat) for segs, col in objs]
+    pat = C.build(objs, color, guides)
+    return pat, {'W': W * repeat, 'H': H, 'repeat': repeat, 'coverage': cv.coverage(), 'symmetry': 1.0,
+                 'engine': 'new', 'branches': len(g.tips), 'objects': len(objs)}
