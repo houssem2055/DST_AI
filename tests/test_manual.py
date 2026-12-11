@@ -195,6 +195,32 @@ png = os.path.join(OUT, 'manual_test.png')
 eng.render_png(p_merged, png)
 check('معاينة PNG', os.path.getsize(png) > 1000)
 
+# ---------------- الأدوات الجديدة: أبليك، لؤلؤ/ترتر، تعبئة متدرجة، نص على قوس، تبسيط الرسم الحر
+from dst_ai.engine import rules as R
+def _safe(objs):
+    pt = M.build(objs)
+    return pt, not [m for l, m in R.check(pt)['issues'] if l == 'error']
+ap = M.convert(M.shape('heart', 0, 0, 40, color='#7A2335'), 'applique')
+pt, safe = _safe([ap])
+check('أبليك: توقفان للقماش + ساتان بلون الكائن', safe and len(pt.colors) == 3 and pt.colors[-1] == '#7A2335', str(pt.colors))
+line = M.new_obj('run', [[(x, 0) for x in range(0, 61, 5)]], '#C9A227')
+for style in ('pearl', 'sequin'):
+    b = M.convert(line, 'beads'); b['p'].update(style=style, spacing=6.0, size=3.0)
+    pt, safe = _safe([b])
+    check('صف %s' % ('لؤلؤ' if style == 'pearl' else 'ترتر'), safe and M.stats(pt)['stitches'] > 60)
+g = M.shape('square', 0, 0, 40); g['p'].update(gradient=2.5, angle=90)
+plain = M.stats(M.build([M.shape('square', 0, 0, 40)]))['stitches']
+pt, safe = _safe([g])
+check('تعبئة متدرجة أخف من العادية', safe and M.stats(pt)['stitches'] < plain * 0.6, '%d < %d' % (M.stats(pt)['stitches'], plain))
+g['p']['color2'] = '#7A2335'
+check('تعبئة متدرجة بلونين', len(M.build([g]).colors) == 2)
+ta = M.text_arc('LINA', 0, 0, 10, 30)
+x0, y0, x1, y1 = M.bbox([ta])
+flat = M.bbox([M.text('LINA', 0, 0, 10)])
+check('نص على قوس (منحني)', (y1 - y0) > (flat[3] - flat[1]) * 1.2 and _safe([ta])[1])
+zz = [(x * 0.5, (0.1 if x % 2 else -0.1)) for x in range(100)]
+check('تبسيط الرسم الحر', len(M.simplify(zz, 0.25)) <= 3)
+
 fails = [r for r in results if not r[1]]
 print('\n%d/%d نجحت — المخرجات في %s' % (len(results) - len(fails), len(results), OUT))
 sys.exit(1 if fails else 0)

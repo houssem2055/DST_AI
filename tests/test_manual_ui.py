@@ -496,11 +496,42 @@ def t_design():
     check('تصميم كامل باليد بلا أخطاء ماكينة', not errs, '%d غرزة، %d ألوان، %.0f×%.0f مم' % (s['stitches'], s['colors'], s['w_mm'], s['h_mm']))
 
 
+def t_new_tools():
+    n0 = len(S.objs)
+    S.set_tool('free')
+    drag((-70, -20), (-30, -5), steps=20)
+    o = S.objs[-1]
+    check('أداة الرسم الحر بالسحب', len(S.objs) == n0 + 1 and o['type'] == 'run' and o['p'].get('smooth'),
+          '%d نقطة' % len(o['rings'][0]))
+    S.set_tool('select')
+    S.sel = [o]
+    S._convert(o, 'beads')
+    check('تحويل الخط إلى صف لؤلؤ', S.objs[-1]['type'] == 'beads')
+    S.add([M.shape('heart', 50, -40, 30, color='#7A2335')])
+    h = S.objs[-1]
+    S.sel = [h]
+    S.show_props()
+    S._set(h, 'gradient', 2.0)
+    check('تعبئة متدرجة من الخصائص', h['p']['gradient'] == 2.0 and M.stats(S.pattern())['stitches'] > 0)
+    S._convert(h, 'applique')
+    S.show_props()
+    check('تحويل إلى أبليك', S.objs[-1]['type'] == 'applique')
+    S.text_v.set('LINA')
+    S.text_r.set(40)
+    S.sel = []
+    S.add_text()
+    check('نص على قوس من الواجهة', S.objs[-1]['name'].startswith('نص على قوس'))
+    S.text_r.set(0)
+    for _ in range(5):
+        S.undo()
+    pump()
+
+
 STEPS = [('open', t_open), ('run', t_run), ('satin', t_satin), ('fill', t_fill), ('cancel', t_cancel), ('shapes', t_shapes),
          ('text', t_text), ('motif', t_motif), ('select', t_select_move_scale_rotate), ('band', t_band_select),
          ('commands', t_commands), ('props', t_props), ('nodes', t_nodes), ('measure', t_measure),
          ('view', t_view), ('import', t_import), ('check_save', t_check_save), ('simulate', t_simulate),
-         ('design', t_design)]
+         ('new_tools', t_new_tools), ('design', t_design)]
 
 
 def run_all():

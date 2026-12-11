@@ -26,10 +26,17 @@ DEFAULTS = {
     'run': {'len': 2.5, 'triple': False, 'smooth': False},
     'satin': {'width': 3.0, 'width_end': None, 'density': 0.42, 'underlay': True, 'smooth': True},
     'fill': {'angle': 45.0, 'spacing': 0.42, 'len': 3.5, 'underlay': True, 'pull': 0.0,
-             'outline': None, 'outline_color': None, 'outline_width': 2.0},
+             'outline': None, 'outline_color': None, 'outline_width': 2.0,
+             'gradient': None, 'color2': None},          # gradient: كثافة النهاية (مم) — تعبئة متدرجة للتظليل
     'stitches': {},
+    # أبليك: خط وضع القماش ← توقف (ضع القماش) ← تثبيت متعرج ← توقف (قص القماش) ← ساتان يغطي الحافة
+    'applique': {'width': 3.5, 'density': 0.4, 'fabric_color': '#E8D9B5', 'tack': 'zigzag'},
+    # صف لؤلؤ (نقاط ساتان) أو ترتر (دائرة تثبيت + نجمة) على طول المسار
+    'beads': {'spacing': 5.0, 'size': 3.0, 'style': 'pearl'},
 }
-TYPE_AR = {'run': 'جري', 'satin': 'ساتان', 'fill': 'تعبئة', 'stitches': 'غرز جاهزة'}
+TYPE_AR = {'run': 'جري', 'satin': 'ساتان', 'fill': 'تعبئة', 'stitches': 'غرز جاهزة', 'applique': 'أبليك',
+           'beads': 'لؤلؤ / ترتر'}
+CLOSED = ('fill',)                   # الأنواع التي حلقاتها مغلقة بلا تكرار النقطة الأولى
 SHAPE_AR = {'heart': 'قلب', 'star': 'نجمة', 'circle': 'دائرة', 'flower': 'وردة', 'crescent': 'هلال', 'square': 'مربع',
             'diamond': 'معيّن', 'triangle': 'مثلث', 'ring': 'حلقة', 'oval': 'بيضوي', 'drop': 'قطرة', 'hexagon': 'سداسي',
             'octagon': 'ثماني', 'pentagon': 'خماسي', 'rectangle': 'مستطيل', 'cross': 'صليب', 'arrow': 'سهم'}
@@ -67,6 +74,58 @@ def text(t, cx, cy, height, font='Arial', bold=True, color='#C9A227', style='fil
         return new_obj('fill', rings, color, name='نص: ' + t, angle=p.pop('angle', 60.0), **p)
     rings = [list(r) + [r[0]] for r in rings]
     return new_obj(style, rings, color, name='نص: ' + t, **p)
+
+
+def text_arc(t, cx, cy, height, radius, font='Arial', bold=True, color='#C9A227', style='fill', **p):
+    """نص على قوس: radius > 0 قوس فوق (مثل الشعارات)، radius < 0 قوس تحت (ابتسامة). مركز النص عند (cx, cy)."""
+    from dst_ai.design import designer as dz
+    rings = dz.text_rings(t, font=font, bold=bold)
+    rings = [np.array(eng.resample([(x * height, y * height) for x, y in r], 0.25, closed=True)) for r in rings]
+    allp = np.vstack(rings)
+    mx, my = (allp[:, 0].min() + allp[:, 0].max()) / 2, (allp[:, 1].min() + allp[:, 1].max()) / 2
+    R = float(radius)
+    out = []
+    for r in rings:
+        x, y = r[:, 0] - mx, r[:, 1] - my
+        if abs(R) < 1e-6:
+            X, Y = x, y
+        elif R > 0:
+            th, rr = x / R, R + y
+            X, Y = rr * np.sin(th), rr * np.cos(th) - R
+        else:
+            th, rr = x / -R, -R - y
+            X, Y = rr * np.sin(th), -rr * np.cos(th) - R
+        pts = list(zip(cx + X, cy + Y))
+        if len(pts) > 1 and pts[0] == pts[-1]:
+            pts = pts[:-1]
+        out.append(pts)
+    name = 'نص على قوس: ' + t
+    if style == 'fill':
+        return new_obj('fill', out, color, name=name, angle=p.pop('angle', 60.0), **p)
+    return new_obj(style, [list(r) + [r[0]] for r in out], color, name=name, **p)
+
+
+def simplify(pts, eps=0.25):
+    """تبسيط خط مرسوم بالفأرة (Douglas–Peucker) — يزيل الاهتزاز ويبقي الشكل."""
+    P = np.asarray(pts, float)
+    if len(P) < 3:
+        return [tuple(p) for p in P]
+    keep = np.zeros(len(P), bool)
+    keep[0] = keep[-1] = True
+    st = [(0, len(P) - 1)]
+    while st:
+        a, b = st.pop()
+        if b <= a + 1:
+            continue
+        d = P[b] - P[a]
+        n = np.hypot(*d)
+        seg = P[a + 1:b] - P[a]
+        dist = np.abs(seg[:, 0] * d[1] - seg[:, 1] * d[0]) / n if n > 1e-9 else np.hypot(seg[:, 0], seg[:, 1])
+        i = int(np.argmax(dist))
+        if dist[i] > eps:
+            keep[a + 1 + i] = True
+            st += [(a, a + 1 + i), (a + 1 + i, b)]
+    return [tuple(map(float, p)) for p in P[keep]]
 
 
 def from_motif(m, cx, cy, size=None, color='#C9A227'):
@@ -266,6 +325,10 @@ def convert(o, kind):
         rings = [r[:-1] if len(r) > 3 and r[0] == r[-1] else r for r in rings if len(r) >= 3]
     elif o['type'] == 'fill':
         rings = [list(r) + [r[0]] for r in rings]
+    if kind == 'applique':                      # الأبليك يحتاج حدوداً مغلقة
+        rings = [r if (len(r) > 2 and r[0] == r[-1]) else list(r) + [r[0]] for r in rings if len(r) >= 3]
+        if not rings:
+            raise ValueError('الأبليك يحتاج شكلاً مغلقاً')
     n = new_obj(kind, rings, o['color'], name=o['name'])
     return n
 
@@ -330,17 +393,26 @@ def emit(pat, o, fabric_pull=0.0):
                 pat.stitch(*q)
     elif t == 'fill':
         rings = [[tuple(q) for q in r] for r in o['rings'] if len(r) >= 3]
-        if rings:
+        if not rings:
+            return
+        pull = p.get('pull', 0.0) + fabric_pull
+        if p.get('gradient'):                    # تعبئة متدرجة: من كثافة spacing إلى gradient
+            gradient_fill(pat, rings, p['angle'], p['spacing'], p['gradient'], p['len'], pull)
+            if p.get('color2'):                  # لون ثانٍ بتدرج معاكس: مزج لونين (تظليل)
+                pat.set_color(p['color2'])
+                gradient_fill(pat, rings, p['angle'], p['gradient'], p['spacing'], p['len'], pull)
+        else:
             eng.fill_rings(pat, rings, angle=p['angle'], spacing=p['spacing'], stitch_len=p['len'],
-                           underlay=p['underlay'], pull=p.get('pull', 0.0) + fabric_pull)
-            if p.get('outline'):
-                if p.get('outline_color') and p['outline_color'] != o['color']:
-                    pat.set_color(p['outline_color'])
-                for r in rings:
-                    if p['outline'] == 'run':
-                        eng.run_ring(pat, r)
-                    else:
-                        eng.satin_ring(pat, r, width=p.get('outline_width', 2.0))
+                           underlay=p['underlay'], pull=pull)
+        if p.get('outline'):
+            oc = p.get('outline_color') or o['color']
+            if oc != pat.colors[-1]:
+                pat.set_color(oc)
+            for r in rings:
+                if p['outline'] == 'run':
+                    eng.run_ring(pat, r)
+                else:
+                    eng.satin_ring(pat, r, width=p.get('outline_width', 2.0))
     elif t == 'stitches':
         for r in o['rings']:
             if len(r) < 2:
@@ -348,6 +420,130 @@ def emit(pat, o, fabric_pull=0.0):
             pat.move_to(*r[0])
             for q in r[1:]:
                 pat.stitch(*q)
+    elif t == 'applique':
+        applique(pat, o, fabric_pull)
+    elif t == 'beads':
+        beads(pat, o)
+
+
+def _stop(pat, color):
+    """توقف إجباري للماكينة (تغيير لون حتى لو بنفس الخيط) — لوضع القماش أو قصه."""
+    pat._tie_off()
+    pat.cmds.append(('T',))
+    pat.cmds.append(('C',))
+    pat.need_tie_in = True
+    pat.colors.append(color)
+
+
+def applique(pat, o, fabric_pull=0.0):
+    """أبليك احترافي (Wilcom: Applique): 1) خط الوضع 2) توقف: ضع القماش 3) تثبيت متعرج 4) توقف: قص القماش
+    حول الخط 5) ساتان يغطي الحافة المقصوصة. الخطوات 1–4 بلون القماش (للمعاينة) و5 بلون الكائن."""
+    from dst_ai.design import composer
+    p = o['p']
+    rings = [[tuple(q) for q in r] for r in o['rings'] if len(r) >= 3]
+    fab = p.get('fabric_color') or '#E8D9B5'
+    if pat.colors and pat.colors[-1] != fab:
+        pat.set_color(fab)
+    elif not pat.colors:
+        pat.set_color(fab)
+    for r in rings:                                     # 1) خط وضع القماش
+        eng.run_ring(pat, r, stitch_len=2.5, triple=False)
+    _stop(pat, fab)                                     # 2) ضع القماش
+    for r in rings:                                     # 3) تثبيت
+        pts = np.array(eng.resample(r, 1.2, closed=True))
+        if p.get('tack') == 'run' or len(pts) < 4:
+            eng.run_ring(pat, r, stitch_len=2.0, triple=False)
+            continue
+        n = len(pts)
+        for i in range(n):
+            a, b = pts[(i - 1) % n], pts[(i + 1) % n]
+            tg = (b - a) / (np.linalg.norm(b - a) + 1e-9)
+            nr = np.array([-tg[1], tg[0]]) * (0.75 if i % 2 else -0.75)
+            q = pts[i] + nr
+            if i == 0:
+                pat.move_to(*q)
+            else:
+                pat.stitch(*q)
+    _stop(pat, fab)                                     # 4) قص القماش
+    pat.colors[-1] = o['color']                         # 5) الساتان بلون الكائن
+    w = min(p.get('width', 3.5) + 2 * fabric_pull, 8.0)
+    for r in rings:
+        pts = np.array(list(r) + [r[0]])
+        segs = composer.satin_path(pts, w, w, density=p.get('density', 0.4))
+        if not segs:
+            continue
+        under, zz = segs
+        pat.move_to(*under[0])
+        for q in under[1:]:
+            pat.stitch(*q)
+        for q in zz[::-1]:
+            pat.stitch(*q)
+
+
+def beads(pat, o):
+    """لؤلؤ (نقطة ساتان) أو ترتر (دائرة تثبيت + نجمة) كل spacing مم على المسار، متصلة بغرزة جري تحتها."""
+    p = o['p']
+    sp, size = max(p.get('spacing', 5.0), p.get('size', 3.0) * 0.8), max(p.get('size', 3.0), 1.0)
+    for r in o['rings']:
+        if len(r) < 2:
+            continue
+        closed = len(r) > 2 and tuple(r[0]) == tuple(r[-1])
+        pos = eng.resample([tuple(q) for q in r], sp, closed=closed)
+        if closed and len(pos) > 1:
+            pos = pos[:-1]
+        path = eng.resample([tuple(q) for q in r], 1.5, closed=closed)
+        pi = 0
+        for k, c in enumerate(pos):
+            c = np.array(c)
+            if k == 0:
+                pat.move_to(*c)
+            else:                                       # جري على المسار حتى اللؤلؤة التالية (يُخفى تحتها)
+                while pi < len(path) - 1 and np.linalg.norm(np.array(path[pi]) - c) > 0.8:
+                    pat.stitch(*path[pi])
+                    pi += 1
+                pat.stitch(*c)
+            j = min(len(path) - 1, pi + 1)
+            tg = np.array(path[j]) - np.array(path[max(0, pi - 1)])
+            tg = tg / (np.linalg.norm(tg) + 1e-9)
+            nr = np.array([-tg[1], tg[0]])
+            rad = size / 2
+            if p.get('style') == 'sequin':
+                ring = [c + rad * np.array([math.cos(a), math.sin(a)]) for a in np.linspace(0, 2 * math.pi, 13)]
+                for q in ring:
+                    pat.stitch(*q)
+                for a in (0, 2, 4):                     # نجمة تثبيت عبر المركز
+                    d = rad * np.array([math.cos(a * math.pi / 3), math.sin(a * math.pi / 3)])
+                    pat.stitch(*(c + d))
+                    pat.stitch(*(c - d))
+                pat.stitch(*c)
+            else:
+                for i, t_ in enumerate(np.arange(-rad + 0.15, rad - 0.1, 0.22)):  # غرز ساتان متوازية عبر الدائرة
+                    h = math.sqrt(max(rad * rad - t_ * t_, 0.0))
+                    s_ = 1 if i % 2 == 0 else -1
+                    pat.stitch(*(c + tg * t_ + nr * h * s_))
+                pat.stitch(*c)
+
+
+def gradient_fill(pat, rings, angle, s0, s1, stitch_len=3.5, pull=0.0):
+    """تعبئة متدرجة: المسافة بين الصفوف تتغير من s0 إلى s1 عبر الشكل (تظليل/تلاشي مثل Wilcom Gradient fill)."""
+    fine = eng.scan_segments(rings, angle, 0.05)
+    if not fine:
+        return
+    ys = sorted({round(sg[1], 4) for sg in fine})
+    lo, hi = ys[0], ys[-1]
+    keep, y = [], lo
+    while y <= hi:
+        keep.append(y)
+        f = (y - lo) / max(hi - lo, 1e-9)
+        y += max(0.25, s0 + (s1 - s0) * f)
+    ks = np.array(keep)
+    rows = {}
+    for row, yy, xa, xb in fine:
+        i = int(np.argmin(np.abs(ks - yy)))
+        if abs(ks[i] - yy) < 0.026:
+            rows.setdefault(i, []).append((yy, xa, xb))
+    segs = [(i, yy, xa, xb) for i in sorted(rows) for yy, xa, xb in rows[i]]
+    eng.emit_segments(pat, segs, angle, stitch_len, pull=pull)
 
 
 def build(objs, merge_colors=False, fabric_pull=0.0, travel_max=3.0, hop_max=0.0):
@@ -362,7 +558,8 @@ def build(objs, merge_colors=False, fabric_pull=0.0, travel_max=3.0, hop_max=0.0
     pat = eng.Pattern(travel_max=travel_max)
     pat.hop_max = hop_max
     for o in vis:
-        pat.set_color(o['color'])
+        if o['type'] != 'applique':              # الأبليك يبدأ بلون القماش ويضبط ألوانه بنفسه
+            pat.set_color(o['color'])
         emit(pat, o, fabric_pull)
     pat.finish()
     return pat
