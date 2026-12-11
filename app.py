@@ -29,6 +29,7 @@ import digitize as DG               # noqa: E402
 import garments as GM               # noqa: E402
 import library as L                 # noqa: E402
 import rules as R                   # noqa: E402
+import i18n                         # noqa: E402
 
 try:
     import pyembroidery  # noqa
@@ -168,7 +169,7 @@ class Pill(tk.Canvas):
     def __init__(self, master, text, command=None, kind='secondary', icon=None, font=None, padx=16, pady=7,
                  radius=8, minwidth=0):
         self.pbg = master.cget('bg')
-        self.kind, self.text, self.icon, self.command = kind, text, icon, command
+        self.kind, self.text, self.icon, self.command = kind, i18n.tr(text), icon, command
         self.font = font or (F['small'] if kind in ('chip', 'chip_on', 'tag') else F['btn'])
         self.radius, self.padx, self.pady = radius, padx, pady
         self.enabled, self.hover = True, False
@@ -196,7 +197,7 @@ class Pill(tk.Canvas):
 
     def set(self, text=None, kind=None, enabled=None):
         if text is not None:
-            self.text = text
+            self.text = i18n.tr(text)
             w, _ = self._size()
             self.configure(width=w)
         if kind:
@@ -249,11 +250,12 @@ class Flow(tk.Frame):
         if W < 20:
             return
         x, y, rh = W, 0, 0
+        ltr = not i18n.rtl()                  # الفرنسية/الإنجليزية: من اليسار لليمين
         for w in self.items:
             ww, hh = w.winfo_reqwidth(), w.winfo_reqheight()
             if x - ww < 0 and x != W:
                 x, y, rh = W, y + rh + self.gap, 0
-            w.place(x=x - ww, y=y)
+            w.place(x=(W - x) if ltr else (x - ww), y=y)
             x -= ww + self.gap
             rh = max(rh, hh)
         self.configure(height=max(1, y + rh))
@@ -298,8 +300,8 @@ def text_box(parent, initial=''):
                     highlightcolor=C['gold'], padx=10, pady=8)
     t = tk.Text(wrap, height=4, font=F['body'], wrap='word', relief='flat', bd=0, bg=C['surface'], fg=C['text'],
                 insertbackground=C['gold'])
-    t.tag_configure('rtl', justify='right')
-    t.insert('1.0', initial, 'rtl')
+    t.tag_configure('rtl', justify='right' if i18n.rtl() else 'left')
+    t.insert('1.0', i18n.tr(initial), 'rtl')
     t.bind('<KeyRelease>', lambda e: t.tag_add('rtl', '1.0', 'end'))
     t.bind('<FocusIn>', lambda e: wrap.configure(highlightbackground=C['gold']))
     t.bind('<FocusOut>', lambda e: wrap.configure(highlightbackground=C['border2']))
@@ -1154,6 +1156,14 @@ class SettingsScreen(tk.Frame):
         super().__init__(master, bg=C['canvas'], padx=30, pady=24)
         self.app = app
         label(self, 'الإعدادات', 'title').pack(fill='x')
+        c0 = card(self, pad=18)
+        c0.pack(fill='x', pady=(16, 0))
+        tk.Label(c0, text='لغة الواجهة', font=F['h3'], bg=C['surface'], fg=C['text'], anchor='e').pack(fill='x')
+        r0 = tk.Frame(c0, bg=C['surface'])
+        r0.pack(fill='x', pady=(8, 0))
+        for code, name in i18n.LANGS.items():
+            Pill(r0, name, lambda c=code: app.set_language(c), kind='chip_on' if code == i18n.LANG else 'chip',
+                 padx=14, pady=6).pack(side='right', padx=3)
         c1 = card(self, pad=18)
         c1.pack(fill='x', pady=(16, 0))
         tk.Label(c1, text='مكتبة التصاميم', font=F['h3'], bg=C['surface'], fg=C['text'], anchor='e').pack(fill='x')
@@ -1203,7 +1213,7 @@ class SettingsScreen(tk.Frame):
 # الشريط الجانبي + النافذة
 # ============================================================================
 NAV = [('design', 'صمّم بالكلام', '✦'), ('garments', 'الأزياء الجزائرية', '⚜'), ('image', 'من صورة إلى تطريز', '▣'),
-       ('library', 'مكتبتي', '▤'), ('shapes', 'أشكال وكتابة', '◆')]
+       ('manual', 'تصميم يدوي', '✎'), ('library', 'مكتبتي', '▤'), ('shapes', 'أشكال وكتابة', '◆')]
 
 
 class Sidebar(tk.Frame):
@@ -1215,6 +1225,11 @@ class Sidebar(tk.Frame):
         b.pack(fill='x')
         label(b, 'مصمم التطريز الذكي', 'h2').pack(fill='x')
         label(b, 'DST_AI · يعمل دون إنترنت', 'small', 'muted').pack(fill='x')
+        lr = tk.Frame(b, bg=C['surface'])
+        lr.pack(fill='x', pady=(8, 0))
+        for code, short in (('ar', 'ع'), ('fr', 'FR'), ('en', 'EN')):
+            Pill(lr, short, lambda c=code: app.set_language(c), kind='chip_on' if code == i18n.LANG else 'chip',
+                 padx=8, pady=2, radius=6).pack(side='right', padx=2)
         for key, text, ic in NAV:
             self.items[key] = self._item(key, text, ic)
         bottom = tk.Frame(self, bg=C['surface'], padx=10, pady=14)
@@ -1296,6 +1311,8 @@ class App(tk.Tk):
         self.screens = {'design': DesignScreen(self.stack, self), 'garments': GarmentsScreen(self.stack, self),
                         'image': ImageScreen(self.stack, self), 'library': LibraryScreen(self.stack, self),
                         'settings': SettingsScreen(self.stack, self)}
+        import manual_ui
+        self.screens['manual'] = manual_ui.screen_class(globals())(self.stack, self)
         self.current = None
         self.show('design')
         self.side.set_status('lib', 'المكتبة: أفهرس...', False)
@@ -1334,6 +1351,22 @@ class App(tk.Tk):
                      bordercolor=C['canvas'], arrowsize=0, width=8)
         self.option_add('*TCombobox*Listbox.font', F['body'])
         self.option_add('*TCombobox*Listbox.justify', 'right')
+
+    def set_language(self, code):
+        """حفظ اللغة ثم إعادة تشغيل البرنامج بها (النصوص تُبنى عند الإنشاء)."""
+        if code == i18n.LANG:
+            return
+        self.settings['lang'] = code
+        save_settings(self.settings)
+        msg = {'ar': 'تُطبَّق اللغة بعد إعادة تشغيل البرنامج. أعيد تشغيله الآن؟',
+               'fr': 'La langue s’applique au redémarrage. Redémarrer maintenant ?',
+               'en': 'The language applies after a restart. Restart now?'}[code]
+        if messagebox.askyesno(i18n.LANGS[code], msg, parent=self):
+            exe = sys.executable
+            if os.path.basename(exe).lower() == 'python.exe' and os.path.exists(exe[:-10] + 'pythonw.exe'):
+                exe = exe[:-10] + 'pythonw.exe'
+            subprocess.Popen([exe, os.path.join(HERE, 'app.py')], cwd=HERE)
+            self.destroy()
 
     def _brain_status(self):
         s = brain.status()
@@ -1386,4 +1419,5 @@ class App(tk.Tk):
 
 
 if __name__ == '__main__':
+    i18n.install(load_settings().get('lang', 'ar'))
     App().mainloop()
