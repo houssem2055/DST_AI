@@ -18,7 +18,7 @@ import tempfile
 import numpy as np
 from scipy import ndimage
 
-import embroidery_engine as eng
+from dst_ai.engine import embroidery_engine as eng
 
 
 # ----------------------------------------------------------------------------
@@ -199,7 +199,7 @@ def signed_area(P):
 # ----------------------------------------------------------------------------
 def image_to_pattern(rgb, width_mm, ncolors=3, fabric='woven', density='normal', outline=False,
                      min_area=4.0):
-    import designer as dz
+    from dst_ai.design import designer as dz
     if not ncolors:   # تلقائي: نستعمل الألوان الرئيسية فقط ونلحق ألوان الحواف بأقربها
         _, C = auto_colors(rgb)
         lab0, _ = quantize(rgb, 1)

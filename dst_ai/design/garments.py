@@ -8,7 +8,7 @@
 import os
 import random
 
-import designer as dz
+from dst_ai.design import designer as dz
 
 G = {
     # ---------------- الشرق ----------------
@@ -212,8 +212,8 @@ def pick_set(lib, gk, seed=None):
 
 def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None, set_id=None):
     """يعيد (pattern, summary, name, meta)."""
-    import geometric
-    import karakou as K
+    from dst_ai.design import geometric
+    from dst_ai.design import karakou as K
     g = G[gk]
     pk = pk or next(iter(g['pieces']))
     p = g['pieces'][pk]

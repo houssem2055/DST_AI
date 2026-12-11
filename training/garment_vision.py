@@ -22,7 +22,7 @@ TH, GR = 72, 24
 
 
 def _one(path):
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     try:
         p = eng.read_dst_fast(path)
         x0, y0, x1, y1 = p.bounds()

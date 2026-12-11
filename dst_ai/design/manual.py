@@ -19,7 +19,7 @@ import math
 
 import numpy as np
 
-import embroidery_engine as eng
+from dst_ai.engine import embroidery_engine as eng
 
 PROJECT_EXT = '.dstai'
 DEFAULTS = {
@@ -47,7 +47,7 @@ def new_obj(kind, rings, color='#C9A227', name=None, **p):
 # ----------------------------------------------------------------------------
 def shape(kind, cx, cy, w, h=None, style='fill', color='#C9A227', points=5, **p):
     """شكل جاهز (قلب، نجمة، دائرة…) — style: fill | satin (إطار ساتان) | run (إطار جري)."""
-    import designer as dz
+    from dst_ai.design import designer as dz
     rings = dz.shape_rings(kind, points=points)
     x0, y0, x1, y1 = eng.rings_bbox(rings)
     h = h or w * (y1 - y0) / max(x1 - x0, 1e-9)
@@ -60,7 +60,7 @@ def shape(kind, cx, cy, w, h=None, style='fill', color='#C9A227', points=5, **p)
 
 
 def text(t, cx, cy, height, font='Arial', bold=True, color='#C9A227', style='fill', **p):
-    import designer as dz
+    from dst_ai.design import designer as dz
     rings = dz.text_rings(t, font=font, bold=bold)
     rings = [[(cx + x * height, cy + y * height) for x, y in r] for r in rings]
     if style == 'fill':
@@ -286,7 +286,7 @@ def to_stitches(o):
 def _path(r, smooth):
     pts = [tuple(p) for p in r]
     if smooth and len(pts) >= 3:
-        import composer
+        from dst_ai.design import composer
         pts = [tuple(p) for p in composer.spline(pts, step=0.8)]
     return pts
 
@@ -306,7 +306,7 @@ def emit(pat, o, fabric_pull=0.0):
             for q in seq:
                 pat.stitch(*q)
     elif t == 'satin':
-        import composer
+        from dst_ai.design import composer
         w0 = p['width'] + 2 * fabric_pull
         w1 = (p.get('width_end') or p['width']) + 2 * fabric_pull
         for r in o['rings']:
@@ -382,7 +382,7 @@ def save(pat, path):
     if low.endswith('.dst'):
         eng.write_dst(pat, path)
     elif low.endswith('.emb'):
-        import wilcom
+        from dst_ai.engine import wilcom
         wilcom.save_emb(pat, path)
     else:
         eng.write_other_format(pat, path)

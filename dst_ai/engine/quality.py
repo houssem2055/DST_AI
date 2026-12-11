@@ -10,14 +10,14 @@
 """
 import numpy as np
 
-import rules as R
+from dst_ai.engine import rules as R
 
 PASS = 65
 SYMMETRIC_PARTS = {'neck', 'sleeve', 'back', 'dfara', 'trousers', 'strip'}
 
 
 def _raster(pat, cell=1.0):
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     K, X, Y = eng.cmd_arrays(pat)
     P = np.column_stack([X[K == 0], Y[K == 0]])
     if len(P) == 0:
@@ -30,7 +30,7 @@ def _raster(pat, cell=1.0):
 
 
 def broken_pieces(pat, ppm=2.0, min_px=40):
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     from scipy import ndimage
     x0, y0, x1, y1 = pat.bounds()
     W, H = int((x1 - x0) * ppm) + 10, int((y1 - y0) * ppm) + 10

@@ -1,4 +1,4 @@
-"""قواعد كل لباس × قطعة (أرقام فقط، بلا تصاميم) من cache/garment_labels.json → garment_rules.json (يُرفع مع البرنامج).
+"""قواعد كل لباس × قطعة (أرقام فقط، بلا تصاميم) من cache/garment_labels.json → data/garment_rules.json (يُرفع مع البرنامج).
 
     python training/garment_rules.py
 """
@@ -28,7 +28,7 @@ def main():
             'count': len(rs), 'w_mm': [a('w', 25), a('w'), a('w', 75)], 'h_mm': [a('h', 25), a('h'), a('h', 75)],
             'colors': a('colors'), 'geo': a('geo'), 'satin': a('satin'), 'curv': a('curv'), 'sym': a('sym'),
             'density': a('density')}
-    out = os.path.join(ROOT, 'garment_rules.json')
+    out = os.path.join(ROOT, 'data', 'garment_rules.json')
     json.dump(rules, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print('wrote', out, {f: sorted(v) for f, v in rules.items()})
 

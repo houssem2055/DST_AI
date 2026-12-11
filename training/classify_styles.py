@@ -23,8 +23,8 @@ from multiprocessing import Pool, cpu_count
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import numpy as np                  # noqa: E402
-import embroidery_engine as eng     # noqa: E402
-import library as L                 # noqa: E402
+from dst_ai.engine import embroidery_engine as eng  # noqa: E402
+from dst_ai.data import library as L  # noqa: E402
 
 THUMB = 220
 PART_AR = L.PART_AR

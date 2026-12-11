@@ -15,7 +15,7 @@ import sys
 
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from dst_ai import ROOT as HERE  # noqa: E402
 REF_PATH = os.path.join(HERE, 'cache', 'motif_ref.npz')
 KINDS = ['flower', 'leaf', 'swirl', 'dot', 'cluster']
 K_NN = 10
@@ -70,7 +70,7 @@ def features(pieces):
 
 
 def _library_motifs():
-    import library as L
+    from dst_ai.data import library as L
     root = os.path.dirname(HERE)
     return L.Library(root).build().motifs
 
@@ -171,7 +171,7 @@ def selftest():
 
 
 def filter_bank(src, dst=None):
-    import motifgen as MG
+    from dst_ai.ai import motifgen as MG
     z = np.load(src)
     co, po, pc, mo = z['coords'], z['piece_off'], z['piece_col'], z['motif_off']
     keep, stats = [], {k: [0, 0] for k in KINDS}

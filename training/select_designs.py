@@ -23,8 +23,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import numpy as np                      # noqa: E402
-import embroidery_engine as eng         # noqa: E402
-import rules as R                       # noqa: E402
+from dst_ai.engine import embroidery_engine as eng  # noqa: E402
+from dst_ai.engine import rules as R  # noqa: E402
 
 LIMITS = {'short': 3.0, 'jump': 2.0, 'diag': 2.0, 'tie': 1.0, 'trims': 3.0}
 PATTERNS = {'short': 'أقصر من', 'jump': 'قفزة أطول', 'diag': 'مائلة', 'tie': 'بدون غرز ربط'}

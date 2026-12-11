@@ -8,9 +8,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import numpy as np                 # noqa: E402
-import embroidery_engine as eng    # noqa: E402
-import manual as M                 # noqa: E402
-import rules as R                  # noqa: E402
+from dst_ai.engine import embroidery_engine as eng  # noqa: E402
+from dst_ai.design import manual as M  # noqa: E402
+from dst_ai.engine import rules as R  # noqa: E402
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix='manual_test_')
 os.makedirs(OUT, exist_ok=True)
@@ -126,7 +126,7 @@ check('تحويل إلى غرز ثابتة', st['type'] == 'stitches' and M.stat
 
 # 5) زخارف المكتبة واستيراد ملف موجود
 try:
-    import library as L
+    from dst_ai.data import library as L
     root = os.path.dirname(os.path.dirname(HERE))
     lib = L.Library(root).load_cached() if hasattr(L.Library(root), 'load_cached') else None
 except Exception:
@@ -156,7 +156,7 @@ check('دمج الألوان يقلل تغييرات اللون', len(p_merged.c
 ok, errs = machine_ok(p_merged)
 st = M.stats(p_merged)
 check('فحص الماكينة للتصميم الكامل', ok, '%d غرزة، %s دقيقة' % (st['stitches'], st['minutes']))
-import precision  # noqa: E402
+from dst_ai.engine import precision  # noqa: E402
 for ext in ('dst', 'pes', 'jef', 'exp', 'vp3'):
     path = os.path.join(OUT, 'manual_test.' + ext)
     try:
@@ -170,7 +170,7 @@ for ext in ('dst', 'pes', 'jef', 'exp', 'vp3'):
     except Exception as ex:
         check('حفظ %s' % ext.upper(), False, str(ex))
 try:
-    import wilcom
+    from dst_ai.engine import wilcom
     if wilcom.available():
         path = os.path.join(OUT, 'manual_test.emb')
         M.save(p_merged, path)

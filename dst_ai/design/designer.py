@@ -10,7 +10,7 @@ import re
 import sys
 import urllib.request
 
-import embroidery_engine as eng
+from dst_ai.engine import embroidery_engine as eng
 
 # ============================================================================
 # 1) القواميس
@@ -117,7 +117,7 @@ POST_COLOR = set()   # ألوان تأتي بعد الاسم (فرنسي/إسب�
 
 def _merge_lexicon():
     """إضافة اللغات واللهجات من lexicon.py"""
-    import lexicon as LX
+    from dst_ai.ai import lexicon as LX
     for k, ws in LX.SHAPES.items():
         for w in ws:
             SHAPES.setdefault(norm(w), k)
@@ -768,7 +768,7 @@ DENS_FACTOR = {'light': 1.15, 'normal': 1.0, 'dense': 0.85}
 
 
 def fabric_params(fabric='woven', density='normal'):
-    import rules
+    from dst_ai.engine import rules
     f = rules.FABRICS.get(fabric, rules.FABRICS['woven'])
     return f['spacing'] * DENS_FACTOR.get(density, 1.0), f['stitch'], f['pull'], f['underlay']
 
@@ -807,5 +807,5 @@ def build_pattern(spec, font='Arial', density='normal', fabric='woven'):
 # ============================================================================
 def image_pattern(pixels_rgb, width_mm, ncolors=3, density='normal', fabric='woven', outline=False):
     """تحويل صورة إلى تطريز — التنفيذ الكامل في digitize.py"""
-    import digitize
+    from dst_ai.design import digitize
     return digitize.image_to_pattern(pixels_rgb, width_mm, ncolors, fabric=fabric, density=density, outline=outline)

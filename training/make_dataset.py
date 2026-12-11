@@ -319,7 +319,7 @@ ARABIC_LANGS = ('msa', 'dz', 'eg', 'gulf')
 
 
 def gen_garment(lang):
-    import garments as GM
+    from dst_ai.design import garments as GM
     gk = random.choice([k for k in GM.G if k != 'karakou'])     # الكاراكو له وضع خاص (karakou)
     g = GM.G[gk]
     ar = [w for w in g['words'] if not w.isascii()]

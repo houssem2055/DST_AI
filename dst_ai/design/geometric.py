@@ -8,7 +8,7 @@
 import math
 import random
 
-import embroidery_engine as eng
+from dst_ai.engine import embroidery_engine as eng
 
 # لوحات ألوان تقليدية (تقريبية)
 PALETTES = {
@@ -186,7 +186,7 @@ def panel_objects(W, H, style='tuareg', seed=None, rows=None):
 
 
 def build(objs, fabric='woven', density='normal'):
-    import designer as dz
+    from dst_ai.design import designer as dz
     spacing, stitch, pull, underlay = dz.fabric_params(fabric, density)
     pat = eng.Pattern()
     order = []

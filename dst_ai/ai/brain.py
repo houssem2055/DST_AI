@@ -9,9 +9,9 @@
 import json
 import urllib.request
 
-import designer as dz
-import karakou as K
-import rules as R
+from dst_ai.design import designer as dz
+from dst_ai.design import karakou as K
+from dst_ai.engine import rules as R
 
 OLLAMA = 'http://127.0.0.1:11434'
 # نماذج مقترحة حسب قوة الجهاز (بدون كرت NVIDIA: 3–4 مليار معامل هي الأنسب)
@@ -83,7 +83,7 @@ def _family(f):
         return None
     f = FAMILY_ALIASES.get(f.lower().strip(), f.lower().strip())
     try:
-        import library
+        from dst_ai.data import library
         ok = set(library.FAMILY_AR) - {'logo'}
     except Exception:
         ok = {'karakou', 'gandoura', 'kabyle', 'robe', 'caftan', 'chaoui'}
@@ -140,7 +140,7 @@ def _from_llm(j):
 def understand(text, use_llm=True, model=None):
     """يعيد dict: mode, req|spec, fabric, metallic, how, note"""
     out, note = None, ''
-    import garments
+    from dst_ai.design import garments
     gm = garments.understand(text)
     if gm and gm[0] != 'karakou':          # زي تقليدي من الكتالوج (أدق من النموذج)
         g = garments.G[gm[0]]
@@ -207,7 +207,7 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
     fab = fabric or u['fabric']
     heights = []
     if u['mode'] == 'garment':
-        import garments
+        from dst_ai.design import garments
         if lib is None and garments.G[u['garment']]['pieces'][u['piece'] or next(iter(garments.G[u['garment']]['pieces']))]['how'] in ('library', 'classic'):
             raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
         pat, summary, name, meta = garments.make_piece(lib, u['garment'], u['piece'], seed, text, size_cm)
@@ -235,7 +235,7 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         summary = dz.describe(spec) + ('\n' + '\n'.join(warns) if warns else '')
         words = [e.get('text') or e.get('shape') for e in spec['elements']]
         name = '_'.join(w for w in words if w)[:30] or 'design'
-    import quality
+    from dst_ai.engine import quality
     fixed = R.autofix(pat)
     part = u['req']['part'] if u['mode'] == 'karakou' else ('neck' if u['mode'] == 'garment' else None)
     # نفس حكم karakou.generate: قالب غير متناظر أصلاً (نصف رقبة، symmetry < 0.6) لا يُعاقَب على التناظر
@@ -265,7 +265,7 @@ LMSTUDIO = 'http://127.0.0.1:1234'
 def _settings():
     import os
     try:
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cache', 'settings.json'), encoding='utf-8') as f:
+        with open(os.path.join(__import__('dst_ai').CACHE, 'settings.json'), encoding='utf-8') as f:
             return json.load(f)
     except Exception:
         return {}
@@ -330,7 +330,7 @@ def plan_to_internal(p):
         return None
     mode = p.get('mode')
     if mode == 'garment':
-        import garments
+        from dst_ai.design import garments
         if p.get('garment') not in garments.G:
             return None
         g = garments.G[p['garment']]

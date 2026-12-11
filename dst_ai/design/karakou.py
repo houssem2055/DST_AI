@@ -6,9 +6,9 @@ import os
 import random
 import re
 
-import composer
-import designer as dz
-import library as L
+from dst_ai.design import composer
+from dst_ai.design import designer as dz
+from dst_ai.data import library as L
 
 PART_WORDS = {
     'neck': ['رقبة', 'رقبه', 'رقبا', 'الرقبة', 'col', 'neck', 'rakaba', 'rakba', 'ياقة'],
@@ -36,7 +36,7 @@ GUIDE_WORDS = {dz.norm(w) for w in ['اطار', 'إطار', 'frame', 'guide', '�
 
 
 def _merge_lexicon():
-    import lexicon as LX
+    from dst_ai.ai import lexicon as LX
     for k, ws in LX.PARTS.items():
         for w in ws:
             PART_LOOKUP.setdefault(dz.norm(w), k)
@@ -50,7 +50,7 @@ def _merge_lexicon():
     # نفس مفردات بيانات تدريب «عقل الفهم» (training/make_dataset.py): الدارجة بالحروف اللاتينية وكل اللغات
     try:
         import importlib.util
-        f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'training', 'make_dataset.py')
+        f = os.path.join(__import__('dst_ai').TRAINING, 'make_dataset.py')
         spec = importlib.util.spec_from_file_location('_dst_vocab', f)
         V = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(V)
@@ -251,9 +251,9 @@ def technique_set(req):
 def generate(lib, req, seed=None, progress=None, attempts=4):
     """يولّد عدة محاولات، يقيّم كل واحدة بالحَكَم (quality.py) ويحتفظ بالأفضل.
     الطريقة الافتراضية: القالب المتعلَّم (remix) من تصاميمك؛ وإن لم يتوفر أساس مناسب: المؤلف الإجرائي."""
-    import quality
-    import remix
-    import rules as R
+    from dst_ai.engine import quality
+    from dst_ai.design import remix
+    from dst_ai.engine import rules as R
     fam = req.get('family') or 'karakou'
     rule = L.garment_rule(fam, req['part'])
     if rule and not req.get('width') and not req.get('size'):
@@ -270,7 +270,7 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
         sd = seed + k * 7919
         res, how = None, 'remix'
         if engine == 'new':
-            import generative
+            from dst_ai.design import generative
             how = 'new'
             res = generative.compose(req['part'], width=req['width'], height=req['height'], seed=sd,
                                      density=min(0.65, max(0.45, req['density'] + 0.12)), color=col, accent=acc,

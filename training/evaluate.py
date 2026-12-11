@@ -35,7 +35,7 @@ def internal_to_plan(u):
         dens = {0.30: 'simple', 0.55: 'dense'}.get(r['density'])
         width = r.get('width')
         if width and r.get('size'):
-            import karakou as K
+            from dst_ai.design import karakou as K
             if K.width_for_size(r['part'], r['size']) == width:     # العرض محسوب من المقاس وليس مذكوراً
                 width = None
         fam = r.get('family') if r.get('family') not in ('karakou', None) else None
@@ -95,7 +95,7 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--show', type=int, default=8, help='اطبع أمثلة من الأخطاء')
     a = ap.parse_args()
-    import brain
+    from dst_ai.ai import brain
     rows = [json.loads(l) for l in open(a.file, encoding='utf-8')]
     if a.limit:
         rows = rows[:a.limit]

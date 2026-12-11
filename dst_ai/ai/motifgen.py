@@ -23,7 +23,7 @@ KIND0 = N_DELTA + 5
 SIZE_EDGES = [6, 10, 15, 20, 28, 38, 50]          # مم (أكبر بُعد)
 SIZE0 = KIND0 + len(KINDS)
 VOCAB = SIZE0 + len(SIZE_EDGES) + 1               # 3739
-MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models')
+MODEL_DIR = __import__('dst_ai').MODELS
 MODEL_PATH = os.path.join(MODEL_DIR, 'motifgen.npz')
 BANK_PATH = os.path.join(MODEL_DIR, 'motif_bank.npz')
 
@@ -239,7 +239,7 @@ def _load_bank():
         if os.path.exists(BANK_PATH):
             z = np.load(BANK_PATH)
             co, po, pc, mo = z['coords'], z['piece_off'], z['piece_col'], z['motif_off']
-            import motif_judge as MJ
+            from dst_ai.ai import motif_judge as MJ
             dropped = 0
             for i, k in enumerate(z['kind']):
                 pcs = [(int(pc[j]), co[po[j]:po[j + 1]].astype(np.float64)) for j in range(mo[i], mo[i + 1])]
@@ -284,7 +284,7 @@ def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.75, fresh=
         return None
     prompt = [BOS, KIND0 + KINDS.index(kind), size_token(size_mm)]
     best = None
-    import motif_judge as MJ
+    from dst_ai.ai import motif_judge as MJ
     for toks in model.sample(prompt, n=n, temperature=temperature, rng=rng):
         pcs = detokenize(toks)
         sc, _ = score_motif(pcs, size_mm)
