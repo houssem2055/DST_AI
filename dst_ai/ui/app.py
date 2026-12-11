@@ -38,7 +38,7 @@ except Exception:
     HAS_PE = False
 
 SETTINGS = os.path.join(HERE, 'cache', 'settings.json')
-PREVIEW_CACHE = os.path.join(HERE, 'cache', 'garment_previews')
+PREVIEW_CACHE = os.path.join(HERE, 'cache', 'garment_previews2')   # 2: تتجدد بعد تغيير المولّد (الأولى كانت قديمة)
 
 # ----------------------------------------------------------------------------
 # نظام التصميم (نفس متغيرات Figma)
@@ -794,6 +794,9 @@ class GarmentsScreen(tk.Frame):
         self.set_btn = Pill(head, 'ولّد كل قطع الزي المختار', self.make_set, kind='secondary', icon='✦')
         self.set_btn.pack(side='left', anchor='n')
         self.set_btn.set(enabled=False)
+        self.new = tk.BooleanVar(value=bool(app.settings.get('garment_new', True)))
+        ttk.Checkbutton(head, text='تصميم جديد كلياً (ليس من ملفاتي)', variable=self.new, command=self._mode,
+                        style='Canvas.TCheckbutton').pack(side='left', anchor='n', padx=14, pady=8)
         t = tk.Frame(head, bg=C['canvas'])
         t.pack(side='right')
         label(t, 'الأزياء التقليدية الجزائرية', 'title').pack(fill='x')
@@ -880,10 +883,17 @@ class GarmentsScreen(tk.Frame):
         self.selbar.pack(fill='x', padx=30, pady=(12, 0), before=self.sc)
         self.set_btn.set(enabled=True)
 
+    def _mode(self):
+        self.app.settings['garment_new'] = bool(self.new.get())
+        save_settings(self.app.settings)
+        if self.app.lib is not None:
+            self.library_ready(self.app.lib)             # معاينات البطاقات بنفس الطريقة
+
     def design_piece(self, pk):
         g = GM.G[self.sel]
         self.app.show('design')
-        self.app.screens['design'].run_text('%s %s' % (g['pieces'][pk]['ar'], g['ar']))
+        self.app.screens['design'].run_text('%s %s%s' % (g['pieces'][pk]['ar'], g['ar'],
+                                                       ' جديد كلياً' if self.new.get() else ''))
 
     def make_set(self):
         if not self.sel:
@@ -901,9 +911,10 @@ class GarmentsScreen(tk.Frame):
             done, err = [], None
             try:
                 sid = GM.pick_set(lib, gk)
+                new = bool(self.new.get())
                 for i, pk in enumerate(GM.G[gk]['pieces']):
                     self.after(0, self.app.set_status, '⏳ %s: القطعة %d من %d' % (GM.G[gk]['ar'], i + 1, len(GM.G[gk]['pieces'])))
-                    pat, s, name, meta = GM.make_piece(lib, gk, pk, None, GM.G[gk]['ar'], set_id=sid)
+                    pat, s, name, meta = GM.make_piece(lib, gk, pk, None, GM.G[gk]['ar'], set_id=sid, new=new)
                     R.autofix(pat)
                     from dst_ai.cli import dst_cli
                     path = dst_cli.save(pat, os.path.join(d, name + '.dst'))   # مع فحص الدقة
@@ -927,15 +938,17 @@ class GarmentsScreen(tk.Frame):
 
     def library_ready(self, lib):
         """معاينات البطاقات: من الذاكرة إن وُجدت، وإلا تُولَّد في الخلفية مرة واحدة."""
-        os.makedirs(PREVIEW_CACHE, exist_ok=True)
+        new = bool(self.new.get())
+        cdir = PREVIEW_CACHE + ('_new' if new else '')
+        os.makedirs(cdir, exist_ok=True)
 
         def work():
             for gk in GM.G:
-                path = os.path.join(PREVIEW_CACHE, gk + '.png')
+                path = os.path.join(cdir, gk + '.png')
                 if not os.path.exists(path):
                     try:
                         pk = next(iter(GM.G[gk]['pieces']))
-                        pat, s, n, meta = GM.make_piece(lib, gk, pk, 11, GM.G[gk]['ar'])
+                        pat, s, n, meta = GM.make_piece(lib, gk, pk, 11, GM.G[gk]['ar'], new=new)
                         R.autofix(pat)
                         data = pattern_photo(pat, self.CARD_W, self.SW_H, GARMENT_BG.get(gk, C['velvet']), pad=8)
                         with open(path, 'wb') as f:
@@ -1342,6 +1355,8 @@ class App(tk.Tk):
                      arrowcolor=C['burg'], padding=4)
         st.configure('TEntry', fieldbackground=C['surface'], bordercolor=C['border2'], padding=4)
         st.configure('Sunken.TCheckbutton', background=C['sunken'])
+        st.configure('Canvas.TCheckbutton', background=C['canvas'], font=F['body'])
+        st.map('Canvas.TCheckbutton', background=[('active', C['canvas'])])
         st.map('Sunken.TCheckbutton', background=[('active', C['sunken'])])
         st.configure('Treeview', background=C['surface'], fieldbackground=C['surface'], rowheight=28, font=F['small'],
                      bordercolor=C['border'])

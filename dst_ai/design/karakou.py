@@ -258,6 +258,8 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
     rule = L.garment_rule(fam, req['part'])
     if rule and not req.get('width') and not req.get('size'):
         req['width'] = rule['w_mm'][1]          # العرض المعتاد لهذه القطعة في هذا اللباس (من ملفاتك)
+        if req.get('engine') == 'new' and fam != 'karakou' and req['part'] == 'neck' and not req.get('height'):
+            req['height'] = rule['h_mm'][1]     # صدر القندورة أطول من رقبة الكاراكو
     col =dz.COLORS[req['color']][0] if req.get('color') else '#b91c1c'
     acc = dz.COLORS[req['accent']][0] if req.get('accent') else None
     engine = req.get('engine', 'remix')

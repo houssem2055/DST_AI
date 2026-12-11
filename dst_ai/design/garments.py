@@ -210,8 +210,8 @@ def pick_set(lib, gk, seed=None):
     return random.Random(seed).choice(ids) if ids else None
 
 
-def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None, set_id=None):
-    """يعيد (pattern, summary, name, meta)."""
+def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None, set_id=None, new=False):
+    """يعيد (pattern, summary, name, meta). new=True: تصميم جديد كلياً (generative.py) بدل القالب من ملفاتك."""
     from dst_ai.design import geometric
     from dst_ai.design import karakou as K
     g = G[gk]
@@ -242,7 +242,9 @@ def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None, set_id=None)
             req['technique'] = g['technique']
         req['family'] = g.get('family')          # قوالب نفس اللباس أولاً + مقاساته المعتادة (garment_rules.json)
         req['set'] = set_id
-        if how == 'classic':
+        if new or req.get('engine') == 'new':
+            req['engine'] = 'new'                # لا قالب ولا زخرفة من ملفاتك
+        elif how == 'classic':
             req['engine'] = 'classic'
             req['width'], req['height'] = p['size']
         if width_cm:
