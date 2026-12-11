@@ -426,7 +426,7 @@ def compose(part='neck', width=None, height=None, seed=None, density=0.55, color
     borders = []
     for kind, pts, w in solids:
         if kind == 'satin' and part_t == 'neck':
-            borders.append((pts, False, rng.uniform(10, 14)))
+            borders.append((pts, False, rng.uniform(16, 20)))   # مكان للأوراق على الجهتين
     if part_t != 'strip':
         borders.append((np.vstack([region[0], region[0][:1]]), True, max(9.0, min(18.0, 0.05 * min(W, H)))))
     for pts, closed, d in borders:
