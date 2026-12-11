@@ -97,7 +97,10 @@ def save_settings(s):
 
 
 def pattern_from_dst(path):
-    """قراءة ملف تطريز للمعاينة: DST بالقارئ السريع، والصيغ الأخرى عبر pyembroidery."""
+    """قراءة ملف تطريز للمعاينة: DST بالقارئ السريع، EMB عبر محرك Wilcom المحلي، والصيغ الأخرى عبر pyembroidery."""
+    if path.lower().endswith('.emb'):
+        import wilcom
+        return wilcom.load(path)
     if path.lower().endswith('.dst'):
         try:
             return eng.read_dst_fast(path)
@@ -424,17 +427,32 @@ class Preview(tk.Frame):
             return None
         return filedialog.asksaveasfilename(defaultextension=ext, initialfile=self.name + ext, filetypes=types)
 
+    def _write(self, p):
+        """نفس حفظ سطر الأوامر: فحص الدقة بعد القراءة من القرص + EMB حقيقي عبر Wilcom المحلي."""
+        import dst_cli
+        p = dst_cli.save(self.pattern, p)
+        msg = dst_cli.PRECISION.get(p, {}).get('message', '')
+        if p in dst_cli.EMB_NOTE:
+            msg += '\n⚠ ' + dst_cli.EMB_NOTE[p]
+        return p, msg
+
     def save_dst(self):
-        p = self._ask('.dst', [('Tajima DST', '*.dst')])
+        import wilcom
+        types = [('Tajima DST', '*.dst')] + ([('Wilcom EMB', '*.emb')] if wilcom.available() else [])
+        p = self._ask('.dst', types)
         if not p:
             return
-        eng.write_dst(self.pattern, p, label=self.name)
+        try:
+            p, msg = self._write(p)
+        except Exception as ex:
+            messagebox.showerror('خطأ', str(ex))
+            return
         names = {v[0]: v[1] for v in dz.COLORS.values()}
         with open(os.path.splitext(p)[0] + '_الألوان.txt', 'w', encoding='utf-8') as f:
             f.write('ترتيب ألوان الخيوط لهذا التصميم:\n')
             for i, c in enumerate(self.pattern.colors, 1):
                 f.write('%d) %s  %s\n' % (i, names.get(c, 'خيط الإرشاد' if c == '#c9a227' else ''), c))
-        messagebox.showinfo('تم الحفظ', 'تم حفظ الملف:\n%s\n\nوحفظت معه ملف ترتيب ألوان الخيوط.' % p)
+        messagebox.showinfo('تم الحفظ', 'تم حفظ الملف:\n%s\n\nوحفظت معه ملف ترتيب ألوان الخيوط.\n\n%s' % (p, msg))
 
     def save_other(self):
         if not HAS_PE:
@@ -444,8 +462,8 @@ class Preview(tk.Frame):
                                ('Husqvarna VP3', '*.vp3'), ('Pfaff PEC', '*.pec')])
         if p:
             try:
-                eng.write_other_format(self.pattern, p)
-                messagebox.showinfo('تم الحفظ', 'تم حفظ الملف:\n' + p)
+                p, msg = self._write(p)
+                messagebox.showinfo('تم الحفظ', 'تم حفظ الملف:\n' + p + '\n\n' + msg)
             except Exception as ex:
                 messagebox.showerror('خطأ', str(ex))
 
@@ -885,8 +903,10 @@ class GarmentsScreen(tk.Frame):
                     self.after(0, self.app.set_status, '⏳ %s: القطعة %d من %d' % (GM.G[gk]['ar'], i + 1, len(GM.G[gk]['pieces'])))
                     pat, s, name, meta = GM.make_piece(lib, gk, pk, None, GM.G[gk]['ar'], set_id=sid)
                     R.autofix(pat)
-                    path = os.path.join(d, name + '.dst')
-                    eng.write_dst(pat, path, label=name)
+                    import dst_cli
+                    path = dst_cli.save(pat, os.path.join(d, name + '.dst'))   # مع فحص الدقة
+                    if dst_cli.PRECISION.get(path, {}).get('ok') is False:
+                        raise IOError(dst_cli.PRECISION[path]['message'])
                     pat.bg = GARMENT_BG.get(gk)
                     eng.render_png(pat, os.path.splitext(path)[0] + '.png', px_per_mm=4)
                     done.append(name)

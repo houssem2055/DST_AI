@@ -79,13 +79,30 @@ def save(pat, path, name):
         path = os.path.join(path, name + '.dst')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     ext = os.path.splitext(path)[1].lower()
-    if ext == '.emb':
-        raise ValueError('EMB (Wilcom) is a closed proprietary format and cannot be written. Use .dst and open it in Wilcom.')
-    if ext == '.dst':
-        eng.write_dst(pat, path, label=name)
-    else:
-        eng.write_other_format(pat, path)
+    import wilcom
+    if ext == '.emb' and not wilcom.available():   # بدون Wilcom لا يُكتب EMB: DST بنفس الاسم
+        path, ext = os.path.splitext(path)[0] + '.dst', '.dst'
+        EMB_NOTE[path] = ('Wilcom is not installed, so EMB cannot be written: saved as DST with the same name. '
+                          'Open it in Wilcom, then File > Save As > EMB.')
+    import precision
+    for _ in range(2):       # فحص الدقة بعد الكتابة (قراءة من القرص)، وإعادة الكتابة مرة عند الخطأ
+        if ext == '.dst':
+            eng.write_dst(pat, path, label=name)
+        elif ext == '.emb':  # EMB حقيقي عبر محرك Wilcom المحلي (wilcom.py)
+            if not wilcom.save_emb(pat, path, name).get('ok'):
+                path, ext = os.path.splitext(path)[0] + '.dst', '.dst'
+                EMB_NOTE[path] = 'Wilcom could not write EMB: saved as DST with the same name.'
+                eng.write_dst(pat, path, label=name)
+        else:
+            eng.write_other_format(pat, path)
+        PRECISION[path] = precision.verify_safe(pat, path)
+        if PRECISION[path].get('ok') is not False:
+            break
     return path
+
+
+PRECISION = {}
+EMB_NOTE = {}
 
 
 def check_dict(chk):
@@ -106,7 +123,8 @@ def t_design(a):
         return {'ok': False, 'error': summary}, None
     path = save(pat, a.get('output_path'), name)
     return {'ok': True, 'file': path, 'mode': info['mode'], 'seed': info.get('seed'), 'understood_by': info['how'],
-            'summary': summary, 'verdict': info.get('verdict'), 'check': check_dict(info['check']), **stats(pat)}, pat
+            'summary': summary + '\n' + PRECISION.get(path, {}).get('message', ''), 'precision': PRECISION.get(path),
+            'note': EMB_NOTE.get(path), 'verdict': info.get('verdict'), 'check': check_dict(info['check']), **stats(pat)}, pat
 
 
 def t_image(a):
@@ -119,7 +137,7 @@ def t_image(a):
     chk = R.check(pat, fabric=a.get('fabric', 'woven'))
     name = os.path.splitext(os.path.basename(a['image_path']))[0]
     path = save(pat, a.get('output_path'), name)
-    return {'ok': True, 'file': path, 'autofixed_stitches': fixed, 'check': check_dict(chk), **stats(pat)}, pat
+    return {'ok': True, 'file': path, 'autofixed_stitches': fixed, 'check': check_dict(chk), 'precision': PRECISION.get(path), **stats(pat)}, pat
 
 
 def t_search(a):
@@ -170,7 +188,8 @@ def t_garment(a):
         eng.render_png(pat, os.path.splitext(path)[0] + '.png', px_per_mm=2, max_px=1600)
         files.append({'piece': garments.G[gk]['pieces'][pk]['ar'], 'file': path, 'png': os.path.splitext(path)[0] + '.png',
                       'stitches': pat.stitch_count(), 'score': ev['score'], 'ok': ev['ok'], 'seed': meta.get('seed'),
-                      'issues': [m for l, m in ev['check']['issues'] if l != 'info'][:3]})
+                      'issues': [m for l, m in ev['check']['issues'] if l != 'info'][:3],
+                      'precision': PRECISION.get(path, {}).get('message')})
     return {'ok': True, 'garment': garments.G[gk]['ar'], 'folder': folder, 'files': files}, None
 
 

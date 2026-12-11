@@ -92,9 +92,18 @@ print(sum(p.numel() for p in model.parameters()) / 1e6, "M params")
 ''')
 code('''
 # 3) Train (augmented: random rotation, mirror, ±12% scale every time a motif is used)
-def batch(idx_pool, aug=True):
+# balanced by kind: flowers are only ~9% of the library and clusters ~1%, so pick each kind with a fixed share
+KIND_SHARE = {"flower": 0.30, "leaf": 0.22, "swirl": 0.25, "dot": 0.15, "cluster": 0.08}
+def kind_probs(idx_pool):
+    cnt = np.bincount(kind[idx_pool], minlength=len(M.KINDS)).astype(float)
+    share = np.array([KIND_SHARE[k] if cnt[j] else 0.0 for j, k in enumerate(M.KINDS)])
+    w = share[kind[idx_pool]] / np.maximum(cnt[kind[idx_pool]], 1)
+    return w / w.sum()
+train_p = kind_probs(train_idx)
+print("training share per kind:", {k: round(float(train_p[kind[train_idx] == j].sum()), 2) for j, k in enumerate(M.KINDS)})
+def batch(idx_pool, aug=True, p=None):
     seqs = []
-    for i in rng.choice(idx_pool, BATCH):
+    for i in rng.choice(idx_pool, BATCH, p=p):
         pcs = motif(i)
         if aug: pcs = M.augment(pcs, rng)
         t = M.tokenize(pcs, M.KINDS[kind[i]], float(size[i].max()))[:N_CTX + 1]
@@ -113,7 +122,7 @@ def loss_of(x, y):
     return F.cross_entropy(lg.float().reshape(-1, M.VOCAB), y.reshape(-1), ignore_index=M.PAD)
 best = 1e9
 for it in range(1, MAX_ITERS + 1):
-    model.train(); x, y = batch(train_idx)
+    model.train(); x, y = batch(train_idx, p=train_p)
     loss = loss_of(x, y)
     opt.zero_grad(set_to_none=True); scaler.scale(loss).backward()
     scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

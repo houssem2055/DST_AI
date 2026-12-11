@@ -21,7 +21,7 @@ REPLACEABLE = ('flower', 'leaf', 'dot')
 _cache = {}
 
 
-CDIR = os.path.join(L.HERE, 'cache', 'remix')
+CDIR = os.path.join(L.HERE, 'cache', 'remix2')   # remix2: تحليل يُبقي غرزة الحد (library.analyze)
 QFILE = os.path.join(CDIR, 'quality.json')
 
 
@@ -311,5 +311,5 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
     if abs(k - 1) > 0.01:
         k = max(0.6, min(1.6, k))
         objs = [([s * k for s in segs], col) for segs, col in objs]
-    pat = composer.build(objs, color, guides)
+    pat = composer.build(objs, color, guides, min_stitch=None if tech == 'fetla' else 2.0)
     return pat, {'base': base['name'], 'technique': tech, 'family': base.get('family'), 'set': base.get('set'), 'W': w0 * k, 'H': h0 * k, 'scale': k, 'symmetry': round(sym, 2), **stats}

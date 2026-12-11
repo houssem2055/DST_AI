@@ -453,7 +453,174 @@ def compose(lib, part='neck', width=None, height=None, seed=None, density=0.45, 
     return build(objs, color, guides), {'W': W, 'H': H, 'repeat': repeat, 'coverage': cv.coverage()}
 
 
-def build(objs, main_color, guides=True, hop_max=6.0):
+def merge_short(s, min_len=2.0, tol=0.25):
+    """يدمج الغرز القصيرة في الأجزاء المستقيمة تقريباً: تُحذف النقطة إن كانت أقرب من min_len للنقطة السابقة
+    وتنحرف أقل من tol مم عن الخط الواصل بين السابقة والتالية (الشكل لا يتغير، الساتان والزوايا تبقى)."""
+    if len(s) < 3:
+        return s
+    out = [s[0]]
+    for i in range(1, len(s) - 1):
+        a, q, b = out[-1], s[i], s[i + 1]
+        if np.hypot(*(q - a)) < min_len:
+            ab = b - a
+            n = np.hypot(*ab)
+            dev = abs(ab[0] * (q - a)[1] - ab[1] * (q - a)[0]) / n if n > 1e-9 else np.hypot(*(q - a))
+            if dev < tol and n < 7.0:       # لا نصنع غرزة أطول من 7 مم
+                continue
+        out.append(q)
+    out.append(s[-1])
+    return np.array(out)
+
+
+def drop_crumbs(segs, ppm=2.0, min_px=40):
+    """يحذف القطع الصغيرة المعزولة (< ≈10 مم²) — نفس مقياس الحَكَم (quality.broken_pieces):
+    ملفات المستخدم الأصلية فيها 0 منها، وهي بقايا زخارف مقطوعة عند حافة القالب أو خلية التبديل."""
+    if len(segs) < 2:
+        return segs
+    from scipy import ndimage
+    P = np.vstack(segs)
+    lo, hi = P.min(0), P.max(0)
+    W, H = int((hi[0] - lo[0]) * ppm) + 4, int((hi[1] - lo[1]) * ppm) + 4
+    if W * H > 25_000_000:
+        k = (W * H / 25_000_000) ** 0.5
+        ppm, min_px = ppm / k, max(8, int(min_px / k / k))
+        W, H = int((hi[0] - lo[0]) * ppm) + 4, int((hi[1] - lo[1]) * ppm) + 4
+    # نجرّب 4 إزاحات للشبكة: قطعة تلمس جارتها بنصف بكسل قد تُعدّ منفصلة عند الحَكَم حسب التقريب
+    xs, ys, firsts = [], [], []
+    k0 = 0
+    for s in segs:
+        d = np.hypot(*np.diff(s, axis=0).T)
+        t = np.concatenate([[0.0], np.cumsum(d)])
+        u = np.linspace(0, t[-1], max(2, int(t[-1] * ppm * 1.5) + 2))
+        xs.append((np.interp(u, t, s[:, 0]) - lo[0]) * ppm + 1)
+        ys.append((np.interp(u, t, s[:, 1]) - lo[1]) * ppm + 1)
+        firsts.append(k0)
+        k0 += len(u)
+    X, Y, firsts = np.concatenate(xs), np.concatenate(ys), np.array(firsts)
+    small = np.zeros(len(segs), bool)
+    for ox, oy in ((0, 0), (0.5, 0), (0, 0.5), (0.5, 0.5)):
+        m = np.zeros((H + 1, W + 1), bool)
+        px, py = (X + ox).astype(np.int64), (Y + oy).astype(np.int64)
+        m[py, px] = True
+        lab, n = ndimage.label(m, structure=np.ones((3, 3)))
+        sz = np.bincount(lab.ravel(), minlength=n + 1)
+        small |= sz[lab[py[firsts], px[firsts]]] < min_px
+    return [s for s, f in zip(segs, small) if not f]
+
+
+def sew_connected(pat, segs, cur, join=1.0, bridge=None, max_travel=150.0, spacing=0.9, direct=2.0):
+    """يخيط المقاطع كمسار شبه متصل (مثل ملفات المستخدم: الفتلة الأصلية مسار واحد، وبين الزخارف المنفصلة
+    غرز مشي مباشرة 3–7 مم لا قص). رسم بياني: نقاط المقاطع (مكثّفة كل 0.5 مم)، وصلات على طول المقطع وبين
+    النقاط الأقرب من join مم (خطوط متلامسة)، وجسر واحد لكل جزأين منفصلين أقرب من bridge مم.
+    بين مقطع وآخر تمشي الإبرة على أقصر طريق في هذا الرسم (فوق الخطوط نفسها) بدل القفز ثم القص."""
+    from scipy.spatial import cKDTree
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components, dijkstra
+    bridge = bridge or getattr(pat, 'hop_max', 6.0) or 6.0
+    dense, first, last = [], [], []
+    n = 0
+    for s in segs:
+        d = np.hypot(*np.diff(s, axis=0).T)
+        t = np.concatenate([[0.0], np.cumsum(d)])
+        u = np.linspace(0, t[-1], max(2, int(np.ceil(t[-1] / spacing)) + 1))
+        q = np.c_[np.interp(u, t, s[:, 0]), np.interp(u, t, s[:, 1])]
+        dense.append(q)
+        first.append(n)
+        n += len(q)
+        last.append(n - 1)
+    P = np.vstack(dense)
+    first, last = np.array(first), np.array(last)
+    along = np.ones(n - 1, bool)
+    along[last[:-1]] = False
+    i0 = np.arange(n - 1)[along]
+    tree = cKDTree(P)
+    pr = tree.query_pairs(join, output_type='ndarray')
+    I = np.concatenate([i0, pr[:, 0]])
+    J = np.concatenate([i0 + 1, pr[:, 1]])
+    _, comp = connected_components(coo_matrix((np.ones(len(I)), (I, J)), shape=(n, n)), directed=False)
+    # جسور: لكل زوج أجزاء متجاورين أقصر وصلة (من نقاط كل 2 مم تقريباً)
+    sub = np.arange(0, n, 4)
+    dd, nb = tree.query(P[sub], k=24, distance_upper_bound=bridge)
+    ok = np.isfinite(dd)
+    a_ = np.repeat(sub, nb.shape[1]).reshape(nb.shape)[ok]
+    b_ = nb[ok]
+    dd = dd[ok]
+    diff = comp[a_] != comp[b_]
+    a_, b_, dd = a_[diff], b_[diff], dd[diff]
+    if len(a_):
+        ca, cb = np.minimum(comp[a_], comp[b_]), np.maximum(comp[a_], comp[b_])
+        key = ca.astype(np.int64) * (comp.max() + 1) + cb
+        o = np.lexsort((dd, key))
+        keep = o[np.r_[True, key[o][1:] != key[o][:-1]]]
+        a_, b_, dd = a_[keep], b_[keep], dd[keep]
+    I = np.concatenate([I, a_])
+    J = np.concatenate([J, b_])
+    w = np.hypot(*(P[I] - P[J]).T)
+    w[len(w) - len(a_):] = w[len(w) - len(a_):] * 3 + 4       # الجسر مكلف: نفضّل المشي على الخطوط
+    G = coo_matrix((np.r_[w, w] + 1e-3, (np.r_[I, J], np.r_[J, I])), shape=(n, n)).tocsr()   # متناظر مرة واحدة
+    _, gcomp = connected_components(G, directed=True, connection='weak')
+    scomp = gcomp[first]
+    PF, PL = P[first], P[last]
+    alive = np.ones(len(segs), bool)
+    node = None
+    for _ in range(len(segs)):
+        path = None
+        # الحالة الشائعة: مقطع باقٍ يلمس موضع الإبرة — نأخذه مباشرة بلا بحث
+        da = np.where(alive, ((PF - cur) ** 2).sum(1), np.inf)
+        db = np.where(alive, ((PL - cur) ** 2).sum(1), np.inf)
+        i, j = int(da.argmin()), int(db.argmin())
+        near = min(da[i], db[j]) <= direct * direct     # ≤ 2 مم: غرزة مباشرة (قوالبك فيها وصلات 3–7 مم)
+        rev = db[j] < da[i]
+        if rev:
+            i = j
+        if not near and node is not None and (alive & (scomp == gcomp[node])).any():
+            # أقرب مقطع باقٍ على طول الخطوط (لا بخط مستقيم): ترتيب يشبه تتبّع الرسم فلا يحتاج مشياً طويلاً
+            for lim in (12.0, max_travel):       # بحث صغير أولاً (أسرع بكثير)، ويتسع فقط عند الحاجة
+                dist, pred = dijkstra(G, directed=True, indices=node, return_predecessors=True, limit=lim)
+                da = np.where(alive, dist[first], np.inf)
+                db = np.where(alive, dist[last], np.inf)
+                if np.isfinite(min(da.min(), db.min())):
+                    break
+            i, j = int(da.argmin()), int(db.argmin())
+            rev = db[j] < da[i]
+            if rev:
+                i = j
+            start = last[i] if rev else first[i]
+            if np.isfinite(min(da[i], db[i])):        # مقطع باقٍ فعلاً ويمكن بلوغه على الخطوط
+                path, k = [start], start
+                while k != node:
+                    k = pred[k]
+                    path.append(k)
+                path = path[::-1]
+        if path is None and not near:      # بداية، أو لا شيء قريب على الخطوط: أقرب مقطع بخط مستقيم (قفزة/قص)
+            da = np.where(alive, ((PF - cur) ** 2).sum(1), np.inf)
+            db = np.where(alive, ((PL - cur) ** 2).sum(1), np.inf)
+            i, j = int(da.argmin()), int(db.argmin())
+            rev = db[j] < da[i]
+            if rev:
+                i = j
+        end = first[i] if rev else last[i]
+        alive[i] = False
+        if path is not None and len(path) > 1:
+            Q = P[np.array(path)]
+            cuts = np.where(np.hypot(*np.diff(Q, axis=0).T) > join * 1.01)[0] + 1   # جسور بين أجزاء: غرزة/قفزة قصيرة بلا قص
+            step = max(1, int(round(2.5 / spacing)))                                 # غرز مشي ≈2.5 مم فوق الخطوط
+            for pi, piece in enumerate(np.split(Q, cuts)):
+                if pi:
+                    pat.move_to(*piece[0])
+                for q in np.vstack([piece[step::step], piece[-1:]]) if len(piece) > 1 else []:
+                    pat.stitch(*q)
+        s = segs[i][::-1] if rev else segs[i]
+        pat.move_to(*s[0])
+        for q in s[1:]:
+            pat.stitch(*q)
+        cur = np.array(pat.pos)
+        node = end
+    return cur
+
+
+def build(objs, main_color, guides=True, hop_max=6.0, min_stitch=2.0):
+    """min_stitch: دمج الغرز القصيرة في الأجزاء المستقيمة (None للفتلة: غرز التثبيت القصيرة جزء من التقنية)."""
     pat = eng.Pattern()
     pat.hop_max = hop_max      # < 8 مم (قاعدة الخيط المعلّق) وقفزة DST واحدة < 12.1 مم
     # ترتيب الألوان: الرئيسي أولاً، ثم الثانوي
@@ -467,7 +634,9 @@ def build(objs, main_color, guides=True, hop_max=6.0):
     x0, y0 = P.min(0)
     x1, y1 = P.max(0)
     if guides:   # إطار + خط الوسط مثل ملفاتك (لون أول منفصل)
-        pat.set_color('#c9a227')
+        # إن كان التصميم بالذهبي نفسه يُعطى الإطار أصفر آخر، وإلا اندمج اللونان ولا تتوقف الماكينة بعد الإطار
+        used = {c for _, c in objs}
+        pat.set_color('#c9a227' if '#c9a227' not in used else '#f0d000')
         g = 8
         frame = [(x0 - g, y1 + g), (x1 + g, y1 + g), (x1 + g, y0 - g), (x0 - g, y0 - g), (x0 - g, y1 + g)]
         pat.move_to(*frame[0])
@@ -490,25 +659,13 @@ def build(objs, main_color, guides=True, hop_max=6.0):
         segs = [np.asarray(s, float) for o in group if not isinstance(o[0], tuple) for s in o[0] if len(s) >= 2]
         # مقاطع أقصر من 0.6 مم تُحذف عند الكتابة (غرز < 0.3 مم) فتلتصق قفزتان حولها وتطولان
         segs = [s for s in segs if np.hypot(*np.diff(s, axis=0).T).sum() >= 0.6]
+        if min_stitch:
+            segs = [merge_short(s, min_stitch) for s in segs]
+        segs = drop_crumbs(segs)
         for f in fills:
             eng.fill_rings(pat, [[tuple(p) for p in f[1]]], angle=90, spacing=0.4, underlay=False)
             cur = np.array(pat.pos)
         if segs:
-            A = np.array([s[0] for s in segs])
-            B = np.array([s[-1] for s in segs])
-            alive = np.ones(len(segs), bool)
-            for _ in range(len(segs)):
-                da = np.where(alive, ((A - cur) ** 2).sum(1), np.inf)
-                db = np.where(alive, ((B - cur) ** 2).sum(1), np.inf)
-                i, j = int(da.argmin()), int(db.argmin())
-                if db[j] < da[i]:
-                    i, s = j, segs[j][::-1]
-                else:
-                    s = segs[i]
-                alive[i] = False
-                pat.move_to(*s[0])
-                for q in s[1:]:
-                    pat.stitch(*q)
-                cur = np.array(pat.pos)
+            sew_connected(pat, segs, cur)
     pat.finish()
     return pat

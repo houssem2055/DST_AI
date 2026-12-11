@@ -3,6 +3,7 @@
 تصنيف مكتبة التصاميم حسب الأسلوب (كاراكو / هندسي-قبائلي / ...) — للمراجعة قبل استعماله في التوليد.
 
     python training/classify_styles.py ["C:/Users/me/Desktop/2026"]
+    python training/classify_styles.py --new      # الملفات الجديدة فقط (بعد import_garment_files) إلى أقرب عنقود
 
 الخصائص لكل تصميم (من الغرز نفسها، لا من الاسم):
   geo     نسبة طول الغرز الموجّهة على 0/45/90/135 درجة (الهندسي يقترب من 1، المنحني ≈ 0.13)
@@ -155,5 +156,44 @@ def main():
     print('page:', os.path.join(out_dir, 'index.html'))
 
 
+def add_new(root):
+    """يصنّف الملفات الجديدة فقط (غير الموجودة في styles.json) إلى أقرب عنقود محفوظ، بلا إعادة تجميع.
+    بدونه تبقى الملفات المستوردة حديثاً (مثل Desktop/2026/karakou) بلا تقنية فلا تُستعمل قوالبَ أبداً."""
+    f = os.path.join(root, 'تصنيف_الأساليب', 'styles.json')
+    data = json.load(open(f, encoding='utf-8'))
+    key = lambda p: os.path.normcase(os.path.abspath(p))      # noqa: E731
+    known = {key(d['path']) for d in data['designs']}
+    lib = L.Library(root).build()
+    new = [d for d in lib.designs if key(d['path']) not in known]
+    if not new:
+        print('لا ملفات جديدة — styles.json محدَّث.')
+        return
+    with Pool(max(1, cpu_count() - 1)) as pool:
+        F = pool.map(features, [d['path'] for d in new])
+    vec = lambda x: [x['geo'], x['satin'], x['curv'], np.log1p(x['colors'])]    # noqa: E731
+    X = np.array([vec(d) for d in data['designs']])
+    mu, sd = X.mean(0), X.std(0) + 1e-9
+    C = (np.array([vec(c) for c in data['clusters']]) - mu) / sd
+    added = {}
+    for d, ft in zip(new, F):
+        if not ft:
+            continue
+        j = int(((C - (np.array(vec(ft)) - mu) / sd) ** 2).sum(1).argmin())
+        c = data['clusters'][j]
+        data['designs'].append({'name': d['name'], 'path': d['path'], 'part': d['part'], 'style': c['label'],
+                                'cluster': c['id'], 'named_karakou': 'karakou' in d['style'],
+                                'geo': round(ft['geo'], 3), 'satin': round(ft['satin'], 3), 'curv': round(ft['curv'], 3),
+                                'colors': ft['colors'], 'added': True})
+        added[c['label']] = added.get(c['label'], 0) + 1
+    with open(f, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=1)
+    print('أُضيف %d ملفاً جديداً إلى styles.json: %s' % (sum(added.values()), added))
+    print('ثم: python dst_cli.py index')
+
+
 if __name__ == '__main__':
-    main()
+    if '--new' in sys.argv:
+        args = [a for a in sys.argv[1:] if a != '--new']
+        add_new(args[0] if args else os.path.dirname(os.path.dirname(HERE)))
+    else:
+        main()

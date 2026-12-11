@@ -22,7 +22,7 @@ Egyptian, Gulf, French, English, Spanish, Turkish, German, Amazigh/Berber transl
 
 Two modes:
 1) KARAKOU garment piece built from the user's design library (Algerian karakou embroidery):
-{"mode":"karakou","part":"neck|sleeve|dfara|back|trousers","technique":"fetla|majboud|terz|geometric"|null,
+{"mode":"karakou","part":"neck|sleeve|dfara|back|trousers|strip","family":"karakou|gandoura|robe|kabyle|caftan|chaoui"|null,"technique":"fetla|majboud|terz|geometric"|null,
  "size":34-56|null,"width_cm":number|null,"height_cm":number|null,
  "motifs":{"flower":0-3,"leaf":0-3,"dot":0-3,"swirl":0-3},   // 0 = none, 1 = normal, 3 = a lot
  "density":"simple|normal|dense","color":COLOR|null,"accent":COLOR|null,"fabric":FABRIC|null,
@@ -30,7 +30,10 @@ Two modes:
   technique: fetla = فتلة/ftla (couched cord, lines only), majboud = مجبود/medjboud (metallic satin over padding),
   size = the woman's clothing size (مقاس 38 / taille 40 / size 42 / T44), NOT centimetres.
   terz = طرز/satin, geometric = قبائلي/kabyle/هندسي; null when not said.
-  neck = رقبة/col/encolure/yaka, sleeve = كم/manche, dfara = ضفيرة/braid/border/galon, back = ظهر/dos, trousers = سروال/pantalon.
+  neck = رقبة/col/encolure/yaka, sleeve = كم/manche, dfara = ضفيرة/braid/border/galon, back = ظهر/dos, trousers = سروال/pantalon,
+  strip = حافة/فتحة/جنب/hafa/fente/placket (front-opening edge of a caftan or robe, embroidered twice: left and right).
+  family = the garment the piece is for: gandoura = قندورة, robe = روبة/robe/dress, kabyle = قبائلية, caftan = قفطان,
+  chaoui = شاوية/ملحفة; null (= karakou) when not said.
 
 2) SIMPLE shapes and lettering:
 {"mode":"simple","size_mm":number|null,"layout":"row|nested|column","text_pos":"below|above"|null,"fabric":FABRIC|null,
@@ -69,11 +72,35 @@ def _ask_llm(text, model, timeout=180):
     return json.loads(json.loads(urllib.request.urlopen(req, timeout=timeout).read())['response'])
 
 
+PART_SEED = {'neck': 'رقبة', 'sleeve': 'كم', 'dfara': 'ضفيرة', 'back': 'ظهر', 'trousers': 'سروال', 'strip': 'حافة'}
+FAMILY_ALIASES = {'fergani': 'gandoura', 'annabi': 'gandoura', 'kaftan': 'caftan', 'dress': 'robe', 'blouza': 'robe',
+                  'chaouia': 'chaoui'}
+
+
+def _family(f):
+    """عائلة اللباس من النموذج ← مفتاح library.FAMILY_AR، أو None."""
+    if not isinstance(f, str) or not f:
+        return None
+    f = FAMILY_ALIASES.get(f.lower().strip(), f.lower().strip())
+    try:
+        import library
+        ok = set(library.FAMILY_AR) - {'logo'}
+    except Exception:
+        ok = {'karakou', 'gandoura', 'kabyle', 'robe', 'caftan', 'chaoui'}
+    return f if f in ok else None
+
+
 def _from_llm(j):
     mode = j.get('mode')
     fabric = j.get('fabric') if j.get('fabric') in R.FABRICS else None
-    if mode == 'karakou' and j.get('part') in ('neck', 'sleeve', 'dfara', 'back', 'trousers'):
-        req = K.understand({'neck': 'رقبة', 'sleeve': 'كم', 'dfara': 'ضفيرة', 'back': 'ظهر', 'trousers': 'سروال'}[j['part']])
+    if mode == 'karakou' and j.get('part') in PART_SEED:
+        req = K.understand(PART_SEED[j['part']])
+        if req is None:
+            return None
+        req['part'] = j['part']
+        fam = _family(j.get('family'))
+        if fam:
+            req['family'] = fam
         if isinstance(j.get('size'), (int, float)) and 32 <= j['size'] <= 60:
             req['size'] = int(j['size'])
             req['width'] = K.width_for_size(req['part'], req['size'])
@@ -118,7 +145,13 @@ def understand(text, use_llm=True, model=None):
     if gm and gm[0] != 'karakou':          # زي تقليدي من الكتالوج (أدق من النموذج)
         g = garments.G[gm[0]]
         out = {'mode': 'garment', 'garment': gm[0], 'piece': gm[1], 'set': gm[2], 'fabric': g['fabric'],
-               'how': 'كتالوج الأزياء الجزائرية'}
+               'family': g.get('family'), 'how': 'كتالوج الأزياء الجزائرية'}
+        if out['piece'] is None and not out['set'] and use_llm:
+            # الكتالوج عرف اللباس ولم يعرف القطعة («حافة القفطان»): نسأل «عقل الفهم» المدرَّب عن القطعة فقط
+            pl = plan_to_internal(ask_planner(text)) if planner_backend() else None
+            if pl and pl.get('mode') == 'garment' and pl.get('garment') == gm[0] and pl.get('piece'):
+                out['piece'] = pl['piece']
+                out['how'] += ' + النموذج المدرَّب للقطعة'
         use_llm = False
     if use_llm and out is None:            # 1) النموذج المدرَّب خصيصاً (إن وُجد)
         pl = plan_to_internal(ask_planner(text))
@@ -300,7 +333,8 @@ def plan_to_internal(p):
             return None
         g = garments.G[p['garment']]
         piece = p.get('piece') if p.get('piece') in g['pieces'] else None
-        return {'mode': 'garment', 'garment': p['garment'], 'piece': piece, 'set': bool(p.get('set')), 'fabric': g['fabric']}
+        return {'mode': 'garment', 'garment': p['garment'], 'piece': piece, 'set': bool(p.get('set')), 'fabric': g['fabric'],
+                'family': g.get('family')}
     j = dict(p)
     if mode == 'karakou':
         j['motifs'] = {k: v for k, v in (p.get('motifs') or {}).items()}

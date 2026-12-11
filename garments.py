@@ -232,6 +232,7 @@ def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None, set_id=None)
     else:
         req = K.understand(dz.norm(text) or 'رقبة') or K.understand('رقبة')
         req['part'] = p['part']
+        req.pop('jacket', None)                  # أمر الزي يصنع كل القطع، فلا حاجة لملاحظة «باقي القطع»
         req['weights'].update(p.get('weights', {}))
         if 'density' in p:
             req['density'] = p['density']

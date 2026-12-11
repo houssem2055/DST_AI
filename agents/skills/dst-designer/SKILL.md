@@ -40,6 +40,10 @@ previous message).
    - **Shape fits the garment?** Sleeve = horizontal band ≈ 30 × 17 cm (kabyle ≈ 31 × 11); gandoura chest tall
      ≈ 41 × 55; caftan front edge vertical ≈ 15 × 57; style matches the family (§4). Wrong shape/style → make it
      again; if it keeps failing, the garment needs more templates (§4).
+   - **File precision** (`precision`, also the last line of `summary`): every saved file is read back from disk and
+     each stitch compared with its intended place. `ok:true` = 0 errors, max deviation ≤ 0.071 mm (the 0.1 mm grid
+     of DST/PES/JEF/EXP — no format is finer). `ok:false` → the file is damaged: save again; never hand it over.
+     Precision of the *file* only: the machine itself drifts 0.1–0.3 mm and fabric pulls 0.5–2 mm.
 4. **Report** in the user's language, short (see template). Do not paste JSON.
 5. **Edits.** "another one / واحد آخر" = same text, no seed. "same but …" = same seed + changed words
    ("أكثر ورود", "بدون نقاط", "أصغر 30 سم", "بدون إطار" → `--no-guides`).
@@ -48,6 +52,7 @@ Report template (Arabic example):
 ```
 ✅ رقبة كاراكو 38 × 24 سم — 105,669 غرزة — لونان (الأول: إطار الإرشاد الأصفر، الثاني: ذهبي)
 الحَكَم: 81/100 · فحص الماكينة: لا أخطاء · تحذير: 6 قفزات طويلة بدون قص
+دقة الملف: 0 خطأ (أقصى انحراف 0.07 مم، حد الصيغة 0.1 مم)
 الشكل: يوافق رقبة الكاراكو (لون واحد ذهبي، منحني متناظر)
 📁 C:\...\تصاميم_جديدة\neck_315218.dst   (رقم التصميم 315218 لإعادته)
 جرّب التطريز على قطعة قماش أولاً.
@@ -80,17 +85,24 @@ usual proportions: **sleeve always a horizontal band**, gandoura chest taller, d
 in that garment (`garment_rules.json`). Piece `strip` = **حافة الأمام** of the caftan: a vertical strip, embroidered
 **twice** (left and right of the opening) — tell the user to stitch the file twice (mirror the second if needed).
 Sizes per garment × piece: `references/REFERENCE.md` → Garment families.
+«سترة كاراكو» / «كاراكو بالورود» with no piece named → `design` makes the **jacket front** (neck piece, gold, karakou
+templates only). For the whole jacket (front, back, sleeve, braid, trousers) use `garment "كاراكو"`.
 
 **"It came out like a karakou" / wrong style for the garment** = the library has too few files of that garment. Add the
 user's own files: `python training/import_garment_files.py <family>` (e.g. `gandoura caftan`; copies only, into
-`Desktop/2026/<family>/` as `<family>-<piece>-<name>`), then `python dst_cli.py index`, then make it again.
+`Desktop/2026/<family>/` as `<family>-<piece>-<name>`), then `python training/classify_styles.py --new` (labels the
+technique of new files only; unlabelled files are never used as templates), then `python dst_cli.py index`, then make it again.
 Details: `docs/GARMENTS_AR.md`.
 
 ## 5. Production advice to add when relevant
 - Velvet (karakou, fergani): water-soluble topping + firm backing. Metallic thread: 650–750 stitches/min, lighter top tension.
 - Design wider than the user's hoop (`warn` about size): needs a border/large frame or splitting.
 - Lettering under ~6 mm high embroiders poorly; suggest larger text or #60 thread.
-- EMB (Wilcom) cannot be written: give DST, the user opens it in Wilcom.
+- EMB (Wilcom) works through `wilcom.py`, which drives the Wilcom engine installed on this PC (ES e4.2 Shell Extension)
+  locally — no upload, no window: `-o x.emb` writes a real EMB; `check`/`preview` open .emb; convert any file with
+  `python wilcom.py in.emb out.dst` (or the reverse). Verified identical to Wilcom's own DST export (0.00 mm). Without
+  Wilcom (or another version) it falls back to DST with the same name + a note. New EMB-only designs in the library:
+  convert them to DST next to the EMB, then `classify_styles.py --new` and `index` (§4).
 - First colour in karakou files is the yellow guide frame + centre line (like the user's own files).
 
 ## 6. Trained local models (automatic)
