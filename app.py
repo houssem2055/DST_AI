@@ -880,9 +880,10 @@ class GarmentsScreen(tk.Frame):
         def work():
             done, err = [], None
             try:
+                sid = GM.pick_set(lib, gk)
                 for i, pk in enumerate(GM.G[gk]['pieces']):
                     self.after(0, self.app.set_status, '⏳ %s: القطعة %d من %d' % (GM.G[gk]['ar'], i + 1, len(GM.G[gk]['pieces'])))
-                    pat, s, name, meta = GM.make_piece(lib, gk, pk, None, GM.G[gk]['ar'])
+                    pat, s, name, meta = GM.make_piece(lib, gk, pk, None, GM.G[gk]['ar'], set_id=sid)
                     R.autofix(pat)
                     path = os.path.join(d, name + '.dst')
                     eng.write_dst(pat, path, label=name)

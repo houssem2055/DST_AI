@@ -251,7 +251,8 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
         if engine == 'remix':
             res = remix.remix(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
                               weights=req['weights'], only_src=req['only_src'], color=col, accent=acc, guides=req['guides'],
-                              density=req['density'], technique=technique_set(req), family=req.get('family') or 'karakou')
+                              density=req['density'], technique=technique_set(req), family=req.get('family') or 'karakou',
+                              set_id=req.get('set'))
         if res is None:
             how = 'classic'
             res = composer.compose(lib, req['part'], width=req['width'], height=req['height'], seed=sd,

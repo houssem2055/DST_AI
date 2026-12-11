@@ -125,8 +125,9 @@ def cmd_garment(a):
     a.output = a.output or os.path.join(lib_root(a), 'تصاميم_جديدة', gk)
     os.makedirs(a.output, exist_ok=True)
     files = []
+    sid = garments.pick_set(lib, gk, a.seed)
     for pk in garments.G[gk]['pieces']:
-        pat, summary, name, meta = garments.make_piece(lib, gk, pk, a.seed, a.name)
+        pat, summary, name, meta = garments.make_piece(lib, gk, pk, a.seed, a.name, set_id=sid)
         R.autofix(pat)
         ev = quality.evaluate(pat, 'neck', fabric=meta['fabric'], metallic=meta['metallic'])
         path = save(pat, os.path.join(a.output, name + '.dst'))

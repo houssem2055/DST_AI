@@ -195,7 +195,22 @@ def understand(text):
     return gk, piece, want_set
 
 
-def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None):
+def pick_set(lib, gk, seed=None):
+    """طقم واحد (منشور) لكل قطع اللباس: الأكثر تغطية لقطع المكتبة المطلوبة، ثم عشوائي بين المتساوية."""
+    g = G[gk]
+    need = {p['part'] for p in g['pieces'].values() if p.get('how') == 'library' and p.get('part')}
+    cover = {}
+    for d in lib.designs:
+        if d.get('set') and d.get('family') == g.get('family') and d['part'] in need and d['n_motifs'] >= 4:
+            cover.setdefault(d['set'], set()).add(d['part'])
+    if not cover:
+        return None
+    best = max(len(v) for v in cover.values())
+    ids = sorted(k for k, v in cover.items() if len(v) >= max(2, best - 1))
+    return random.Random(seed).choice(ids) if ids else None
+
+
+def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None, set_id=None):
     """يعيد (pattern, summary, name, meta)."""
     import geometric
     import karakou as K
@@ -225,6 +240,7 @@ def make_piece(lib, gk, pk=None, seed=None, text='', width_cm=None):
         if g.get('technique') and not req.get('technique'):
             req['technique'] = g['technique']
         req['family'] = g.get('family')          # قوالب نفس اللباس أولاً + مقاساته المعتادة (garment_rules.json)
+        req['set'] = set_id
         if how == 'classic':
             req['engine'] = 'classic'
             req['width'], req['height'] = p['size']
