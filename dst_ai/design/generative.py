@@ -349,6 +349,75 @@ def _seeds(part, W, H, rng):
             ((rng.uniform(0.04, 0.10) * W, -rng.uniform(0.10, 0.20) * H), -rng.uniform(0.3, 0.8))]
 
 
+def _links(half, center, cv, color, reach=5.0, max_len=28.0, width=1.3):
+    """يربط كل مجموعة زخارف منفصلة (أبعد من reach مم عن الباقي — مسافة تحتاج قصاً عند الخياطة) بأقرب نقطة من
+    المجموعة الرئيسية بساق ساتان رفيعة لا تعبر زخرفة أخرى. يعيد عناصر جديدة (segs, color) للنصف الأيمن."""
+    from scipy.spatial import cKDTree
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    items = [segs for segs, _ in half] + [segs for segs, _ in center]
+    nh = len(half)
+    pts, owner = [], []
+    for k, segs in enumerate(items):
+        q = np.vstack([np.asarray(s, float) for s in segs])
+        q = q[::max(1, len(q) // 400)]
+        pts.append(q)
+        owner.append(np.full(len(q), k))
+    if len(items) < 2:
+        return []
+    P, O = np.vstack(pts), np.concatenate(owner)
+    tree = cKDTree(P)
+    pr = tree.query_pairs(reach, output_type='ndarray')
+    a, b = O[pr[:, 0]], O[pr[:, 1]]
+    m = a != b
+    n = len(items)
+    _, grp = connected_components(coo_matrix((np.ones(m.sum()), (a[m], b[m])), shape=(n, n)), directed=False)
+
+    def free(q):
+        ix, iy = int((q[0] - cv.x0) / C.GRID), int((q[1] - cv.y0) / C.GRID)
+        return 0 <= ix < cv.W and 0 <= iy < cv.H and cv.inside[iy, ix] and not cv.occ[iy, ix]
+    out = []
+    for _ in range(n):
+        pts_per = np.array([len(pts[k]) for k in range(n)])
+        gsize = np.bincount(grp, weights=pts_per)
+        main = int(np.argmax(gsize))
+        others = [g for g in np.unique(grp) if g != main]
+        if not others:
+            break
+        mainP = P[grp[O] == main]
+        mt = cKDTree(mainP)
+        linked = False
+        for g_ in sorted(others, key=lambda g_: -gsize[g_]):
+            Q = P[grp[O] == g_]
+            if not (np.isin(np.where(grp == g_)[0], np.arange(nh))).any():
+                continue                                  # مجموعة من زخارف الوسط فقط: تبقى
+            dd, ii = mt.query(Q, k=6, distance_upper_bound=max_len)
+            cand = sorted((dd[r, c], r, ii[r, c]) for r in range(len(Q)) for c in range(dd.shape[1]) if np.isfinite(dd[r, c]))
+            for d0, r, j in cand[:40]:
+                p0, p1 = Q[r], mainP[j]
+                if min(p0[0], p1[0]) < 1.0:
+                    continue
+                L = np.hypot(*(p1 - p0))
+                t = np.linspace(0, 1, max(3, int(L / 0.8)))
+                line = p0 + np.outer(t, p1 - p0)
+                inner = line[(t * L > 2.6) & ((1 - t) * L > 2.6)]
+                if len(inner) and not all(free(q) for q in inner):
+                    continue
+                segs = satin(line, lambda tt: width)
+                if not segs:
+                    continue
+                out.append((segs, color))
+                cv.take(cv.cells(segs, pad=0))
+                grp[grp == g_] = main
+                linked = True
+                break
+            if linked:
+                break
+        if not linked:
+            break
+    return out
+
+
 def _offset_half(path, d, cv, closed):
     """مسار موازٍ لـ path على بعد d (نحو داخل القطعة)، النصف الأيمن فقط (x > 2) كقطعة متصلة."""
     pts = np.array(eng.resample([tuple(p) for p in path], 2.0, closed=closed))
@@ -517,6 +586,9 @@ def compose(part='neck', width=None, height=None, seed=None, density=0.55, color
         segs = rot(motif(kind, sz, rng), 0 if kind == 'flower' else rng.uniform(0, 2 * math.pi), cx, cy)
         if min(p[:, 0].min() for p in segs) >= 1.5 and g.put(segs):
             placed += 1
+
+    # 5ب) سيقان رفيعة تربط الزخارف المعزولة بأقرب غصن: الإبرة تمشي عليها بدل قص الخيط (ملفاتك ≈ 0 قص)
+    half += _links(half, center, cv, color)
 
     # 6) التناظر + التكرار
     objs = list(center)

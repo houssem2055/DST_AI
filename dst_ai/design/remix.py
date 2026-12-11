@@ -128,7 +128,49 @@ def pick_base(lib, part, rng, only_src=None, technique=None, width=None, family=
     if not good:
         return None
     w = [qs[d['path']] ** 0.5 for d in good]      # تنويع: لا نختار دائماً أعلى تصميم
+    # الخيط المعدني: قالب طرز فيه غرز قصيرة كثيرة (> 22% أقصر من 2 مم؛ 90% من ملفاتك تحت هذا) يورّثها
+    # للتصميم فيرسب في فحص Wilcom. نقلّل حظه ولا نحذفه (التنويع). الفتلة لا تُعاقب: قِصرها من التقنية.
+    sf = _short_fracs()
+    w = [x * (0.2 if d.get('technique') != 'fetla' and short_frac(d['path'], sf) > 0.22 else 1.0)
+         for x, d in zip(w, good)]
+    _save_short(sf)
     return rng.choices(good, w)[0]
+
+
+SFILE = os.path.join(CDIR, 'short.json')
+
+
+def _short_fracs():
+    try:
+        with open(SFILE, encoding='utf-8') as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def _save_short(sf):
+    if sf.pop('_dirty', False):
+        os.makedirs(CDIR, exist_ok=True)
+        with open(SFILE, 'w', encoding='utf-8') as fh:
+            json.dump(sf, fh)
+
+
+def short_frac(path, sf):
+    """نسبة الغرز بين 0.6 و2 مم في ملف القالب (تُحفظ في cache/remix3/short.json)."""
+    if path not in sf:
+        from dst_ai.engine import embroidery_engine as eng
+        try:
+            K, X, Y = eng.cmd_arrays(eng.read_dst_fast(path)) if path.lower().endswith('.dst') else (None, None, None)
+        except Exception:
+            K = None
+        if K is None:
+            sf[path] = 0.0
+        else:
+            d = np.diff(np.c_[X, Y], axis=0)[(K[1:] == 0) & (K[:-1] == 0)]
+            Lg = np.hypot(d[:, 0], d[:, 1])
+            sf[path] = round(float(((Lg > 0.6) & (Lg < 2)).mean()) if len(Lg) else 0.0, 3)
+        sf['_dirty'] = True
+    return sf[path]
 
 
 def base_quality(info):
@@ -179,6 +221,38 @@ def _sig(c):
     return (c['kind'], round(a / 5), round(b / 5), round(math.log2(max(c['n'], 1)) * 2))
 
 
+def refine_axis(comps, axis, sym, tol=1.5):
+    """محور التناظر من الزخارف نفسها: library.analyze يأخذ منتصف كل الغرز، وخط قصّ القطعة غير المتناظر
+    (مثل gandoura-bleu) يزيحه فيُقاس قالب متناظر بالعين 0.59 ← لا يُعكس ← نتيجة 76/100.
+    نبحث عن المحور الذي تجد عنده أكثر غرز الزخارف نظيرها المعكوس (≤ 1.5 مم)."""
+    from scipy.spatial import cKDTree
+    pts = [p for c in comps for _, p in c['pieces']]
+    if not pts:
+        return comps, axis, sym
+    P = np.vstack(pts)
+    if len(P) > 20000:
+        P = P[np.random.default_rng(0).choice(len(P), 20000, replace=False)]
+    tree = cKDTree(P)
+
+    def score(a):
+        dd, _ = tree.query(np.c_[2 * a - P[:, 0], P[:, 1]], distance_upper_bound=tol)
+        return float(np.isfinite(dd).mean())
+    mid = (P[:, 0].min() + P[:, 0].max()) / 2
+    cands = np.r_[np.arange(mid - 20, mid + 20.01, 1.0), axis]
+    best = max(cands, key=score)
+    best = max(np.arange(best - 1, best + 1.01, 0.1), key=score)
+    s = score(best)
+    if s < 0.75 or s < score(axis) + 0.1:
+        return comps, axis, sym
+    out = []
+    for c in comps:
+        q = np.vstack([p for _, p in c['pieces']])
+        x0, x1 = q[:, 0].min(), q[:, 0].max()
+        c = dict(c, center=bool(x0 < best - 0.5 < best + 0.5 < x1 and abs(c['cx'] - best) < 0.12 * c['w'] + 1))
+        out.append(c)
+    return out, float(best), max(sym, s)
+
+
 def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, only_src=None,
           color='#b91c1c', accent=None, guides=True, keep_ratio=None, density=None, gen_share=None, technique=None,
           family=None, set_id=None):
@@ -196,6 +270,8 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
         return None
     comps = info['components']
     axis, sym = info['axis'], info['sym']
+    if sym < 0.85:
+        comps, axis, sym = refine_axis(comps, axis, sym)
     weights = weights or {}
     tech = base.get('technique')
     motifs = lib.motifs

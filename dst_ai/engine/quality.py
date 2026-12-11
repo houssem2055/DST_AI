@@ -47,12 +47,28 @@ def broken_pieces(pat, ppm=2.0, min_px=40):
     return int((sz < min_px).sum())
 
 
+def couched(pat, satin_max=0.15):
+    """تصميم فتلة (حبل مثبَّت): غرز مشي في أغلبها، وقليل من الساتان (اتجاه ينعكس من غرزة لأخرى)."""
+    from dst_ai.engine import embroidery_engine as eng
+    K, X, Y = eng.cmd_arrays(pat)
+    d = np.diff(np.c_[X, Y], axis=0)
+    st = (K[1:] == 0) & (K[:-1] == 0)
+    d = d[st]
+    if len(d) < 50:
+        return False
+    rev = (d[1:] * d[:-1]).sum(1) < 0
+    return float(rev.mean()) < satin_max
+
+
 def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, symmetric=None, guides_color=0):
     """يعيد {'score', 'ok', 'reasons': [..], 'check': rules.check(...)}"""
     chk = R.check(pat, text_heights=text_heights, metallic=metallic, fabric=fabric)
     reasons, score = [], 100.0
     errors = [m for l, m in chk['issues'] if l == 'error']
     warns = [m for l, m in chk['issues'] if l == 'warn' and 'المقاس' not in m]   # كِبر القطعة ليس خطأ تصميم
+    if metallic and couched(pat):
+        # الفتلة: الخيط الذهبي حبل يُثبَّت بغرز قصيرة بخيط عادي — قصر الغرز هنا من التقنية (ملفاتك 80–90%)
+        warns = [m for m in warns if 'المعدني' not in m]
     if errors:
         score -= 50
         reasons += errors
