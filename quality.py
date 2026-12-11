@@ -80,9 +80,13 @@ def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, 
         symmetric = part in SYMMETRIC_PARTS
     sym = None
     if symmetric:
-        from scipy import ndimage
-        d = ndimage.binary_dilation(m, iterations=2)
-        sym = float((d & d[:, ::-1]).sum() / max(d.sum(), 1))
+        # نسبة الغرز التي لها نظير معكوس (حول محور الإطار) على بعد ≤ 1.5 مم. القياس القديم بالبكسل كان
+        # يزيح الصورة المعكوسة حتى خليتين فيُعطي تصميماً متناظراً تماماً بخطوط رفيعة 84% فقط.
+        from scipy.spatial import cKDTree
+        Q = P if len(P) <= 80000 else P[np.random.default_rng(0).choice(len(P), 80000, replace=False)]
+        ax = (P[:, 0].min() + P[:, 0].max()) / 2
+        dd, _ = cKDTree(P).query(np.c_[2 * ax - Q[:, 0], Q[:, 1]], distance_upper_bound=1.5)
+        sym = float(np.isfinite(dd).mean())
         if sym < 0.85:
             score -= (0.85 - sym) * 120
             reasons.append('التناظر ضعيف (%.0f%%) — الجهتان غير متطابقتين.' % (sym * 100))
@@ -111,9 +115,11 @@ def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, 
 
     # القص
     st = chk['stats']
-    per_k = st['trims'] / max(st['stitches'] / 1000, 1)
-    # ملفات المكتبة الأصلية ≈ 0 قص لكل 1000 غرزة (مسار متصل، مبدأ الفتلة)
-    if per_k > 4:
+    # المقام 5000 غرزة على الأقل: تصميم صغير (1300 غرزة، 3 أشكال منفصلة) لا يُقاس بمعدل لكل 1000
+    per_k = st['trims'] / max(st['stitches'] / 1000, 5)
+    # ملفات المكتبة الأصلية ≈ 0 قص لكل 1000 غرزة (مسار متصل، مبدأ الفتلة). الكتابة تحتاج قصاً بين الحروف
+    # والكلمات (خيط معلّق بينها يظهر على القماش) فلا نعاقبها.
+    if per_k > 4 and not text_heights:
         score -= min(15, 1.5 * (per_k - 4))
         reasons.append('قص كثير (%.1f لكل 1000 غرزة؛ ملفاتك الأصلية ≈ 0) — وقت أطول وأطراف خيط أكثر.' % per_k)
 

@@ -106,7 +106,11 @@ def width_for_size(part, size):
 # «سترة كاراكو» / «كاراكو بالورود» بلا قطعة = واجهة السترة (الرقبة)، وهي القطعة الأساسية.
 # يلزم ذكر الكاراكو نفسه: «veste» وحدها قد تكون طلب اسم أو شكل على سترة عادية.
 JACKET_WORDS = {dz.norm(w) for w in ['كاراكو', 'الكاراكو', 'كراكو', 'الكراكو', 'كركو', 'karakou', 'karako', 'karaku', 'karakow', 'caraco']}
-CLASSIC_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جديد كلياً', 'إجرائي', 'classic', 'scratch', 'nouveau complet']}
+CLASSIC_WORDS = {dz.norm(w) for w in ['إجرائي', 'classic']}
+# تصميم جديد كلياً (generative.py): لا قالب ولا زخرفة من ملفاتك — هيكل ينمو عشوائياً وزخارف مرسومة رياضياً
+NEW_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جديد كلياً', 'جديد تماما', 'جديد تماماً', 'مبتكر', 'ابتكار', 'ابتكر',
+                                  'ليس من التدريب', 'from scratch', 'brand new', 'scratch', 'nouveau complet', 'totalement nouveau',
+                                  'generative', 'جديد 100']}
 
 
 def understand(text):
@@ -187,7 +191,9 @@ def understand(text):
     elif req.get('jacket'):
         req['color'] = 'gold'               # سترة الكاراكو بالذهبي ما لم يُذكر لون
     nt = dz.norm(text)
-    if any(w in nt for w in CLASSIC_WORDS):
+    if any(w in nt for w in NEW_WORDS):
+        req['engine'] = 'new'
+    elif any(w in nt for w in CLASSIC_WORDS):
         req['engine'] = 'classic'
     return req
 
@@ -214,6 +220,9 @@ def describe(req, meta):
             s += '\nالتقنية: %s — القالب والزخارف البديلة من نفس التقنية فقط' % L.TECHNIQUE_AR.get(meta['technique'], meta['technique'])
             if req.get('technique') == 'majboud':
                 s += ' (مجبود: ساتان عريض بخيط معدني فوق حشوة)'
+    elif meta.get('engine') == 'new':
+        s += ('\nالطريقة: تصميم جديد كلياً — لا قالب ولا زخرفة من ملفاتك: أغصان نمت عشوائياً داخل شكل القطعة '
+              '(%d فرعاً) وزخارف مرسومة رياضياً (ورود، أوراق، بُطات، لفّات)، ثم عُكس النصف الأيمن' % meta.get('branches', 0))
     elif meta.get('engine') == 'classic':
         s += '\nالطريقة: تركيب إجرائي على قالب عام'
     if req.get('color'):
@@ -260,7 +269,13 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
     for k in range(tries):
         sd = seed + k * 7919
         res, how = None, 'remix'
-        if engine == 'remix':
+        if engine == 'new':
+            import generative
+            how = 'new'
+            res = generative.compose(req['part'], width=req['width'], height=req['height'], seed=sd,
+                                     density=min(0.65, max(0.45, req['density'] + 0.12)), color=col, accent=acc,
+                                     guides=req['guides'], weights=req['weights'])
+        elif engine == 'remix':
             res = remix.remix(lib, req['part'], width=req['width'], height=req['height'], seed=sd,
                               weights=req['weights'], only_src=req['only_src'], color=col, accent=acc, guides=req['guides'],
                               density=req['density'], technique=technique_set(req), family=req.get('family') or 'karakou',
@@ -272,7 +287,10 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
                                    color=col, accent=acc, guides=req['guides'], progress=progress)
         pat, meta = res
         R.autofix(pat)
-        ev = quality.evaluate(pat, req['part'], fabric='velvet', metallic=req.get('color') in ('gold', 'silver') and meta.get('technique') != 'fetla')
+        # قالب غير متناظر أصلاً (نصف رقبة = جهة واحدة من الصدر): لا نعاقب على التناظر
+        half = meta.get('symmetry') is not None and meta['symmetry'] < 0.6
+        ev = quality.evaluate(pat, req['part'], fabric='velvet', symmetric=False if half else None,
+                              metallic=req.get('color') in ('gold', 'silver') and meta.get('technique') != 'fetla')
         meta.update(seed=sd, engine=how, verdict=ev, attempt=k + 1)
         if best is None or ev['score'] > best[1]['verdict']['score']:
             best = (pat, meta)

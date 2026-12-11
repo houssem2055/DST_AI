@@ -108,6 +108,17 @@ def cmd_design(a):
     if pat is None:
         out({'ok': False, 'error': summary})
         return 1
+    if a.height:
+        # الارتفاع المطلوب حدّ أقصى: إن خرج التصميم أطول نعيده بنفس الرقم (seed) وعرض أصغر بنفس النسبة
+        # (لا نضغط الغرز: ذلك يجعل الساتان أكثف من اللازم)
+        x0, y0, x1, y1 = pat.bounds()
+        h_cm, w_cm = (y1 - y0) / 10, (x1 - x0) / 10
+        if h_cm > a.height * 1.02 and w_cm > 0:
+            w2 = round(w_cm * a.height / h_cm, 1)
+            p2 = brain.make(text, lib, info.get('seed') if a.seed is None else a.seed, font=a.font, density=a.density,
+                            fabric=a.fabric, guides=not a.no_guides, use_llm=not a.no_llm, size_cm=w2)
+            if p2[0] is not None:
+                pat, summary, name, info = p2
     path = save(pat, a.output)
     chk = info.pop('check')
     pr = PRECISION.get(path, {})
@@ -272,7 +283,15 @@ def main():
     ix = sub.add_parser('index', help='إعادة فهرسة المكتبة')
     ix.set_defaults(fn=cmd_index)
     a = p.parse_args()
-    sys.exit(a.fn(a))
+    f = getattr(a, 'file', None)
+    if f and not os.path.exists(f):
+        out({'ok': False, 'error': 'الملف غير موجود: %s' % f})
+        sys.exit(1)
+    try:
+        sys.exit(a.fn(a))
+    except (IOError, ValueError) as ex:      # ملف تالف/غير مدعوم: رسالة واضحة بدل Traceback
+        out({'ok': False, 'error': '%s: %s' % (type(ex).__name__, ex)})
+        sys.exit(1)
 
 
 if __name__ == '__main__':

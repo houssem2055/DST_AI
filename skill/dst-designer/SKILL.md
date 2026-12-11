@@ -87,6 +87,10 @@ in that garment (`garment_rules.json`). Piece `strip` = **حافة الأمام*
 Sizes per garment × piece: `references/REFERENCE.md` → Garment families.
 «سترة كاراكو» / «كاراكو بالورود» with no piece named → `design` makes the **jacket front** (neck piece, gold, karakou
 templates only). For the whole jacket (front, back, sleeve, braid, trousers) use `garment "كاراكو"`.
+**Entirely new design** (not from the user's files or any trained model): add «جديد كلياً» / «من الصفر» / «مبتكر» /
+"from scratch" to a karakou piece request, e.g. `design "رقبة كاراكو ذهبي جديد كلياً"`. `generative.py` grows random
+branching stems inside the piece shape and draws flowers, leaves, boteh, buds and curls mathematically as curved satin,
+then mirrors the right half. Each seed gives a different design; same seed = same design.
 
 **"It came out like a karakou" / wrong style for the garment** = the library has too few files of that garment. Add the
 user's own files: `python training/import_garment_files.py <family>` (e.g. `gandoura caftan`; copies only, into
@@ -117,7 +121,8 @@ Details: `docs/GARMENTS_AR.md`.
   `training/extract_motifs.py` (both use all CPU cores).
 
 ## 7. Limits — say them honestly
-- Whole pieces are composed on templates from the user's library (plus generated motifs); not freehand drawing.
+- By default whole pieces are composed on templates from the user's library; «جديد كلياً» makes an entirely generated
+  piece (simpler and lighter than the user's dense work: coverage ≈ 20–40 %).
 - Image → embroidery is good for flat logos/drawings, poor for photographs.
 - The MEGA, Telegram and DST_Files folders hold the user's own designs (shared under pseudonyms): they may be used as
   templates, but design files are never uploaded to GitHub or anywhere else.

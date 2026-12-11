@@ -21,7 +21,7 @@ REPLACEABLE = ('flower', 'leaf', 'dot')
 _cache = {}
 
 
-CDIR = os.path.join(L.HERE, 'cache', 'remix2')   # remix2: تحليل يُبقي غرزة الحد (library.analyze)
+CDIR = os.path.join(L.HERE, 'cache', 'remix3')   # remix3: library.analyze بإطار/تناظر/غرزة حد مصححة
 QFILE = os.path.join(CDIR, 'quality.json')
 
 
