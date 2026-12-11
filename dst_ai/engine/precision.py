@@ -25,9 +25,9 @@ def _points(pat):
 
 
 def _read_back(path):
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     if path.lower().endswith('.emb'):          # EMB مشفّر: نقرؤه عبر محرك Wilcom المحلي (wilcom.py)
-        import wilcom
+        from dst_ai.engine import wilcom
         S, colors = _points(wilcom.load(path))
         return S, colors, False
     if path.lower().endswith('.dst'):

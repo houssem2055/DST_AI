@@ -169,7 +169,7 @@ def convert_many(pairs, timeout_each=120):      # noqa: F811 — يلفّ الأ
 def load(path):
     """يقرأ أي تصميم يعرفه Wilcom (EMB…) كـ Pattern عبر DST مؤقت."""
     import tempfile
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     tmp = os.path.join(tempfile.mkdtemp(prefix='dstai_emb_'), 'design.dst')
     r = convert(path, tmp)
     if not r.get('ok'):
@@ -186,7 +186,7 @@ def load(path):
 def save_emb(pat, path, label='DESIGN'):
     """يكتب EMB حقيقياً: DST مؤقت ثم Wilcom يحفظه EMB. يعيد نتيجة التحويل."""
     import tempfile
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     tmp = os.path.join(tempfile.mkdtemp(prefix='dstai_emb_'), 'design.dst')
     eng.write_dst(pat, tmp, label=label)
     r = convert(tmp, path)
@@ -204,4 +204,4 @@ if __name__ == '__main__':
     elif len(sys.argv) == 3:
         print(json.dumps(convert(sys.argv[1], sys.argv[2]), ensure_ascii=False))
     else:
-        print('usage: python wilcom.py <in.emb|in.dst> <out.dst|out.emb|out.pes>')
+        print('usage: python -m dst_ai.engine.wilcom <in.emb|in.dst> <out.dst|out.emb|out.pes>')

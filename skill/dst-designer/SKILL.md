@@ -1,6 +1,6 @@
 ---
 name: dst-designer
-description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3) offline with the user's local DST_AI program - Algerian karakou pieces (neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) built from the user's own DST library and trained motif generator, the 13 Algerian traditional garments (fergani, annabi, kabyle, chedda, caftan...), shapes and lettering, image/logo to embroidery, and machine-safety checks of existing files. Use for any embroidery / تطريز / طرز / brodage / broderie / DST / Wilcom / كاراكو / قندورة request, in any language or dialect.
+description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3, and Wilcom EMB through the locally installed Wilcom engine) offline with the user's local DST_AI program - Algerian karakou pieces (neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) built from the user's own DST library, or entirely new generated designs («جديد كلياً»), the 13 Algerian traditional garments (fergani, annabi, kabyle, chedda, caftan...), shapes and lettering, image/logo to embroidery, EMB↔DST conversion, and machine-safety checks of existing files. Use for any embroidery / تطريز / طرز / brodage / broderie / DST / EMB / Wilcom / كاراكو / قندورة request, in any language or dialect.
 ---
 
 # DST designer (DST_AI)
@@ -22,6 +22,12 @@ folder `C:\Users\djall\Desktop\2026`. Always use the program; never hand-write s
 | Check (and fix) an existing file | `check_design {file, fabric, metallic}` | `check "<file>" [--fabric velvet] [--metallic] [--fix -o <new.dst>]` |
 | Find their own designs | `search_library {part, search}` | `library --part neck --search rakba` |
 | See an existing file | `preview {file, preview:true}` | `preview "<file>" -o <out.png>` |
+| Convert EMB ↔ DST/PES | — | `python -m dst_ai.engine.wilcom "<in.emb>" "<out.dst>"` (or the reverse; §5) |
+
+**Template or entirely new?** By default a karakou piece is built on one of the user's own files (the summary says
+«قالب متعلَّم من تصميمك «…»»). When the user wants something that is *not* from their files / not from what was
+trained («ليس من التدريب», «بدون قالب», "original", "from scratch"), add «جديد كلياً» to the text → `dst_ai/design/generative.py`
+(summary: «تصميم جديد كلياً»). Edits on a generated piece: same seed + «كثيف» (denser), «بدون نقاط», another colour.
 
 Pass the request **verbatim** (Arabic, darija in Arabic or Latin letters, French, English, Spanish, Turkish, German,
 Italian, mixed). Only add a flag when the user gave a value the text does not already contain (e.g. a width from a
@@ -31,12 +37,24 @@ previous message).
 
 1. **Make it.** Save to `C:\Users\djall\Desktop\2026\تصاميم_جديدة\` (the default) unless the user gives a path.
    Never overwrite or edit the user's original library files; `check --fix` always writes a new file.
-2. **Look at it.** Read the PNG before answering. Good: symmetric where the piece is symmetric, nothing outside the
-   piece outline, no big empty holes, no motif much smaller than the others.
+2. **Look at it.** Read the PNG before answering — **the picture wins over the score** (a broken design has scored 100).
+   Good: symmetric where the piece is symmetric, nothing outside the piece outline, no big empty holes, no motif much
+   smaller than the others. Defects seen before, each means "make it again" (and, if it repeats, a code bug):
+   - the two halves differ although the template is symmetric (side columns/flowers not mirror images);
+   - a straight rectangle or vertical centre line **in the design colour** (the template's guide frame left in);
+   - white gaps cutting across satin columns; satin stitches split in the middle (satin wider than 7 mm);
+   - many tiny scattered dots/crumbs, or bare thin lines with no leaves;
+   - huge empty areas inside the piece.
+   Not a defect: a **half-neck** template (one front side) is asymmetric on purpose; the judge does not penalise it.
+   Compare with the template when in doubt: `preview "<template>.dst" -o <t.png>` (template name is in the summary).
 3. **Judge it.** `verdict.score` 0–100 and `check` / `issues`:
    - `error` = machine danger (stitch longer than 12.1 mm on an axis, broken file): never hand it over as ready.
    - score < 65, `ok:false`, or it looks wrong → make it again **without** a seed (up to 3 tries), keep the best.
    - still weak → say so honestly and explain why (from `verdict.reasons`).
+   - Reading `reasons`: «قص كثير» is not counted for lettering (cuts between letters are needed); «غرز أقصر من 2 مم …
+     المعدني» on curved satin comes from leaf/stem tips — mention it for metallic thread, not a reason to redo;
+     «التناظر ضعيف» on a symmetric piece is real — redo.
+   - `--width` / `--height` (cm) = the box the design must fit; the proportions are kept (no squashing).
    - **Shape fits the garment?** Sleeve = horizontal band ≈ 30 × 17 cm (kabyle ≈ 31 × 11); gandoura chest tall
      ≈ 41 × 55; caftan front edge vertical ≈ 15 × 57; style matches the family (§4). Wrong shape/style → make it
      again; if it keeps failing, the garment needs more templates (§4).
@@ -88,9 +106,11 @@ Sizes per garment × piece: `references/REFERENCE.md` → Garment families.
 «سترة كاراكو» / «كاراكو بالورود» with no piece named → `design` makes the **jacket front** (neck piece, gold, karakou
 templates only). For the whole jacket (front, back, sleeve, braid, trousers) use `garment "كاراكو"`.
 **Entirely new design** (not from the user's files or any trained model): add «جديد كلياً» / «من الصفر» / «مبتكر» /
-"from scratch" to a karakou piece request, e.g. `design "رقبة كاراكو ذهبي جديد كلياً"`. `generative.py` grows random
-branching stems inside the piece shape and draws flowers, leaves, boteh, buds and curls mathematically as curved satin,
-then mirrors the right half. Each seed gives a different design; same seed = same design.
+"from scratch" to a karakou piece request, e.g. `design "رقبة كاراكو ذهبي جديد كلياً"`. `generative.py`: a border vine
+parallel to the piece edge, random branching satin stems (≈ 4–5 mm, tapering) grown inside the piece shape, new stems
+started in the largest empty areas, leaves along every stem, sprigs carrying flowers, carnations, pomegranates (رمانة),
+tulips, boteh, buds and curls — all drawn mathematically — then the right half is mirrored. Coverage ≈ 35–45 %, about
+30–50 s per piece. Each seed gives a different design; same seed = same design. Second colour (`أحمر وذهبي`) = flowers.
 
 **"It came out like a karakou" / wrong style for the garment** = the library has too few files of that garment. Add the
 user's own files: `python training/import_garment_files.py <family>` (e.g. `gandoura caftan`; copies only, into
@@ -102,27 +122,29 @@ Details: `docs/GARMENTS_AR.md`.
 - Velvet (karakou, fergani): water-soluble topping + firm backing. Metallic thread: 650–750 stitches/min, lighter top tension.
 - Design wider than the user's hoop (`warn` about size): needs a border/large frame or splitting.
 - Lettering under ~6 mm high embroiders poorly; suggest larger text or #60 thread.
-- EMB (Wilcom) works through `wilcom.py`, which drives the Wilcom engine installed on this PC (ES e4.2 Shell Extension)
+- EMB (Wilcom) works through `dst_ai/engine/wilcom.py`, which drives the Wilcom engine installed on this PC (ES e4.2 Shell Extension)
   locally — no upload, no window: `-o x.emb` writes a real EMB; `check`/`preview` open .emb; convert any file with
-  `python wilcom.py in.emb out.dst` (or the reverse). Verified identical to Wilcom's own DST export (0.00 mm). Without
+  `python -m dst_ai.engine.wilcom in.emb out.dst` (or the reverse). Verified identical to Wilcom's own DST export (0.00 mm). Without
   Wilcom (or another version) it falls back to DST with the same name + a note. New EMB-only designs in the library:
   convert them to DST next to the EMB, then `classify_styles.py --new` and `index` (§4).
 - First colour in karakou files is the yellow guide frame + centre line (like the user's own files).
 
 ## 6. Trained local models (automatic)
+- Check before claiming they are used: `motifgen.available()` is False when `DST_AI/models/` is missing (then every
+  motif comes from the user's library, or from `generative.py` with «جديد كلياً»).
 - **Motif generator** (`models/motifgen.npz` + `models/motif_bank.npz`, trained on the user's effective designs): about
   half the motifs of a terz karakou/garment design are newly drawn. Each must pass machine checks **and** the shape
   judge (`motif_judge.py`: k-NN against the library's real motifs of the same kind; scribbles are rejected), else a
   library motif is used. Filter a fresh Colab bank: `python motif_judge.py filter <motif_bank.npz>`.
 - **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, LM Studio or Ollama) understands the request first;
   without it the built-in multilingual parser is used. `understood_by` in the result says which one.
-- Status: `python -c "import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
+- Status: `python -c "from dst_ai.ai import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
 - Retrain both with `training/train_all_colab.ipynb` (README §28–29) after re-running `training/select_designs.py` and
   `training/extract_motifs.py` (both use all CPU cores).
 
 ## 7. Limits — say them honestly
 - By default whole pieces are composed on templates from the user's library; «جديد كلياً» makes an entirely generated
-  piece (simpler and lighter than the user's dense work: coverage ≈ 20–40 %).
+  piece (original but simpler than the user's dense hand-digitised work: coverage ≈ 35–45 %, no fetla/cord technique).
 - Image → embroidery is good for flat logos/drawings, poor for photographs.
 - The MEGA, Telegram and DST_Files folders hold the user's own designs (shared under pseudonyms): they may be used as
   templates, but design files are never uploaded to GitHub or anywhere else.
@@ -130,4 +152,11 @@ Details: `docs/GARMENTS_AR.md`.
 ## 8. If something fails
 Read the error. Common: library still indexing (wait / run `index`), missing packages
 (`pip install numpy scipy pyembroidery`), unknown garment (call `garment` with no name for the catalogue).
+- `{"ok": false, "error": "الملف غير موجود: …"}` → wrong path; find the file with `library --search`.
+- **Very slow first request** (minutes) after `dst_ai/data/library.py` or `dst_ai/design/remix.py` changed or new files were added: the index and the
+  template-analysis cache (`cache/remix3`) are rebuilt once. Run long jobs in the background; the next requests are fast
+  (≈ 20 s for a piece).
+- Python `SyntaxError` after editing the code: run `python -m compileall -q dst_ai`. When editing code, never write `\n`
+  inside a string through a shell heredoc (it becomes a real line break) — use the Edit tool.
+- EMB: Wilcom not installed / other version → the file is saved as DST with the same name and `note` says so.
 Fix real bugs in the DST_AI code and commit there. Details: `references/REFERENCE.md` (read only when needed).

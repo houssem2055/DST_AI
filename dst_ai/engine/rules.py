@@ -103,7 +103,7 @@ def _segments(pat):
 def check(pat, text_heights=None, metallic=False, fabric='woven'):
     """يعيد dict: {'issues': [(level, ar_message)], 'stats': {...}, 'ok': bool}"""
     issues = []
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     K, X, Y = eng.cmd_arrays(pat)
     A, B, _ = eng.segment_arrays(pat)
     n = int((K == 0).sum())

@@ -17,7 +17,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import numpy as np            # noqa: E402
-import library as L           # noqa: E402
+from dst_ai.data import library as L  # noqa: E402
 
 KINDS = ['flower', 'leaf', 'swirl', 'dot', 'cluster']
 MAX_STITCHES = 1500

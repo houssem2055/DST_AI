@@ -67,7 +67,7 @@ def tag(path):
 
 def _work(rec):
     import classify_styles as CS
-    import embroidery_engine as eng
+    from dst_ai.engine import embroidery_engine as eng
     path = rec['file']
     f = CS.features(path)
     if f is None:

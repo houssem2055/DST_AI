@@ -18,8 +18,8 @@ import random
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser, simpledialog
 
-import embroidery_engine as eng
-import manual as M
+from dst_ai.engine import embroidery_engine as eng
+from dst_ai.design import manual as M
 
 HOOPS = {'100 × 100': (100, 100), '130 × 180': (130, 180), '200 × 200': (200, 200), '200 × 300': (200, 300),
          '300 × 200': (300, 200), '360 × 200': (360, 200), '400 × 300': (400, 300), '500 × 400': (500, 400),
@@ -497,7 +497,7 @@ def screen_class(ns):
 
         def add_generated_motif(self):
             try:
-                import motifgen
+                from dst_ai.ai import motifgen
                 if not motifgen.available():
                     raise RuntimeError('مولّد الزخارف غير مدرَّب بعد: ضع motifgen.npz في models')
                 kind = dict(MOTIF_KINDS)[self.motif_v.get()]
@@ -1083,12 +1083,12 @@ def screen_class(ns):
             except Exception as ex:
                 messagebox.showinfo('حفظ', str(ex), parent=self)
                 return
-            out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'تصاميم_جديدة')
+            out_dir = __import__('dst_ai').OUTPUT
             os.makedirs(out_dir, exist_ok=True)
             types = [('Tajima DST', '*.dst'), ('Brother PES', '*.pes'), ('Janome JEF', '*.jef'), ('Melco EXP', '*.exp'),
                      ('Pfaff VP3', '*.vp3'), ('مشروع قابل للتعديل', '*' + M.PROJECT_EXT)]
             try:
-                import wilcom
+                from dst_ai.engine import wilcom
                 if wilcom.available():
                     types.insert(1, ('Wilcom EMB (عبر Wilcom المثبّت)', '*.emb'))
             except Exception:
@@ -1109,7 +1109,7 @@ def screen_class(ns):
                 note = ''
                 if path.lower().endswith('.dst'):
                     try:
-                        import precision
+                        from dst_ai.engine import precision
                         v = precision.verify(pat, path)
                         note = '  · دقة الملف: %s' % ('✔' if v.get('ok') else '✘')
                     except Exception:

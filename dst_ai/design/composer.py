@@ -10,7 +10,7 @@ import random
 
 import numpy as np
 
-import embroidery_engine as eng
+from dst_ai.engine import embroidery_engine as eng
 
 GRID = 1.0    # مم، شبكة منع التداخل
 VINE_W = 1.5  # سماكة الأغصان

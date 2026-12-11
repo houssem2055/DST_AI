@@ -13,8 +13,8 @@ import random
 
 import numpy as np
 
-import composer as C
-import embroidery_engine as eng
+from dst_ai.design import composer as C
+from dst_ai.engine import embroidery_engine as eng
 
 MAX_SATIN = 6.8        # مم: rules.SATIN_SPLIT = 7 — الأعرض يُقسم في الوسط فيفسد الشكل
 
@@ -118,12 +118,39 @@ def bud(r, rng):
     return segs
 
 
+def pomegranate(r, rng):
+    """رمانة: جسم دائري (حلقة ساتان) ببذور في الداخل وتاج من ثلاث ورقات في الأعلى."""
+    t = np.linspace(-math.pi / 2, 1.5 * math.pi, 90)
+    ring = np.c_[r * 0.62 * np.cos(t), -r * 0.12 + r * 0.62 * np.sin(t)]
+    segs = satin(ring, min(MAX_SATIN, max(1.6, r * 0.2)))
+    for k, (dx, dy) in enumerate([(0, -0.12), (-0.22, -0.28), (0.22, -0.28), (-0.2, 0.05), (0.2, 0.05)][:rng.choice([3, 5])]):
+        segs += [p + (dx * r, dy * r) for p in dot(max(0.8, r * 0.09))]
+    for a in (-0.45, 0.0, 0.45):
+        segs += rot(leaf(r * 0.48, r * 0.2, bend=0.0, tip=0.6), math.pi / 2 + a, 0, r * 0.48)
+    return segs
+
+
+def carnation(r, rng):
+    """قرنفل (مروحة): بتلات تنفتح للأعلى من كأس صغيرة."""
+    n = rng.choice([5, 7])
+    segs = []
+    for k in range(n):
+        a = math.pi / 2 + (k - (n - 1) / 2) * (1.9 / (n - 1))
+        segs += rot(leaf(r * 1.05, min(MAX_SATIN, r * 0.42), bend=0.0, tip=0.5), a, 0, -r * 0.25)
+    segs += rot(leaf(r * 0.55, min(MAX_SATIN, r * 0.5), bend=0.0, tip=0.7), -math.pi / 2, 0, -r * 0.2)
+    return segs
+
+
 def motif(kind, size, rng):
     r = size / 2
     if kind == 'flower':
         return flower(r, rng.choice([5, 6, 7, 8]), rng, layers=1 if r < 6 else rng.choice([1, 2]))
     if kind == 'tulip':
         return tulip(r, rng)
+    if kind == 'pomegranate':
+        return pomegranate(r, rng)
+    if kind == 'carnation':
+        return carnation(r, rng)
     if kind == 'boteh':
         return boteh(r, rng.choice([-1, 1]))
     if kind == 'swirl':
@@ -173,6 +200,54 @@ class Grower:
         self.objs.append((segs, color or self.color))
         return True
 
+    def decorate(self, path, wf, depth, lo=0.12, hi=0.85, both=False):
+        """أوراق متناوبة على طول الغصن (both=True: على الجهتين معاً — للكرمة الحدّية)."""
+        rng = self.rng
+        L = len(path)
+        side = rng.choice([-1, 1])
+        i = int(L * lo)
+        while i < L * hi:
+            p0, tg = path[i], path[min(L - 1, i + 2)] - path[max(0, i - 2)]
+            ta = math.atan2(tg[1], tg[0])
+            for sd in ((side, -side) if both else (side,)):
+                for la in (ta + sd * rng.uniform(0.75, 1.05), ta + sd * 1.3):
+                    ll = rng.uniform(9.0, 15.0) * (1 if depth == 0 else 0.85)
+                    w = wf(i / L)
+                    lf = rot(leaf(ll, ll * rng.uniform(0.40, 0.50), bend=-sd * rng.uniform(0.05, 0.18)), la,
+                             *(p0 + (w * 0.45) * np.array([math.cos(la), math.sin(la)])))
+                    if self.put(lf, pad=1, ignore=(p0, w + 2.0)):
+                        break
+            side = -side
+            i += rng.randint(3, 6) if not both else rng.randint(5, 8)
+
+    def border(self, path, w0):
+        """كرمة حدّية تتبع حافة القطعة (موازية لحد الرقبة أو للإطار الخارجي) بأوراق على الجهتين."""
+        path = np.asarray(path, float)
+        pad = max(2, int(w0 / 2) + 1)
+        ok = np.array([self.free(q, pad=pad) for q in path])
+        best, cur = (0, 0), None
+        for k, v in enumerate(np.r_[ok, False]):
+            if v and cur is None:
+                cur = k
+            elif not v and cur is not None:
+                if k - cur > best[1] - best[0]:
+                    best = (cur, k)
+                cur = None
+        run = path[best[0]:best[1]]
+        if len(run) < 2 or np.hypot(*np.diff(run, axis=0).T).sum() < 25:
+            return False
+        run = C.spline(run[::3] if len(run) > 9 else run, step=1.0)
+        if self.rng.random() < 0.7:
+            run = np.vstack([run, C.curl(run[-1], run[-1] - run[-2], self.rng.uniform(3, 5), self.rng.choice([-1, 1]), turns=1.2)])
+        wf = lambda t: w0 * (0.75 + 0.25 * math.sin(math.pi * min(1.0, t * 1.1)))
+        segs = satin(run, wf)
+        if not segs or not self.put(segs, pad=1):
+            return False
+        L = len(run)
+        self.paths.append((run, wf, 1, int(L * 0.85)))
+        self.decorate(run, wf, 1, 0.06, 0.82, both=True)
+        return True
+
     def stem(self, p, ang, length, w0, depth, attach=None):
         """غصن ينمو بانحناء ناعم (انحناء يتغير ببطء)؛ إن صادف عائقاً ينعطف تدريجياً أو يتوقف — بلا زوايا حادة."""
         rng, step = self.rng, 2.5
@@ -208,21 +283,7 @@ class Grower:
         self.paths.append((path, wf, depth, L if not end_curl else int(L * 0.8)))
         if not end_curl:
             self.tips.append((path[-1], math.atan2(*(path[-1] - path[-4])[::-1]), w0))
-        # أوراق متناوبة على طول الغصن
-        side = rng.choice([-1, 1])
-        i = int(L * 0.12)
-        while i < L * (0.75 if end_curl else 0.85):
-            p0, tg = path[i], path[min(L - 1, i + 2)] - path[max(0, i - 2)]
-            ta = math.atan2(tg[1], tg[0])
-            for la in (ta + side * rng.uniform(0.75, 1.05), ta + side * 1.3):
-                ll = rng.uniform(9.0, 15.0) * (1 if depth == 0 else 0.85)
-                w = wf(i / L)
-                lf = rot(leaf(ll, ll * rng.uniform(0.40, 0.50), bend=-side * rng.uniform(0.05, 0.18)), la,
-                         *(p0 + (w * 0.45) * np.array([math.cos(la), math.sin(la)])))
-                if self.put(lf, pad=1, ignore=(p0, w + 2.0)):
-                    break
-            side = -side
-            i += rng.randint(3, 6)
+        self.decorate(path, wf, depth, 0.12, 0.75 if end_curl else 0.85)
         # فروع
         if depth < 3:
             for _ in range(rng.randint(1, 3 if depth == 0 else 2) if depth < 2 else rng.randint(0, 1)):
@@ -256,7 +317,7 @@ class Grower:
         kind = rng.choices(kinds, wts)[0]
         sz = rng.uniform(*size_rng) * (0.7 if kind in ('dot', 'swirl') else 1)
         mot = motif(kind, sz, rng)
-        if kind in ('tulip', 'bud', 'flower'):
+        if kind in ('tulip', 'bud', 'flower', 'carnation', 'pomegranate'):
             mot = rot(mot, ea - math.pi / 2, 0, 0)
             off = sz * (0.5 if kind == 'flower' else 0.35)
         elif kind == 'leaf':
@@ -267,7 +328,7 @@ class Grower:
             off = sz * 0.5
         mot = [q + end + off * np.array([math.cos(ea), math.sin(ea)]) for q in mot]
         segs = satin(stalk, lambda t: max(1.6, min(w, 2.6) * (1 - 0.25 * t))) + mot
-        col = self.accent if (self.accent and kind in ('flower', 'tulip')) else None
+        col = self.accent if (self.accent and kind in ('flower', 'tulip', 'pomegranate', 'carnation')) else None
         return self.put(segs, col, pad=1, ignore=(p0, w + 2.0))
 
 
@@ -286,6 +347,41 @@ def _seeds(part, W, H, rng):
                 ((rng.uniform(0.25, 0.32) * W, -0.5 * H), rng.uniform(-0.8, 0.8))]
     return [((rng.uniform(0.04, 0.10) * W, -rng.uniform(0.80, 0.90) * H), rng.uniform(0.3, 0.8)),
             ((rng.uniform(0.04, 0.10) * W, -rng.uniform(0.10, 0.20) * H), -rng.uniform(0.3, 0.8))]
+
+
+def _offset_half(path, d, cv, closed):
+    """مسار موازٍ لـ path على بعد d (نحو داخل القطعة)، النصف الأيمن فقط (x > 2) كقطعة متصلة."""
+    pts = np.array(eng.resample([tuple(p) for p in path], 2.0, closed=closed))
+    if len(pts) < 4:
+        return None
+    tg = np.roll(pts, -1, 0) - np.roll(pts, 1, 0)
+    if not closed:
+        tg[0], tg[-1] = pts[1] - pts[0], pts[-1] - pts[-2]
+    nr = np.c_[-tg[:, 1], tg[:, 0]] / (np.hypot(tg[:, 0], tg[:, 1])[:, None] + 1e-9)
+
+    def inside(q):
+        ix, iy = ((q[:, 0] - cv.x0) / C.GRID).astype(int), ((q[:, 1] - cv.y0) / C.GRID).astype(int)
+        ok = (ix >= 0) & (iy >= 0) & (ix < cv.W) & (iy < cv.H)
+        r = np.zeros(len(q), bool)
+        r[ok] = cv.inside[iy[ok], ix[ok]]
+        return r
+    a, b = pts + nr * d, pts - nr * d
+    off = a if inside(a).mean() >= inside(b).mean() else b
+    right = off[:, 0] > 2.0
+    if closed:                                   # ندوّر المسار ليبدأ من نقطة على المحور
+        k = int(np.argmin(right)) if not right.all() else 0
+        off, right = np.roll(off, -k, 0), np.roll(right, -k)
+    runs, cur = [], None
+    for k, v in enumerate(np.r_[right, False]):
+        if v and cur is None:
+            cur = k
+        elif not v and cur is not None:
+            runs.append((cur, k))
+            cur = None
+    if not runs:
+        return None
+    a0, b0 = max(runs, key=lambda r: r[1] - r[0])
+    return off[a0:b0]
 
 
 def compose(part='neck', width=None, height=None, seed=None, density=0.55, color='#b91c1c', accent=None,
@@ -318,7 +414,7 @@ def compose(part='neck', width=None, height=None, seed=None, density=0.55, color
     rng.shuffle(ys)
     for y in ys[:4]:
         size = min(0.22 * W, 0.22 * H) * rng.uniform(0.8, 1.1)
-        kind = rng.choice(['flower', 'flower', 'tulip'])
+        kind = rng.choice(['flower', 'flower', 'tulip', 'pomegranate', 'carnation'])
         segs = motif(kind, size, rng)
         segs = [p + (0, y) for p in segs]
         m = cv.cells(segs, pad=1)
@@ -326,6 +422,17 @@ def compose(part='neck', width=None, height=None, seed=None, density=0.55, color
             cv.take(m)
             center.append((segs, accent or color))
             break
+    # 2ب) كرمة حدّية موازية لحد الرقبة / للإطار الخارجي (تُعطي القطعة شكلها كما في الكاراكو)
+    borders = []
+    for kind, pts, w in solids:
+        if kind == 'satin' and part_t == 'neck':
+            borders.append((pts, False, rng.uniform(10, 14)))
+    if part_t != 'strip':
+        borders.append((np.vstack([region[0], region[0][:1]]), True, max(9.0, min(18.0, 0.05 * min(W, H)))))
+    for pts, closed, d in borders:
+        half_path = _offset_half(pts, d, cv, closed)
+        if half_path is not None and rng.random() < 0.85:
+            g.border(half_path, rng.uniform(3.0, 3.8))
     # 3) الأغصان
     for p, a in _seeds(part_t, W, H, rng):
         g.stem(p, a, rng.uniform(0.45, 0.8) * max(W, H) * 0.6, rng.uniform(4.2, 5.2), 0)
@@ -335,6 +442,29 @@ def compose(part='neck', width=None, height=None, seed=None, density=0.55, color
         q = (rng.uniform(0.05, 0.3) * W, -rng.uniform(0.1, 0.9) * H)
         if g.free(np.array(q), pad=2):
             g.stem(q, rng.uniform(-math.pi, math.pi), 0.4 * max(W, H), 2.2, 0)
+    # أكبر فراغ فارغ في النصف الأيمن ← غصن جديد يبدأ منه (حتى لا تبقى مساحات كبيرة بلا هيكل)
+    from scipy import ndimage
+    xs_c = cv.x0 + (np.arange(cv.W) + 0.5) * C.GRID
+    for _ in range(14):
+        free = cv.inside & ~cv.occ & (xs_c[None, :] > 3.0)
+        dist = ndimage.distance_transform_edt(free) * C.GRID
+        iy, ix = np.unravel_index(int(np.argmax(dist)), dist.shape)
+        if dist[iy, ix] < max(9.0, 0.035 * min(W, H)):
+            break
+        q = np.array([xs_c[ix], cv.y0 + (iy + 0.5) * C.GRID])
+        if rng.random() < 0.35 and dist[iy, ix] > 14:             # فراغ كبير: زخرفة بارزة + غصن منها
+            kind = rng.choice(['flower', 'pomegranate', 'carnation', 'boteh'])
+            sz = min(2 * dist[iy, ix] * 0.7, 0.16 * min(W, H))
+            if g.put(rot(motif(kind, sz, rng), 0, *q), accent if kind != 'boteh' else None):
+                continue
+        grown = False
+        for _t in range(6):
+            a0 = rng.uniform(-math.pi, math.pi)
+            if g.stem(q, a0, rng.uniform(0.25, 0.45) * max(W, H), rng.uniform(3.6, 4.6), 1):
+                grown = True
+                break
+        if not grown:
+            cv.take(cv.cells([q[None, :]], pad=3))                 # لا يتسع لغصن: نعلّمه حتى ننتقل لغيره
     # فروع إضافية من الأغصان الموجودة حتى يملأ الهيكل القطعة (يبقى كل شيء متصلاً)
     tries = 0
     while cv.coverage() < density * 0.6 and tries < 300 and g.paths:
@@ -349,15 +479,15 @@ def compose(part='neck', width=None, height=None, seed=None, density=0.55, color
     # 4) ورود في أطراف الأغصان
     for p, a, w0 in g.tips:
         size = rng.uniform(0.08, 0.13) * min(W, H) + 4
-        kind = rng.choice(['flower', 'tulip', 'bud', 'boteh'])
+        kind = rng.choice(['flower', 'tulip', 'bud', 'boteh', 'pomegranate', 'carnation'])
         for shrink in (1.0, 0.8, 0.62):
             sz = size * shrink
             q = p + (sz / 2 + 0.5) * np.array([math.cos(a), math.sin(a)])
-            segs = rot(motif(kind, sz, rng), a - math.pi / 2 if kind in ('tulip', 'bud') else 0, *q)
-            if g.put(segs, accent if kind in ('flower', 'tulip') else None, ignore=(p, 3.0)):
+            segs = rot(motif(kind, sz, rng), a - math.pi / 2 if kind in ('tulip', 'bud', 'carnation', 'pomegranate') else 0, *q)
+            if g.put(segs, accent if kind in ('flower', 'tulip', 'pomegranate', 'carnation') else None, ignore=(p, 3.0)):
                 break
     # 5) ملء الفراغات بزخارف مرسومة
-    ws = {'flower': 3, 'leaf': 2, 'swirl': 2, 'dot': 2, 'boteh': 1.5, 'bud': 1.5, 'tulip': 1}
+    ws = {'flower': 3, 'leaf': 2.5, 'swirl': 1.5, 'dot': 0.8, 'boteh': 1.5, 'bud': 1.5, 'tulip': 1, 'pomegranate': 0.8, 'carnation': 1}
     for k, v in (weights or {}).items():
         if k in ws:
             ws[k] = ws[k] * (v / 3.0 if v else 0)
@@ -373,7 +503,7 @@ def compose(part='neck', width=None, height=None, seed=None, density=0.55, color
     xs = np.where(cv.inside.any(0))[0]
     yi = np.where(cv.inside.any(1))[0]
     tries = placed = 0
-    while cv.coverage() < density and tries < 2000 and placed < 30:  # قليل من النقاط/اللفّات الحرة للفراغات
+    while cv.coverage() < density and tries < 2000 and placed < 10:  # قليل من النقاط/اللفّات الحرة للفراغات
         tries += 1
         kind = rng.choice(['dot', 'dot', 'swirl', 'flower'])
         sz = max(2.5, rng.uniform(0.02, 0.04) * min(W, H))

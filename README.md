@@ -576,8 +576,51 @@ The original `.emb` (Wilcom) and `.dgt` files are not read; only `.dst`.
 
 ## 19. Project layout
 
-| File | Lines of responsibility |
+```
+DST_AI/
+├── app.py  dst_cli.py  mcp_server.py   launchers only (run these; the code is in dst_ai/)
+├── تشغيل.bat                           double-click to open the app
+├── dst_ai/                             the program (a Python package)
+│   ├── __init__.py                     shared paths: ROOT, CACHE, MODELS, DATA, OUTPUT
+│   ├── engine/                         stitches and machine safety
+│   ├── design/                         composing designs
+│   ├── ai/                             understanding requests, motif generator
+│   ├── data/                           the user's design library
+│   ├── ui/                             desktop app and languages
+│   └── cli/                            command line and MCP server
+├── data/garment_rules.json             sizes/colours per garment × piece (numbers only)
+├── tests/                              engine and real-window UI tests
+├── training/                           dataset builders and Colab notebooks
+├── docs/                               machine guide and notes
+├── agents/  skill/                     Claude / other agents skill and installer
+├── cache/  models/                     local only, never uploaded (index, settings, trained models)
+└── README.md
+```
+
+| Module | Responsibility |
 |---|---|
+| `engine/embroidery_engine.py` | `Pattern`, fills, satin, run, `write_dst()`, `write_other_format()`, PNG preview |
+| `engine/rules.py` | machine and fabric rules, `check()`, `autofix()` |
+| `engine/precision.py` | round-trip precision check of written files |
+| `engine/quality.py` | the judge (score 0–100 and reasons) |
+| `engine/wilcom.py` | EMB ↔ DST through the locally installed Wilcom (`python -m dst_ai.engine.wilcom in out`) |
+| `design/composer.py` | karakou composer: templates, vines, curls, `satin_path()` |
+| `design/karakou.py` | karakou requests → pieces |
+| `design/garments.py`, `design/geometric.py` | 13 Algerian garments catalogue, geometric bands |
+| `design/designer.py` | shapes and lettering |
+| `design/digitize.py` | image → embroidery |
+| `design/remix.py`, `design/generative.py` | library remixes, fully new designs |
+| `design/manual.py` | manual design engine (objects, transforms, stitch output, projects) |
+| `ai/brain.py`, `ai/lexicon.py` | request router and multilingual vocabulary |
+| `ai/motifgen.py`, `ai/motif_judge.py` | trained motif generator and its judge |
+| `data/library.py` | library index, snapshot, motif extraction |
+| `ui/app.py`, `ui/manual_ui.py`, `ui/i18n.py` | desktop app, manual design tab, Arabic/French/English |
+| `cli/dst_cli.py`, `cli/mcp_server.py` | command line (JSON) and MCP stdio server |
+
+Inside the package, modules import each other by full path, e.g. `from dst_ai.engine import rules as R`.
+Scripts in `training/` and `tests/` add the project folder to `sys.path` and import the same way.
+
+---|---|
 | `app.py` | `App`, `KarakouTab`, `LibraryTab`, `SimpleTab`, shared `Preview` |
 | `dst_cli.py` | `design`, `image`, `library`, `preview`, `index` |
 | `brain.py` | `understand()`, `make()` — the router + optional Ollama |

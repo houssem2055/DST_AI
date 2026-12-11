@@ -17,10 +17,10 @@ os.makedirs(OUT, exist_ok=True)
 
 import tkinter as tk                       # noqa: E402
 from tkinter import messagebox, simpledialog, filedialog, colorchooser   # noqa: E402
-import app as A                            # noqa: E402
-import manual as M                         # noqa: E402
-import manual_ui as MU                     # noqa: E402
-import embroidery_engine as eng            # noqa: E402
+from dst_ai.ui import app as A  # noqa: E402
+from dst_ai.design import manual as M  # noqa: E402
+from dst_ai.ui import manual_ui as MU  # noqa: E402
+from dst_ai.engine import embroidery_engine as eng  # noqa: E402
 
 # الحوارات: إجابات آلية
 ANS = {}
@@ -211,7 +211,7 @@ def t_motif():
         check('زخارف المكتبة (5 أنواع)', len(S.objs) == n + 5)
     n = len(S.objs)
     S.add_generated_motif()
-    import motifgen
+    from dst_ai.ai import motifgen
     check('زخرفة من المولّد' if motifgen.available() else 'المولّد غير مدرَّب: رسالة واضحة',
           len(S.objs) == n + 1 if motifgen.available() else ANS.get('msgs'))
 
@@ -423,7 +423,7 @@ def t_check_save():
     for ext in ('dst', 'pes', 'jef', 'exp', 'vp3', 'emb'):
         p = os.path.join(OUT, 'يدوي_اختبار.' + ext)
         if ext == 'emb':
-            import wilcom
+            from dst_ai.engine import wilcom
             if not wilcom.available():
                 continue
         ANS['save'] = p
@@ -488,7 +488,7 @@ def t_design():
     ANS['save'] = os.path.join(OUT, 'وردة_يدوي.dst')
     S.save()
     pat = S.pattern()
-    import rules as R
+    from dst_ai.engine import rules as R
     r = R.check(pat, metallic=True)
     errs = [m for lvl, m in r['issues'] if lvl == 'error']
     eng.render_png(pat, os.path.join(OUT, 'وردة_يدوي.png'))

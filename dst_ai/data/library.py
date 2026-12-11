@@ -15,7 +15,7 @@ from scipy import ndimage
 
 import pyembroidery as pe
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from dst_ai import ROOT as HERE, CACHE as CACHE_DIR, DATA  # noqa: E402
 CACHE = os.path.join(HERE, 'cache', 'library.pkl')
 SNAP = os.path.join(HERE, 'cache', 'library_snapshot.pkl')   # النتيجة النهائية فقط (تشغيل سريع إن لم يتغيّر شيء)
 VERSION = 6   # 6: نقاط float32 (نصف الحجم) + فهرس المسارات؛ 5: إطار الإرشاد كمسار مستقل + تناظر بسماحية + غرزة الحد
@@ -66,7 +66,7 @@ _RULES = None
 
 
 def garment_map():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cache', 'garment_labels.json')
+    path = os.path.join(CACHE_DIR, 'garment_labels.json')
     if not os.path.exists(path):
         return {}
     with open(path, encoding='utf-8') as f:
@@ -77,7 +77,7 @@ def garment_rule(family, part):
     """قاعدة القطعة في اللباس (العرض/الارتفاع/الألوان المعتادة) من garment_rules.json، أو None."""
     global _RULES
     if _RULES is None:
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'garment_rules.json')
+        path = os.path.join(DATA, 'garment_rules.json')
         _RULES = json.load(open(path, encoding='utf-8')) if os.path.exists(path) else {}
     fr = _RULES.get(family or '', {})
     return fr.get(part) or (fr.get('panel') if part in ('neck', 'back', 'chest') else None)
