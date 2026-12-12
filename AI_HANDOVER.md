@@ -65,7 +65,7 @@ Last run 2026-12-12: test_heritage_patterns **30/30**, test_manual **64/64** (te
 | model | file | trained | result |
 |---|---|---|---|
 | Motif generator (6.2M GPT) | `models/motifgen.npz` + `models/motif_bank.npz` | Kaggle T4, 15k steps | best val loss 2.208; bank 2,065 motifs (leaf/swirl/dot 600, **flower 176, cluster 89**) |
-| Planner «عقل الفهم» (Qwen3-4B-Instruct-2507 + LoRA) | `models/dst-ai-planner.Q4_K_M.gguf` (2.5 GB) | Kaggle T4, 2 epochs | first local run 75 %+ exact on 100 val sentences (scoring bug since fixed; real number not yet measured) vs rules parser 33 % |
+| Planner «عقل الفهم» (Qwen3-4B-Instruct-2507 + LoRA) | `models/dst-ai-planner.Q4_K_M.gguf` (2.5 GB) | Kaggle T4, 2 epochs | **100 % exact on 100 val sentences, all 12 languages** (`evaluate.py --backend planner`, via LM Studio) vs rules parser 33 % |
 
 - Training: `training/train_all_kaggle.ipynb` (built by `training/build_kaggle_notebook.py` from `train_all_colab.ipynb`).
   Dataset prepared by `python training/prepare_kaggle_dataset.py` (6 files, extracted features only), uploaded as the
@@ -77,8 +77,8 @@ Last run 2026-12-12: test_heritage_patterns **30/30**, test_manual **64/64** (te
 - Qwen3 prefixes an empty `<think></think>`; `brain.ask_planner` already slices `{…}`.
 
 ## 6. Known problems / open work (most important first)
-1. **Planner accuracy not finally measured** after the evaluate.py fix; earlier runs saw some empty replies (`{}`)
-   through `lms chat` — cause unknown. Weakest languages: Turkish 2/5, German 2/4.
+1. Planner needs LM Studio running with `dst-ai-planner` loaded and the token saved; otherwise brain falls back to
+   rules (33 %). (Empty `{}` replies and weak tr/de seen earlier came from testing through `lms chat`, not the model.)
 2. **Motif bank is short on flowers (176/600) and clusters (89/600):** the shape judge rejects most generated
    flowers. Ideas: train longer / larger flower share, or relax `MJ.MIN_REAL` for flowers only after checking visually.
 3. `training/train_all_colab.ipynb` copies `motifgen.py`/`motif_judge.py` without the `dst_ai` package → import
