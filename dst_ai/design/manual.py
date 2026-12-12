@@ -947,7 +947,7 @@ def build(objs, merge_colors=False, fabric_pull=0.0, travel_max=3.0, hop_max=0.0
     """كل الكائنات الظاهرة ← Pattern. merge_colors: تجميع الكائنات حسب اللون (قص وتغيير ألوان أقل).
     fabric: نوع القماش (يضبط الكثافة وتعويض الشد) · optimize: تخطيط المسار لقصّات أقل ·
     cleanup: حذف الغرز الأقصر من 0.3 مم وتقسيم الأطول من الحد (سلامة الماكينة)."""
-    vis = [o for o in objs if not o.get('hidden')]
+    vis = [o for o in objs if not o.get('hidden') and not o.get('guide')]     # خطوط الإرشاد (الفصالة) لا تُطرّز
     if merge_colors:
         order = []
         for o in vis:

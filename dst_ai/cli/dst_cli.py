@@ -221,6 +221,66 @@ def cmd_check(a):
     return 0
 
 
+def cmd_fullset(a):
+    """طقم كامل متناسق (نفس الوحدة الزخرفية والرقم) بالمقاس، داخل المنطقة الآمنة لكل قطعة."""
+    from dst_ai.patterns import full_set as FS
+    outd = a.output or os.path.join(lib_root(a), 'تصاميم_جديدة', 'طقم_%s_%d' % (a.garment, a.size))
+    r = FS.generate_full_set(a.garment, a.size, fabric=a.fabric, technique=a.technique, seed=a.seed, out_dir=outd,
+                             motif_mm=a.motif, basting=a.basting, strict=not a.force)
+    sheet = FS.preview_sheet(r, os.path.join(r['dir'], 'preview_set.png'))
+    out({'ok': all(p['seam_violations'] == 0 for p in r['pieces']), 'garment': r['garment'], 'size': r['size'],
+         'seed': r['seed'], 'motif': r['kind'], 'dir': r['dir'], 'preview': sheet, 'notes': r['notes'],
+         'pieces': [{k: v for k, v in p.items() if k != 'pattern'} for p in r['pieces']]})
+    return 0
+
+
+def cmd_split(a):
+    """تقسيم ملف أكبر من الطارة إلى أجزاء + علامات مطابقة."""
+    from dst_ai.engine import production as P
+    from dst_ai.ui.app import pattern_from_dst
+    pat = pattern_from_dst(a.file)
+    w, h = (float(v) for v in a.hoop.lower().replace('×', 'x').split('x'))
+    parts = P.split_hoop(pat, (w, h))
+    outd = a.output or os.path.splitext(a.file)[0] + '_parts'
+    paths = P.save_parts(parts, outd, stem='part')
+    out({'ok': True, 'parts': [{'file': p, 'stitches': pp.stitch_count(), 'center_mm': [round(c[0], 1), round(c[1], 1)]}
+                               for p, (pp, c, ij) in zip(paths, parts)], 'dir': os.path.abspath(outd)})
+    return 0
+
+
+def cmd_baste(a):
+    from dst_ai.engine import production as P
+    from dst_ai.ui.app import pattern_from_dst
+    pat = P.add_basting(pattern_from_dst(a.file), margin=a.margin)
+    path = a.output or os.path.splitext(a.file)[0] + '_basting.dst'
+    if os.path.abspath(path) == os.path.abspath(a.file):
+        out({'ok': False, 'error': 'refusing to overwrite the original file; give another -o'})
+        return 1
+    out({'ok': True, 'file': save(pat, path), **stats(pat)})
+    return 0
+
+
+def cmd_quote(a):
+    from dst_ai.engine import production as P
+    from dst_ai.ui.app import pattern_from_dst
+    pat = pattern_from_dst(a.file)
+    q = P.quote(pat, price_per_1k=a.price, thread_cost_m=a.thread_cost, spm=a.spm)
+    res = {'ok': True, **q, 'text': P.quote_text(q)}
+    if a.mockup:
+        P.mockup(pat, a.mockup, fabric=a.fabric_color, card=P.quote_text(q))
+        res['mockup'] = os.path.abspath(a.mockup)
+    out(res)
+    return 0
+
+
+def cmd_compat(a):
+    from dst_ai.patterns import compatibility_matrix as CM
+    issues = CM.check(a.garment, a.piece, a.technique, a.fabric, a.size, a.width, a.spacing)
+    out({'ok': not any(l == 'error' for l, _, _ in issues),
+         'issues': [{'level': l, 'message': m, 'suggestion': s} for l, m, s in issues]})
+    return 0
+
+
 def cmd_index(a):
     lib = L.Library(lib_root(a)).build(lambda i, n, f: sys.stderr.write('%d/%d %s\n' % (i, n, f)) if i % 25 == 0 else None)
     out({'ok': True, 'designs': len(lib.designs), 'motifs': len(lib.motifs),
@@ -280,6 +340,44 @@ def main():
     ck.add_argument('--fix', action='store_true', help='إصلاح الغرز القصيرة/الطويلة وحفظ نسخة جديدة (الأصل لا يُمسّ)')
     ck.add_argument('-o', '--output', help='مسار النسخة المُصلحة (الافتراضي: <name>_fixed.dst)')
     ck.set_defaults(fn=cmd_check)
+    fs = sub.add_parser('fullset', help='طقم كامل متناسق بالمقاس (كاراكو، قفطان، فرقاني، قبائلي...)')
+    fs.add_argument('garment')
+    fs.add_argument('--size', type=int, default=40, help='المقاس 36–54')
+    fs.add_argument('--fabric')
+    fs.add_argument('--technique')
+    fs.add_argument('--seed', type=int)
+    fs.add_argument('--motif', type=float, default=24.0, help='حجم الوحدة الزخرفية (مم) — ثابت في كل المقاسات')
+    fs.add_argument('--basting', action='store_true', help='غرزة تثبيت + علامة المركز في أول كل ملف')
+    fs.add_argument('--force', action='store_true', help='تجاهل أخطاء التوافق (تحذير فقط)')
+    fs.add_argument('-o', '--output')
+    fs.set_defaults(fn=cmd_fullset)
+    sp = sub.add_parser('split', help='تقسيم تصميم أكبر من الطارة إلى أجزاء مع علامات مطابقة')
+    sp.add_argument('file')
+    sp.add_argument('--hoop', default='200x300')
+    sp.add_argument('-o', '--output')
+    sp.set_defaults(fn=cmd_split)
+    bs = sub.add_parser('baste', help='إضافة غرزة تثبيت حول التصميم وعلامة المركز (نسخة جديدة)')
+    bs.add_argument('file')
+    bs.add_argument('--margin', type=float, default=6.0)
+    bs.add_argument('-o', '--output')
+    bs.set_defaults(fn=cmd_baste)
+    qt = sub.add_parser('quote', help='السعر والوقت والخيط + صورة عرض للزبونة')
+    qt.add_argument('file')
+    qt.add_argument('--price', type=float, default=60.0, help='السعر لكل 1000 غرزة')
+    qt.add_argument('--thread-cost', type=float, default=0.5, help='سعر متر الخيط')
+    qt.add_argument('--spm', type=int, default=800)
+    qt.add_argument('--mockup', help='حفظ صورة عرض PNG')
+    qt.add_argument('--fabric-color', default='قطيفة عنابية')
+    qt.set_defaults(fn=cmd_quote)
+    cp = sub.add_parser('compat', help='هل الطلب متوافق مع اللباس؟ (منع الخلط)')
+    cp.add_argument('garment')
+    cp.add_argument('--piece')
+    cp.add_argument('--technique')
+    cp.add_argument('--fabric')
+    cp.add_argument('--size', type=int)
+    cp.add_argument('--width', type=float)
+    cp.add_argument('--spacing', type=float)
+    cp.set_defaults(fn=cmd_compat)
     ix = sub.add_parser('index', help='إعادة فهرسة المكتبة')
     ix.set_defaults(fn=cmd_index)
     a = p.parse_args()

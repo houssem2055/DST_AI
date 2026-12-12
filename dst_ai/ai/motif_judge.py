@@ -129,8 +129,42 @@ def realism(pieces, kind):
 MIN_REAL = 10      # أقل من هذا = أغرب من 90% من زخارفك الحقيقية ← مرفوضة
 
 
+_fb = None
+
+
+def workshop_bias(pieces, kind):
+    """تعديل من ذوق الورشة (cache/workshop_feedback.jsonl): +15 لزخرفة أقرب للمقبول، −15 للأقرب للمرفوض.
+    0 بلا تقييمات. لا يغيّر realism (التدريب والتنقية لا يتأثران)."""
+    global _fb
+    if _fb is None:
+        _fb = {}
+        try:
+            from dst_ai.engine import production as P
+            for r in P.feedback():
+                for m in r.get('motifs', []):
+                    _fb.setdefault(m['kind'], []).append((1.0 if r['verdict'] == 'approve' else -1.0, np.array(m['f'])))
+        except Exception:
+            _fb = {}
+    items = _fb.get(kind)
+    if not items:
+        return 0.0
+    ref = _reference()
+    f = features(pieces)
+    if f is None or not np.isfinite(f).all() or kind + '_sd' not in ref:
+        return 0.0
+    sd = ref[kind + '_sd']
+    d = [(np.sqrt((((f - g) / sd) ** 2).sum()), v) for v, g in items]
+    dist, v = min(d, key=lambda t: t[0])
+    return 15.0 * v * math.exp(-dist / 2.0)
+
+
+def reload_feedback():
+    global _fb
+    _fb = None
+
+
 def acceptable(pieces, kind):
-    return realism(pieces, kind) >= MIN_REAL
+    return realism(pieces, kind) + workshop_bias(pieces, kind) >= MIN_REAL
 
 
 # ----------------------------------------------------------------------------
