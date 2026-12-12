@@ -347,7 +347,8 @@ def main():
     fs.add_argument('--technique')
     fs.add_argument('--seed', type=int)
     fs.add_argument('--motif', type=float, default=24.0, help='حجم الوحدة الزخرفية (مم) — ثابت في كل المقاسات')
-    fs.add_argument('--style', default='rich', choices=['rich', 'simple'], help='rich: غصن وورود وأوراق؛ simple: تكرار الوحدة')
+    fs.add_argument('--style', default='library', choices=['library', 'rich', 'simple'],
+                    help='library: ورود وأوراق من مكتبتك على غصن؛ rich: نفس التركيب مرسوماً؛ simple: تكرار الوحدة')
     fs.add_argument('--basting', action='store_true', help='غرزة تثبيت + علامة المركز في أول كل ملف')
     fs.add_argument('--force', action='store_true', help='تجاهل أخطاء التوافق (تحذير فقط)')
     fs.add_argument('-o', '--output')

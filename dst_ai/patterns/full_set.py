@@ -59,10 +59,10 @@ def unit_motif(garment, seed, size_mm=24.0, color='#C9A227', technique=None):
     return [M.new_obj('stitches', runs, color, name='زخرفة ' + kind)], kind
 
 
-def piece_objs(garment, cut, size, unit, motif_mm=24.0, mirror_x=False, style='rich', seed=0, color='#C9A227'):
+def piece_objs(garment, cut, size, unit, motif_mm=24.0, mirror_x=False, style='rich', seed=0, color='#C9A227', kit=None):
     gp = PM.build(cut, size, garment=garment)
-    if style == 'rich':
-        objs = rich_layout(gp, garment, seed, motif_mm, color)
+    if style in ('rich', 'library'):
+        objs = rich_layout(gp, garment, seed, motif_mm, color, kit=kit if style == 'library' else None)
     else:
         objs = PM.adaptive_layout(unit, gp, size_mm=motif_mm)
     objs = PM.clip_to_safe(objs, gp)
@@ -98,7 +98,85 @@ def _geo_motif(kind, r, rng):
     return segs
 
 
-def rich_layout(gp, garment, seed, motif_mm=24.0, color='#C9A227', rows=2):
+# ----------------------------------------------------------------------------
+# زخارف من مكتبة المستخدم (نفس العائلة)
+# ----------------------------------------------------------------------------
+FAMILY_FALLBACK = {'caftan': ['caftan', 'karakou'], 'chaoui': ['chaoui', 'kabyle'], 'gandoura': ['gandoura', 'karakou'],
+                   'robe': ['robe', 'karakou'], 'karakou': ['karakou'], 'kabyle': ['kabyle']}
+_LIB = None
+
+
+def _library():
+    global _LIB
+    if _LIB is None:
+        import argparse
+        from dst_ai.cli.dst_cli import lib_root
+        from dst_ai.data import library as L
+        _LIB = L.Library(lib_root(argparse.Namespace(library=None))).build()
+    return _LIB
+
+
+class LibraryKit:
+    """يختار من زخارف مكتبتك النظيفة (نفس عائلة اللباس أولاً) وردة رئيسية، ورقة، برعماً صغيراً، ولفّة —
+    نفس الاختيار لكل قطع الطقم (نفس البذرة). المقياس قريب من 1 (0.75–1.35) فلا تتشوه كثافة الغرز."""
+
+    def __init__(self, garment, seed, motif_mm=24.0, lib=None):
+        import numpy as np
+        from dst_ai.design import garments as GM
+        lib = lib or _library()
+        self.rng = random.Random(seed)
+        fam_of = {d['name']: d.get('family') for d in lib.designs}
+        fam = GM.G.get(garment, {}).get('family', 'karakou')
+        clean = [m for m in lib.motifs if m.get('clean') and m['n'] >= 40]
+        self.pools = []
+        for f in FAMILY_FALLBACK.get(fam, [fam]) + [None]:
+            pool = [m for m in clean if f is None or fam_of.get(m['src']) == f]
+            if pool:
+                self.pools.append(pool)
+        self.family = fam
+        R = motif_mm / 2.0
+        # وردة رئيسية مستديرة ممتلئة (ليست شريطاً ولا خطاً رفيعاً)، ورقة طويلة، برعم صغير مستدير
+        self.main = (self._pick('flower', motif_mm * 0.8, motif_mm * 1.3, True, max_aspect=1.35, min_fill=0.28)
+                     or self._pick('flower', motif_mm * 0.75, motif_mm * 1.35, max_aspect=1.5, min_fill=0.2)
+                     or self._pick('cluster', motif_mm * 0.8, motif_mm * 1.3, max_aspect=1.4, min_fill=0.25))
+        self.leaf = self._pick('leaf', R * 0.7, R * 1.25, min_aspect=1.8, min_fill=0.2)
+        self.bud = (self._pick('flower', motif_mm * 0.3, motif_mm * 0.6, max_aspect=1.4, min_fill=0.25)
+                    or self._pick('dot', 2.0, motif_mm * 0.5, max_aspect=1.5))
+        self.swirl = None                                 # لفّات المكتبة خطوط رفيعة: تبدو كخدوش منفردة
+        self.np = np
+        self.names = {k: (getattr(self, k) or {}).get('src') for k in ('main', 'leaf', 'bud')}
+
+    def _pick(self, kind, lo, hi, prefer_center=False, min_aspect=None, max_aspect=None, min_fill=None):
+        for pool in self.pools:
+            c = [m for m in pool if m['kind'] == kind and lo <= max(m['w'], m['h']) <= hi
+                 and (min_aspect is None or m['aspect'] >= min_aspect) and (max_aspect is None or m['aspect'] <= max_aspect)
+                 and (min_fill is None or m.get('fill', 0) >= min_fill)]
+            if prefer_center and any(m['center'] for m in c):
+                c = [m for m in c if m['center']]
+            if c:
+                return self.rng.choice(c)
+        return None
+
+    def segs(self, m, size, angle=0.0, x=0.0, y=0.0, along_axis=False):
+        """قطع الزخرفة (مسارات الغرز) بحجم size مم (المقياس محصور 0.75–1.35)، مدارة ومنقولة."""
+        import math
+        np = self.np
+        pts = [np.asarray(p, float) for _, p in m['pieces'] if len(p) >= 2]
+        allp = np.vstack(pts)
+        c = (allp.max(0) + allp.min(0)) / 2
+        pts = [p - c for p in pts]
+        if along_axis:                                   # محور الورقة الطويل ← اتجاه الصفر
+            cv = np.cov(np.vstack(pts).T)
+            w, v = np.linalg.eigh(cv)
+            a0 = math.atan2(v[1, 1], v[0, 1])
+            angle -= a0
+        k = min(1.35, max(0.75, size / max(m['w'], m['h'], 1e-6)))
+        ca, sa = math.cos(angle), math.sin(angle)
+        Rm = np.array([[ca, -sa], [sa, ca]]) * k
+        return [p @ Rm.T + (x, y) for p in pts]
+
+
+def rich_layout(gp, garment, seed, motif_mm=24.0, color='#C9A227', rows=2, kit=None):
     """يرجع كائنات «غرز جاهزة» لقطعة واحدة: نفس البذرة = نفس العائلة الزخرفية في كل القطع."""
     import math
     import numpy as np
@@ -112,6 +190,10 @@ def rich_layout(gp, garment, seed, motif_mm=24.0, color='#C9A227', rows=2):
     petals = rng.choice([5, 6, 8])
 
     def main(r, k):
+        if kit is not None and kit.main is not None and r >= R * 0.9:
+            return kit.segs(kit.main, 2 * r)
+        if kit is not None and kit.bud is not None and r < R * 0.9:
+            return kit.segs(kit.bud, 2 * r)
         rr = random.Random(seed * 31 + int(r * 10))
         if geo:
             return _geo_motif(k, r, rr)
@@ -192,6 +274,11 @@ def rich_layout(gp, garment, seed, motif_mm=24.0, color='#C9A227', rows=2):
                             put(G.rot(G.dot(max(0.8, R * 0.12)), 0, *(p + nr * sg * R * 0.5)))
                         continue
                     d = nr * sg * k * math.cos(0.6) + t * side * math.sin(0.6)
+                    if kit is not None and kit.leaf is not None:
+                        a_ = math.atan2(d[1], d[0])
+                        ctr = p + d * Lf * 0.5
+                        put(kit.segs(kit.leaf, Lf, a_, ctr[0], ctr[1], along_axis=True))
+                        continue
                     put(G.rot(G.leaf(Lf, min(G.MAX_SATIN, Lf * 0.42), bend=0.15 * side * k), math.atan2(d[1], d[0]), p[0], p[1]))
             p, t, nr = at(mid)
             sg = _inward(gp, p, nr, R)
@@ -212,6 +299,14 @@ def rich_layout(gp, garment, seed, motif_mm=24.0, color='#C9A227', rows=2):
                 q = p + up * R * (1.75 if geo else 2.0)
                 if geo:
                     put(G.rot(G.dot(max(1.0, R * 0.14)), 0, q[0], q[1]))
+                elif kit is not None and kit.swirl is not None:   # لفّتان متناظرتان من مكتبتك
+                    for sd in (-1, 1):
+                        sg_ = kit.segs(kit.swirl, R * 1.2, ang, 0, 0)
+                        if sd < 0:
+                            sg_ = [np.c_[-q[:, 0], q[:, 1]] for q in kit.segs(kit.swirl, R * 1.2, 0, 0, 0)]
+                            sg_ = G.rot(sg_, ang, 0, 0)
+                        off = q + t * sd * R * 0.62
+                        put([z + off for z in sg_])
                 else:
                     put(G.satin(np.array([p + up * R * 1.02, q - up * R * 0.32]), 0.9))
                     put(G.rot(G.flower(R * 0.36, 5, random.Random(seed + 5), layers=1), ang, q[0], q[1]))
@@ -276,6 +371,17 @@ def generate_full_set(garment, size=40, fabric=None, technique=None, seed=None, 
         notes += [m for _, m, _ in issues]
     seed = random.randrange(10 ** 6) if seed is None else int(seed)
     unit, kind = unit_motif(garment, seed, motif_mm, color, technique)
+    kit = None
+    if style == 'library':
+        try:
+            kit = LibraryKit(garment, seed, motif_mm)
+        except Exception as ex:                          # مكتبة غير مفهرسة: نرجع للرسم الرياضي
+            notes.append('المكتبة غير متاحة: %s' % ex)
+            style = 'rich'
+        if kit is not None and kit.main is None:
+            notes.append('لا وردة مناسبة في المكتبة لهذا اللباس — رُسمت رياضياً')
+        if kit is not None:
+            kind = 'library:%s' % kit.names.get('main')
     fab = fabric if fabric in R.FABRICS else ('velvet' if (fabric or '').startswith('velvet') else None)
     out_dir = out_dir or os.path.join(os.path.dirname(M.__file__), '..', '..', 'تصاميم_جديدة',
                                       'طقم_%s_%d_%d' % (garment, size, seed))
@@ -286,7 +392,7 @@ def generate_full_set(garment, size=40, fabric=None, technique=None, seed=None, 
         sides = [('_L', True), ('_R', False)] if 'sleeve' in cut else [('', False)]
         for suf, mir in sides:
             gp, objs = piece_objs(garment, cut, size, [copy.deepcopy(o) for o in unit], motif_mm, mirror_x=mir,
-                                  style=style, seed=seed, color=color)
+                                  style=style, seed=seed, color=color, kit=kit)
             if not objs:
                 notes.append('%s: لا مكان للزخارف' % fname)
                 continue

@@ -1439,7 +1439,8 @@ def screen_class(ns):
                 return
             try:
                 r = FS.generate_full_set(g, size, fabric=self._fabric_key() or None, out_dir=out,
-                                         motif_mm=float(self.pat_motif.get()), basting=self.basting.get(), strict=False)
+                                         motif_mm=float(self.pat_motif.get()), basting=self.basting.get(), strict=False,
+                                         style='library')
                 FS.preview_sheet(r, os.path.join(r['dir'], 'preview_set.png'))
             except Exception as ex:
                 messagebox.showerror('طقم كامل', str(ex), parent=self)

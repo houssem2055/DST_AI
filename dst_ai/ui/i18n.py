@@ -211,6 +211,8 @@ T = {
     'خط القص': ('Ligne de coupe', 'Cut line'),
     'المنطقة الآمنة': ('Zone sûre', 'Safe zone'),
     'منحنى التوزيع': ('Courbe de répartition', 'Layout curve'),
+    'المكتبة غير متاحة: %s': ('Bibliothèque indisponible : %s', 'Library unavailable: %s'),
+    'لا وردة مناسبة في المكتبة لهذا اللباس — رُسمت رياضياً': ('Aucune fleur adaptée dans la bibliothèque pour ce vêtement — dessinée automatiquement', 'No suitable flower in the library for this garment — drawn automatically'),
     'المظهر': ('Apparence', 'Appearance'), 'فاتح': ('Clair', 'Light'), 'داكن': ('Sombre', 'Dark'),
     'يُطبَّق المظهر بعد إعادة تشغيل البرنامج. أعيد تشغيله الآن؟': (
         'L’apparence s’applique au redémarrage. Redémarrer maintenant ?', 'The appearance applies after a restart. Restart now?'),

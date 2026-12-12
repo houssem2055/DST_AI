@@ -874,6 +874,7 @@ to 17.1 mm. Such stitches are now a warning (long float) instead of an error.
   size (38 → 48 neck: 14 → 18 roses, each still 24 mm).
 - **No mixing** (`compatibility_matrix.py`): allowed pieces/techniques/fabrics/density per garment. Kabyle zigzag on a
   karakou neck, a fouta on a caftan or a 60 cm sleeve on size 38 are refused, with the traditional alternative.
+- **Full set from your library** (`--style library`, the default in the CLI and the manual designer): the main flower, leaves and buds are picked from your own clean motifs of the same garment family (round, filled flowers; scale kept 0.75–1.35 so density stays right), then laid on the vine below.
 - **Rich full set**: one seed for all pieces — a wavy vine along the edge, main flowers facing inward, leaf pairs and buds on sprigs between them, a small second row; Amazigh garments get a triangle zigzag band with diamonds/hexagons instead (`--style simple` keeps plain repeats).
 - **Workshop**: full matching set in one click, splitting by hoop with shared `+` registration marks, basting box +
   centre cross, price/time/thread quote, a realistic mockup on velvet colours, and local workshop feedback

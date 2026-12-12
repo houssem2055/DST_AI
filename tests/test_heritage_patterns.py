@@ -100,6 +100,20 @@ def test_rich_composition():
     check('النمط البسيط ما زال متاحاً', all(x['seam_violations'] == 0 for x in a['pieces']))
 
 
+def test_library_set():
+    try:
+        kit = FS.LibraryKit('karakou', 9)
+    except Exception as ex:
+        print('… المكتبة غير متاحة، تخطي:', ex)
+        return
+    check('زخارف من مكتبتك: وردة وورقة وبرعم', kit.main is not None and kit.leaf is not None and kit.bud is not None,
+          str(kit.names))
+    r = FS.generate_full_set('karakou', 42, seed=9, out_dir=os.path.join(OUT, 'lib'), style='library', strict=False)
+    bad = [(p['piece'], p['seam_violations'], [m for l, m in R.check(p['pattern'])['issues'] if l == 'error'][:1])
+           for p in r['pieces'] if p['seam_violations'] or any(l == 'error' for l, m in R.check(p['pattern'])['issues'])]
+    check('طقم من مكتبتك: 0 في الهامش ولا أخطاء ماكينة', r['kind'].startswith('library:') and not bad, str(bad or r['kind']))
+
+
 def test_workshop():
     r = FS.generate_full_set('caftan', 48, seed=3, out_dir=os.path.join(OUT, 'caf'))
     pat = r['pieces'][0]['pattern']
@@ -123,7 +137,7 @@ def test_workshop():
 
 
 for fn in (test_zero_seam_violation, test_no_motif_stretching_on_grading, test_strict_style_separation,
-           test_machine_safety_dst, test_rich_composition, test_workshop):
+           test_machine_safety_dst, test_rich_composition, test_library_set, test_workshop):
     try:
         fn()
     except Exception as ex:
