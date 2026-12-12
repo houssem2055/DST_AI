@@ -47,6 +47,24 @@ def broken_pieces(pat, ppm=2.0, min_px=40):
     return int((sz < min_px).sum())
 
 
+def islands(pat, ppm=2.0, min_mm2=3.0):
+    """عدد الأجزاء المنفصلة في رسم الغرز (أكبر من min_mm2) — القفزات لا تُرسم."""
+    from dst_ai.engine import embroidery_engine as eng
+    from scipy import ndimage
+    x0, y0, x1, y1 = pat.bounds()
+    W, H = int((x1 - x0) * ppm) + 10, int((y1 - y0) * ppm) + 10
+    if W * H > 25_000_000:
+        ppm = ppm / (W * H / 25_000_000) ** 0.5
+        W, H = int((x1 - x0) * ppm) + 10, int((y1 - y0) * ppm) + 10
+    img = eng.rasterize(pat, W, H, ppm, 5 - x0 * ppm, 5 + y1 * ppm, bg=(255, 255, 255), width=1)
+    m = img.sum(2) < 700
+    lab, n = ndimage.label(m, structure=np.ones((3, 3)))
+    if not n:
+        return 0
+    sz = np.asarray(ndimage.sum(m, lab, range(1, n + 1))) / ppm / ppm
+    return int((sz >= min_mm2).sum())
+
+
 def couched(pat, satin_max=0.15):
     """تصميم فتلة (حبل مثبَّت): غرز مشي في أغلبها، وقليل من الساتان (اتجاه ينعكس من غرزة لأخرى)."""
     from dst_ai.engine import embroidery_engine as eng
@@ -77,7 +95,7 @@ def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, 
 
     # نتجاهل لون الإطار الإرشادي عند الحساب
     pat2 = pat
-    if guides_color is not None and len(pat.colors) > 1 and pat.colors[0] == '#c9a227':
+    if guides_color is not None and len(pat.colors) > 1 and pat.colors[0] in ('#c9a227', '#f0d000'):
         import copy
         pat2 = copy.copy(pat)
         cmds, ci = [], 0
@@ -128,6 +146,14 @@ def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, 
     if broken > 3:
         score -= min(25, 1.5 * (broken - 3))
         reasons.append('%d قطعة مكسورة صغيرة معزولة — تبدو كبقايا زخارف مقطوعة (الملفات الأصلية فيها 0–2).' % broken)
+
+    # التفكك: ملفاتك الأصلية (رقاب الطرز والفتلة) 1–4 أجزاء متصلة (الحد الأقصى المقيس 7)؛
+    # المؤلف الإجرائي كان يخرج 65–100 جزءاً منفصلاً فيبدو التصميم قطعاً متناثرة، والحَكَم يعطيه 100.
+    if part in SYMMETRIC_PARTS or part in ('sleeve', 'dfara', 'trousers'):
+        isl = islands(pat2)
+        if isl > 8:
+            score -= min(45, 1.5 * (isl - 8))
+            reasons.append('التصميم مفكك: %d جزءاً منفصلاً (ملفاتك الأصلية 1–4 أجزاء متصلة).' % isl)
 
     # القص
     st = chk['stats']

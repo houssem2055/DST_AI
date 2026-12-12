@@ -124,7 +124,9 @@ def pick_base(lib, part, rng, only_src=None, technique=None, width=None, family=
     for d in [d for d in ds if d['path'] not in qs][:6]:   # تعلّم تدريجي: نقيّم 6 ملفات جديدة كل مرة
         quality_of(d['path'], qs)
         known.append(d)
-    good = [d for d in known if qs[d['path']] >= 0.15]
+    # الفتلة خط متصل واحد (قلّة زخارف قابلة للاستبدال طبيعية فيها): لا نرفضها بعتبة الطرز، وإلا سقط الطلب
+    # إلى المؤلف الإجرائي فخرجت رقبة مفككة (65–100 جزء منفصل بدل 1–4 في ملفاتك)
+    good = [d for d in known if qs[d['path']] >= (0.0 if d.get('technique') == 'fetla' else 0.15)]
     if not good:
         return None
     w = [qs[d['path']] ** 0.5 for d in good]      # تنويع: لا نختار دائماً أعلى تصميم

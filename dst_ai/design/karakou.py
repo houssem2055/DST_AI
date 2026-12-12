@@ -260,7 +260,8 @@ def generate(lib, req, seed=None, progress=None, attempts=4):
         req['width'] = rule['w_mm'][1]          # العرض المعتاد لهذه القطعة في هذا اللباس (من ملفاتك)
         if req.get('engine') == 'new' and fam != 'karakou' and req['part'] == 'neck' and not req.get('height'):
             req['height'] = rule['h_mm'][1]     # صدر القندورة أطول من رقبة الكاراكو
-    col =dz.COLORS[req['color']][0] if req.get('color') else '#b91c1c'
+    # بلا لون مطلوب: ذهبي (الفتلة والمجبود والكاراكو عموماً يُطرَّز بالذهبي في ملفاتك)
+    col = dz.COLORS[req['color']][0] if req.get('color') else '#c9a227'
     acc = dz.COLORS[req['accent']][0] if req.get('accent') else None
     engine = req.get('engine', 'remix')
     fixed_seed = seed is not None
