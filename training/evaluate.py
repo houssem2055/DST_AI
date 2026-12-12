@@ -80,7 +80,8 @@ def compare(gold, pred):
         if f == 'elements':
             res[f] = norm_el(g) == norm_el(p)
         elif f == 'motifs':
-            res[f] = (g or {}) == {k: v for k, v in (p or {}).items() if v != 1}
+            # القيمة 1 = «مذكور بالقدر العادي»: تُهمَل في الطرفين معاً (كانت تُهمَل في التوقع فقط فيُحسب الصحيح خطأ)
+            res[f] = {k: v for k, v in (g or {}).items() if v != 1} == {k: v for k, v in (p or {}).items() if v != 1}
         elif f in ('width_cm', 'size_cm'):
             res[f] = (g is None and p is None) or (g is not None and p is not None and abs(float(g) - float(p)) < 0.6)
         else:
