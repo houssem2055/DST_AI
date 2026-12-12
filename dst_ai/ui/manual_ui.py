@@ -78,6 +78,8 @@ def screen_class(ns):
             self.merge = tk.BooleanVar(value=True)
             self.fabric = tk.StringVar(value=FABRIC_CHOICES[0][1])
             self.optimize = tk.BooleanVar(value=True)
+            self.basting = tk.BooleanVar(value=False)
+            self._gp = None
             self._build()
             self.after(150, self.fit)
 
@@ -215,6 +217,36 @@ def screen_class(ns):
             ttk.Spinbox(r, from_=6, to=200, textvariable=self.mono_h, width=7, justify='center').pack(side='left')
             Pill(s, 'أضف المونوغرام', self.add_monogram, kind='secondary', icon='❦').pack(fill='x', pady=(4, 0))
 
+            s = self._section(p, 'الفصالة والمقاس')
+            from dst_ai.patterns import pattern_masks as PM, sizing_table as SZ
+            from dst_ai.patterns import full_set as FS
+            from dst_ai.design import garments as GM
+            self._garments = [(k, GM.G[k].get('ar', k)) for k in FS.PIECE_CUTS if k in GM.G]
+            self._cuts = list(PM.CUTS.items())
+            self._sizes = ['%d (%s)' % (z, SZ.LABELS[z]) for z in SZ.SIZES]
+            self.pat_g = tk.StringVar(value=i18n.tr(self._garments[0][1]) if self._garments else '')
+            self.pat_cut = tk.StringVar(value=i18n.tr(self._cuts[0][1]))
+            self.pat_size = tk.StringVar(value=self._sizes[2])
+            self.pat_motif = tk.DoubleVar(value=24)
+            ttk.Combobox(s, textvariable=self.pat_g, values=[i18n.tr(b) for _, b in self._garments], state='readonly',
+                         justify='center').pack(fill='x', pady=2)
+            ttk.Combobox(s, textvariable=self.pat_cut, values=[i18n.tr(b) for _, b in self._cuts], state='readonly',
+                         justify='center').pack(fill='x', pady=2)
+            r = tk.Frame(s, bg=C['surface'])
+            r.pack(fill='x', pady=2)
+            tk.Label(r, text='المقاس', font=F['small'], bg=C['surface'], fg=C['text2']).pack(side='right')
+            ttk.Combobox(r, textvariable=self.pat_size, values=self._sizes, state='readonly', width=9,
+                         justify='center').pack(side='left')
+            r = tk.Frame(s, bg=C['surface'])
+            r.pack(fill='x', pady=2)
+            tk.Label(r, text='حجم الوحدة (مم)', font=F['small'], bg=C['surface'], fg=C['text2']).pack(side='right')
+            ttk.Spinbox(r, from_=6, to=120, textvariable=self.pat_motif, width=7, justify='center').pack(side='left')
+            Pill(s, 'أضف الفصالة', self.add_pattern, kind='secondary', icon='⌗').pack(fill='x', pady=(4, 2))
+            Pill(s, 'وزّع المحدد على الفصالة', self.layout_on_pattern, kind='secondary', icon='❀').pack(fill='x', pady=2)
+            Pill(s, 'طقم كامل', self.full_set, kind='secondary', icon='▦').pack(fill='x', pady=2)
+            tk.Label(s, text='الفصالة خطوط إرشاد لا تُطرّز. المقاس الأكبر = تكرارات أكثر بنفس حجم الوحدة (لا تمطيط).',
+                     font=F['small'], bg=C['surface'], fg=C['text2'], wraplength=180, justify='right').pack(fill='x', pady=(2, 0))
+
             s = self._section(p, 'زخارف')
             self.motif_v = tk.StringVar(value=MOTIF_KINDS[0][0])
             self.motif_s = tk.DoubleVar(value=25)
@@ -245,7 +277,7 @@ def screen_class(ns):
                                         ('جديد', '🗋', self.new, 'ghost')):
                 row1.add(Pill(row1, text, cmd, kind=kind, icon=ic, padx=10, pady=5))
             for text, var in (('غرز', self.stitch_view), ('شبكة', self.grid_on), ('التقاط', self.snap_on),
-                              ('دمج الألوان', self.merge), ('مسار ذكي', self.optimize)):
+                              ('دمج الألوان', self.merge), ('مسار ذكي', self.optimize), ('غرزة تثبيت', self.basting)):
                 ttk.Checkbutton(row0, text=text, variable=var, command=self.redraw).pack(side='right', padx=4)
             tk.Label(row0, text='القماش', font=F['small'], bg=C['canvas'], fg=C['text2']).pack(side='right', padx=(8, 2))
             fb = ttk.Combobox(row0, textvariable=self.fabric, values=[i18n.tr(b) for _, b in FABRIC_CHOICES], state='readonly',
@@ -264,7 +296,8 @@ def screen_class(ns):
                     ('⫷', 'محاذاة', self.align_menu), ('▲', 'تقديم', lambda: self.order(1)),
                     ('▼', 'تأخير', lambda: self.order(-1)), ('⤢', 'ملاءمة العرض', self.fit),
                     ('⊕', 'دمج الأشكال', self.weld), ('◩', 'قص التداخل', self.trim), ('◎', 'معاينة واقعية', self.true_view),
-                    ('👥', 'أسماء الفريق', self.team_names), ('◇', 'قالب الأحجار', self.bling)]
+                    ('👥', 'أسماء الفريق', self.team_names), ('◇', 'قالب الأحجار', self.bling),
+                    ('⊟', 'تقسيم حسب الطارة', self.split_hoop), ('💰', 'السعر والعرض', self.quote)]
             for ic, text, cmd in acts:          # تلتف على سطرين في الشاشات الضيقة
                 row2.add(Pill(row2, text, cmd, kind='chip', icon=ic, padx=6, pady=3, radius=6))
 
@@ -1253,8 +1286,12 @@ def screen_class(ns):
             if not self.objs:
                 raise RuntimeError('اللوحة فارغة')
             inv = self._fabric_key()
-            return M.build(self.objs, merge_colors=self.merge.get(), fabric=inv or None,
-                           optimize=self.optimize.get())
+            pat = M.build(self.objs, merge_colors=self.merge.get(), fabric=inv or None,
+                          optimize=self.optimize.get())
+            if self.basting.get() and pat.stitch_count():
+                from dst_ai.engine import production as P
+                pat = P.add_basting(pat)
+            return pat
 
         def _fabric_key(self):
             """مفتاح القماش المختار (القائمة تعرض الاسم مترجماً أو بالعربية)."""
@@ -1355,6 +1392,146 @@ def screen_class(ns):
                 messagebox.showinfo('قالب الأحجار', str(ex), parent=self)
                 return
             messagebox.showinfo('قالب الأحجار', '%d حجرة — القالب بالمقاس الحقيقي في:\n%s' % (n, path), parent=self)
+
+        # ------------------------------------------------------------------ الفصالة والورشة
+        def _pat_choice(self):
+            g = next((a for a, b in self._garments if self.pat_g.get() in (b, i18n.tr(b))), None)
+            cut = next((a for a, b in self._cuts if self.pat_cut.get() in (b, i18n.tr(b))), 'v_neck')
+            size = int(self.pat_size.get().split()[0])
+            return g, cut, size
+
+        def add_pattern(self):
+            from dst_ai.patterns import pattern_masks as PM
+            g, cut, size = self._pat_choice()
+            self._gp = PM.build(cut, size, garment=g)
+            self.objs = [o for o in self.objs if not o.get('guide')]
+            self.add(self._gp.to_objs(), select=False)
+            self.fit()
+
+        def layout_on_pattern(self):
+            from dst_ai.patterns import pattern_masks as PM
+            unit = [o for o in self.sel if not o.get('guide')]
+            if not unit:
+                messagebox.showinfo('الفصالة والمقاس', 'حدد الوحدة الزخرفية أولاً (وردة، شكل...)', parent=self)
+                return
+            if self._gp is None:
+                self.add_pattern()
+            try:
+                objs = PM.clip_to_safe(PM.adaptive_layout(unit, self._gp, size_mm=float(self.pat_motif.get())), self._gp)
+            except Exception as ex:
+                messagebox.showerror('الفصالة والمقاس', str(ex), parent=self)
+                return
+            if not objs:
+                messagebox.showinfo('الفصالة والمقاس', 'لا مكان للوحدة بهذا الحجم داخل المنطقة الآمنة', parent=self)
+                return
+            self.commit()
+            self.objs = [o for o in self.objs if not any(o is u for u in unit)] + objs
+            self.sel = objs
+            self.changed()
+
+        def full_set(self):
+            from dst_ai.patterns import full_set as FS
+            g, cut, size = self._pat_choice()
+            if not g:
+                return
+            out = filedialog.askdirectory(title=i18n.tr('مجلد الحفظ'), parent=self)
+            if not out:
+                return
+            try:
+                r = FS.generate_full_set(g, size, fabric=self._fabric_key() or None, out_dir=out,
+                                         motif_mm=float(self.pat_motif.get()), basting=self.basting.get(), strict=False,
+                                         style='library')
+                FS.preview_sheet(r, os.path.join(r['dir'], 'preview_set.png'))
+            except Exception as ex:
+                messagebox.showerror('طقم كامل', str(ex), parent=self)
+                return
+            txt = '\n'.join('%s — %s غرزة' % (p['piece'], format(p['stitches'], ',')) for p in r['pieces'])
+            notes = '\n'.join(i18n.tr(n) for n in r['notes'])
+            messagebox.showinfo('طقم كامل', i18n.tr('الرقم %d · حُفظ في:\n%s') % (r['seed'], r['dir']) + '\n\n' + txt +
+                                ('\n\n' + notes if notes else ''), parent=self)
+
+        def split_hoop(self):
+            from dst_ai.engine import production as P
+            try:
+                pat = self.pattern()
+            except Exception as ex:
+                messagebox.showinfo('تقسيم حسب الطارة', str(ex), parent=self)
+                return
+            hw, hh = HOOPS[self.hoop.get()]
+            parts = P.split_hoop(pat, (hw, hh))
+            if len(parts) == 1:
+                messagebox.showinfo('تقسيم حسب الطارة', 'التصميم يدخل في الطارة: لا حاجة للتقسيم', parent=self)
+                return
+            out = filedialog.askdirectory(title=i18n.tr('مجلد الحفظ'), parent=self)
+            if not out:
+                return
+            paths = P.save_parts(parts, out)
+            messagebox.showinfo('تقسيم حسب الطارة', i18n.tr('%d أجزاء مع علامات مطابقة «+» (اللون الأول) في:\n%s')
+                                % (len(paths), out), parent=self)
+
+        def quote(self):
+            from dst_ai.engine import production as P
+            try:
+                pat = self.pattern()
+            except Exception as ex:
+                messagebox.showinfo('السعر والعرض', str(ex), parent=self)
+                return
+            from PIL import ImageTk
+            top = tk.Toplevel(self)
+            top.title(i18n.tr('السعر والعرض'))
+            top.configure(bg=C['canvas'])
+            self._q_win = top
+            price = tk.DoubleVar(value=60.0)
+            fab = tk.StringVar(value=i18n.tr(list(P.FABRIC_COLORS)[0]))
+            fabs = list(P.FABRIC_COLORS)
+            img_l = tk.Label(top, bg=C['canvas'])
+            img_l.pack(padx=12, pady=(12, 6))
+            info = label(top, '', 'body', 'text2')
+            info.pack(pady=4)
+            row = tk.Frame(top, bg=C['canvas'])
+            row.pack(pady=6)
+
+            def fkey():
+                return next((a for a in fabs if fab.get() in (a, i18n.tr(a))), fabs[0])
+
+            def refresh(*_):
+                try:
+                    q = P.quote(pat, price_per_1k=float(price.get()))
+                except (tk.TclError, ValueError):
+                    return
+                im = P.mockup(pat, fabric=fkey(), px_per_mm=6)
+                k = min(1.0, 700 / im.width, 500 / im.height)
+                top._img = ImageTk.PhotoImage(im.resize((max(1, int(im.width * k)), max(1, int(im.height * k)))))
+                img_l.configure(image=top._img)
+                info.configure(text=i18n.tr(P.quote_text(q)))
+                top._q = q
+
+            def save():
+                path = filedialog.asksaveasfilename(defaultextension='.png', filetypes=[('PNG', '*.png')], parent=top,
+                                                    initialfile='mockup.png')
+                if path:
+                    P.mockup(pat, path, fabric=fkey(), card=P.quote_text(top._q))
+
+            tk.Label(row, text='سعر 1000 غرزة', font=F['small'], bg=C['canvas'], fg=C['text2']).pack(side='right', padx=4)
+            sp = ttk.Spinbox(row, from_=1, to=10000, increment=5, textvariable=price, width=7, justify='center',
+                             command=refresh)
+            sp.pack(side='right')
+            sp.bind('<Return>', refresh)
+            cb = ttk.Combobox(row, textvariable=fab, values=[i18n.tr(a) for a in fabs], state='readonly', width=18,
+                              justify='center')
+            cb.pack(side='right', padx=8)
+            cb.bind('<<ComboboxSelected>>', refresh)
+            Pill(row, 'حفظ صورة العرض', save, kind='secondary', icon='⤓').pack(side='right', padx=4)
+            fb = tk.Frame(top, bg=C['canvas'])
+            fb.pack(pady=(0, 10))
+
+            def vote(v):
+                P.record_feedback(v, {'source': 'manual', 'stitches': pat.stitch_count(), 'colors': len(pat.colors),
+                                      'names': [o['name'] for o in self.objs if not o.get('guide')][:30]})
+                messagebox.showinfo('السعر والعرض', 'شكراً — حُفظ تقييم الورشة محلياً', parent=top)
+            Pill(fb, 'أعجب الزبونة', lambda: vote('approve'), kind='chip', icon='👍').pack(side='right', padx=4)
+            Pill(fb, 'لم يعجبها', lambda: vote('reject'), kind='chip', icon='👎').pack(side='right', padx=4)
+            refresh()
 
         def add_monogram(self):
             t = self.mono_v.get().strip()

@@ -636,11 +636,60 @@ def t_wilcom_tools():
     pump()
 
 
+def t_patterns():
+    import tempfile
+    S.objs, S.sel = [], []
+    S.pat_cut.set(MU.i18n.tr(dict(S._cuts)['v_neck']))
+    S.pat_size.set(S._sizes[1])
+    S.add_pattern()
+    g38 = [o for o in S.objs if o.get('guide')]
+    check('إضافة الفصالة (خطوط إرشاد لا تُطرّز)', len(g38) >= 2 and S._gp is not None)
+    fl = M.shape('flower', 0, 0, 24, color='#C9A227')
+    S.add([fl])
+    S.sel = [fl]
+    S.layout_on_pattern()
+    n38 = len(S.sel)
+    pts = [(c[1], c[2]) for c in S.pattern().cmds if c[0] == 'S']
+    check('توزيع الوحدة على الفصالة: 0 غرزة في هامش الخياطة', n38 > 4 and S._gp.violations(pts) == 0, str(n38))
+    S.objs, S.sel = [], []
+    S.pat_size.set(S._sizes[6])
+    S.add_pattern()
+    fl = M.shape('flower', 0, 0, 24, color='#C9A227')
+    S.add([fl])
+    S.sel = [fl]
+    S.layout_on_pattern()
+    w = M.bbox([S.sel[0]])
+    check('مقاس 48: تكرارات أكثر بنفس حجم الوحدة', len(S.sel) > n38 and abs(max(w[2] - w[0], w[3] - w[1]) - 24) < 2.5,
+          '%d > %d' % (len(S.sel), n38))
+    S.basting.set(True)
+    n_b = S.pattern().colors[0]
+    S.basting.set(False)
+    check('غرزة التثبيت في أول الملف', n_b == '#D0D0D0')
+    S.quote()
+    pump(2)
+    check('نافذة السعر والعرض', S._q_win.winfo_exists() and S._q_win._q['price'] > 0)
+    S._q_win.destroy()
+    d = tempfile.mkdtemp()
+    S.hoop.set('100 × 100')
+    ANS['dir'] = d
+    S.split_hoop()
+    check('تقسيم حسب الطارة', len([f for f in os.listdir(d) if f.endswith('.dst')]) >= 2, str(os.listdir(d)))
+    S.hoop.set('200 × 200')
+    d2 = tempfile.mkdtemp()
+    ANS['dir'] = d2
+    S.full_set()
+    fs = os.listdir(d2)
+    check('طقم كامل بضغطة زر', 'neck.dst' in fs and 'sleeve_L.dst' in fs and 'preview_set.png' in fs, str(fs))
+    for _ in range(80):
+        S.undo()
+    pump()
+
+
 STEPS = [('open', t_open), ('run', t_run), ('satin', t_satin), ('fill', t_fill), ('cancel', t_cancel), ('shapes', t_shapes),
          ('text', t_text), ('motif', t_motif), ('select', t_select_move_scale_rotate), ('band', t_band_select),
          ('commands', t_commands), ('props', t_props), ('nodes', t_nodes), ('measure', t_measure),
          ('view', t_view), ('import', t_import), ('check_save', t_check_save), ('simulate', t_simulate),
-         ('new_tools', t_new_tools), ('stitch_types', t_stitch_types), ('wilcom_tools', t_wilcom_tools), ('design', t_design)]
+         ('new_tools', t_new_tools), ('stitch_types', t_stitch_types), ('wilcom_tools', t_wilcom_tools), ('patterns', t_patterns), ('design', t_design)]
 
 
 def run_all():

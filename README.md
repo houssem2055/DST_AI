@@ -862,3 +862,31 @@ motif (flower, leaf, swirl, pearl, cluster) at a time. Whole pieces are still bu
 
 **Machine rule fix:** the DST limit of 12.1 mm applies to each axis of a record, so a diagonal stitch can be up
 to 17.1 mm. Such stitches are now a warning (long float) instead of an error.
+
+## 30. Garment patterns, sizes 36–54 and workshop tools (`dst_ai/patterns/`, `engine/production.py`)
+
+- **Sizes** (`sizing_table.py`): the women's grading table 36–54 in mm (shoulders, chest, neck, V depth, bodice,
+  sleeve top, wrist, caftan placket) and a 12 mm seam allowance that the needle never enters.
+- **Pattern pieces** (`pattern_masks.py`): V / square / round / U neck, back, trapezoid sleeve, short bell sleeve
+  (blouza), caftan front placket (20 mm left empty for sfifa/aqqad), fergani bodice with darts, Kabyle square/round
+  yoke, hem, sarouel hem, straight band. Each piece has its cut outline, forbidden zones and a **safe zone**.
+- **Grading without stretching**: `adaptive_layout` keeps the motif the same size and adds more repeats on a larger
+  size (38 → 48 neck: 14 → 18 roses, each still 24 mm).
+- **No mixing** (`compatibility_matrix.py`): allowed pieces/techniques/fabrics/density per garment. Kabyle zigzag on a
+  karakou neck, a fouta on a caftan or a 60 cm sleeve on size 38 are refused, with the traditional alternative.
+- **Full set from your library** (`--style library`, the default in the CLI and the manual designer): the main flower, leaves and buds are picked from your own clean motifs of the same garment family (round, filled flowers; scale kept 0.75–1.35 so density stays right), then laid on the vine below.
+- **Rich full set**: one seed for all pieces — a wavy vine along the edge, main flowers facing inward, leaf pairs and buds on sprigs between them, a small second row; Amazigh garments get a triangle zigzag band with diamonds/hexagons instead (`--style simple` keeps plain repeats).
+- **Workshop**: full matching set in one click, splitting by hoop with shared `+` registration marks, basting box +
+  centre cross, price/time/thread quote, a realistic mockup on velvet colours, and local workshop feedback
+  (`cache/workshop_feedback.jsonl`; the judge favours what the workshop approved).
+
+```
+python dst_cli.py fullset karakou --size 44 --technique fetla --fabric velvet
+python dst_cli.py split big.dst --hoop 200x300
+python dst_cli.py baste neck.dst
+python dst_cli.py quote neck.dst --price 60 --mockup mockup.png
+python dst_cli.py compat karakou --piece neck --technique zigzag
+python tests/test_heritage_patterns.py
+```
+In the manual designer: section «الفصالة والمقاس» (add pattern, lay the selected motif on it, full set), toolbar
+«تقسيم حسب الطارة» and «السعر والعرض», and the «غرزة تثبيت» option.
