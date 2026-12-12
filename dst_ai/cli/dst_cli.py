@@ -226,7 +226,7 @@ def cmd_fullset(a):
     from dst_ai.patterns import full_set as FS
     outd = a.output or os.path.join(lib_root(a), 'تصاميم_جديدة', 'طقم_%s_%d' % (a.garment, a.size))
     r = FS.generate_full_set(a.garment, a.size, fabric=a.fabric, technique=a.technique, seed=a.seed, out_dir=outd,
-                             motif_mm=a.motif, basting=a.basting, strict=not a.force)
+                             motif_mm=a.motif, basting=a.basting, strict=not a.force, style=a.style)
     sheet = FS.preview_sheet(r, os.path.join(r['dir'], 'preview_set.png'))
     out({'ok': all(p['seam_violations'] == 0 for p in r['pieces']), 'garment': r['garment'], 'size': r['size'],
          'seed': r['seed'], 'motif': r['kind'], 'dir': r['dir'], 'preview': sheet, 'notes': r['notes'],
@@ -347,6 +347,7 @@ def main():
     fs.add_argument('--technique')
     fs.add_argument('--seed', type=int)
     fs.add_argument('--motif', type=float, default=24.0, help='حجم الوحدة الزخرفية (مم) — ثابت في كل المقاسات')
+    fs.add_argument('--style', default='rich', choices=['rich', 'simple'], help='rich: غصن وورود وأوراق؛ simple: تكرار الوحدة')
     fs.add_argument('--basting', action='store_true', help='غرزة تثبيت + علامة المركز في أول كل ملف')
     fs.add_argument('--force', action='store_true', help='تجاهل أخطاء التوافق (تحذير فقط)')
     fs.add_argument('-o', '--output')

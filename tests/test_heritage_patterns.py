@@ -85,6 +85,21 @@ def test_machine_safety_dst():
     check('الطقم القبائلي هندسي (لا ورود)', k['kind'] in FS.GEO_KINDS, k['kind'])
 
 
+def test_rich_composition():
+    import numpy as np
+    for g, piece in (('karakou', 'neck'), ('kabyle', 'chest'), ('annabi', 'sleeve_R')):
+        r = FS.generate_full_set(g, 42, seed=9, out_dir=os.path.join(OUT, 'rich_' + g), strict=False)
+        p = [x for x in r['pieces'] if x['piece'] == piece][0]
+        P = np.array(stitches(p['pattern']))
+        L, Rr = (P[:, 0] < -1).sum(), (P[:, 0] > 1).sum()
+        st = M.stats(p['pattern'])
+        check('%s %s: غصن + زخارف متناظرة، قص قليل، 0 في الهامش' % (g, piece),
+              p['motifs'] >= 20 and abs(L - Rr) <= 0.03 * max(L, Rr) and st['trims'] <= 15 and p['seam_violations'] == 0,
+              '%d عنصر، يسار %d / يمين %d، قص %d' % (p['motifs'], L, Rr, st['trims']))
+    a = FS.generate_full_set('karakou', 40, seed=4, out_dir=os.path.join(OUT, 's1'), style='simple')
+    check('النمط البسيط ما زال متاحاً', all(x['seam_violations'] == 0 for x in a['pieces']))
+
+
 def test_workshop():
     r = FS.generate_full_set('caftan', 48, seed=3, out_dir=os.path.join(OUT, 'caf'))
     pat = r['pieces'][0]['pattern']
@@ -108,7 +123,7 @@ def test_workshop():
 
 
 for fn in (test_zero_seam_violation, test_no_motif_stretching_on_grading, test_strict_style_separation,
-           test_machine_safety_dst, test_workshop):
+           test_machine_safety_dst, test_rich_composition, test_workshop):
     try:
         fn()
     except Exception as ex:
