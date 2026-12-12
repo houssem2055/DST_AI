@@ -18,8 +18,11 @@ import random
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser, simpledialog
 
+import numpy as np
+
 from dst_ai.engine import embroidery_engine as eng
 from dst_ai.design import manual as M
+from dst_ai.ui import i18n
 
 HOOPS = {'100 × 100': (100, 100), '130 × 180': (130, 180), '200 × 200': (200, 200), '200 × 300': (200, 300),
          '300 × 200': (300, 200), '360 × 200': (360, 200), '400 × 300': (400, 300), '500 × 400': (500, 400),
@@ -553,12 +556,32 @@ def screen_class(ns):
                 if not w:
                     return
                 self.bg_img = (im, w, (0.0, 0.0))
+                self._photo_sampler()
                 self.fit()
             except Exception as ex:
                 messagebox.showerror('صورة', str(ex), parent=self)
 
+        def _photo_sampler(self):
+            """عتمة صورة التتبّع عند (x, y) بالمم — تستعملها «الساتان الفوتوغرافي»."""
+            from dst_ai.design import stitch_types as ST
+            if self.bg_img is None:
+                ST.PHOTO = None
+                return
+            im, wmm, (cx, cy) = self.bg_img
+            L = (np.asarray(im.convert('L'), float) - 114.75) / 0.55        # نلغي تفتيح التتبّع
+            H, W = L.shape
+            hmm = wmm * H / W
+
+            def dark(x, y):
+                i, j = int((cy - y) / hmm * H + H / 2), int((x - cx) / wmm * W + W / 2)
+                if 0 <= i < H and 0 <= j < W:
+                    return 1.0 - max(0.0, min(255.0, L[i, j])) / 255.0
+                return 0.0
+            ST.PHOTO = dark
+
         def clear_image(self):
             self.bg_img = None
+            self._photo_sampler()
             self.redraw()
 
         # ------------------------------------------------------------------ أوامر التعديل
@@ -966,18 +989,7 @@ def screen_class(ns):
                 label(p, 'لا شيء محدد.\nارسم أو أضف كائناً ثم انقر عليه لتعديل خصائصه.', 'small', 'muted',
                       wraplength=240).pack(fill='x', pady=6)
                 return
-            x0, y0, x1, y1 = M.bbox(self.sel)
-            wv, hv = tk.DoubleVar(value=round(x1 - x0, 1)), tk.DoubleVar(value=round(y1 - y0, 1))
-            ratio = tk.BooleanVar(value=True)
-            r = tk.Frame(p, bg=C['surface'])
-            r.pack(fill='x', pady=2)
-            for text, var in (('العرض', wv), ('الارتفاع', hv)):
-                tk.Label(r, text=text, font=F['small'], bg=C['surface'], fg=C['text2']).pack(side='right')
-                ttk.Spinbox(r, from_=1, to=2000, increment=1, textvariable=var, width=6, justify='center').pack(side='right', padx=(2, 8))
-            r2 = tk.Frame(p, bg=C['surface'])
-            r2.pack(fill='x')
-            ttk.Checkbutton(r2, text='حفظ النسبة', variable=ratio).pack(side='right')
-            Pill(r2, 'طبّق المقاس', lambda: self._resize(wv, hv, ratio), kind='chip', padx=6, pady=3).pack(side='left')
+            self._transform_bar(p)
             if len(self.sel) != 1:
                 label(p, '%d كائنات محددة — الأوامر والألوان تُطبَّق عليها كلها' % len(self.sel), 'small', 'muted',
                       wraplength=240).pack(fill='x', pady=6)
@@ -992,10 +1004,12 @@ def screen_class(ns):
             if o['type'] != 'stitches':
                 conv = tk.Frame(p, bg=C['surface'])
                 conv.pack(fill='x', pady=2)
-                for k in ('fill', 'satin', 'run', 'applique', 'beads'):
-                    if k != o['type']:
-                        Pill(conv, '← ' + M.TYPE_AR[k], lambda k=k: self._convert(o, k), kind='chip', padx=5, pady=2).pack(side='right', padx=1)
-                Pill(conv, '← غرز', lambda: self._convert(o, 'stitches'), kind='chip', padx=5, pady=2).pack(side='right', padx=1)
+                items = [(k, '← ' + M.TYPE_AR[k]) for k in ('fill', 'satin', 'run', 'applique', 'beads') if k != o['type']]
+                items.append(('stitches', '← غرز'))
+                nc = 3 if i18n.rtl() else 2                    # أزرار على صفوف حتى لا تُقص (الفرنسية أطول)
+                for i, (k, t_) in enumerate(items):
+                    b = Pill(conv, t_, lambda k=k: self._convert(o, k), kind='chip', padx=5, pady=2)
+                    b.grid(row=i // nc, column=(nc - 1 - i % nc) if i18n.rtl() else i % nc, padx=1, pady=1, sticky='ew')
             specs = {'run': [('len', 'طول الغرزة (مم)', 1.0, 7.0, 0.1), ('triple', 'غرزة ثلاثية (bean)', None, None, None),
                              ('smooth', 'منحنى ناعم', None, None, None)],
                      'satin': [('width', 'العرض (مم)', 0.8, 10.0, 0.1), ('width_end', 'عرض النهاية (متدرّج)', 0.0, 10.0, 0.1),
@@ -1011,8 +1025,33 @@ def screen_class(ns):
                      'beads': [('style', 'النوع', {'pearl': 'لؤلؤ', 'sequin': 'ترتر'}, None, None),
                                ('size', 'القطر (مم)', 1.0, 8.0, 0.5), ('spacing', 'المسافة بينها (مم)', 1.0, 30.0, 0.5)],
                      'stitches': []}[o['type']]
-            if o['type'] == 'fill':
+            from dst_ai.design import stitch_types as ST
+            pick = {'fill': ('pattern', 'نوع الغرز', [(k, '%s — %s' % (i18n.tr(ar), en)) for k, ar, en, _, _ in ST.STITCH_TYPES], 'tatami'),
+                    'run': ('style', 'نوع الخط', [(k, i18n.tr(ar)) for k, ar in ST.OUTLINE_STYLES], 'run'),
+                    'satin': ('style', 'نوع العمود', [(k, i18n.tr(ar)) for k, ar in M.COLUMN_STYLES], 'satin')}.get(o['type'])
+            if pick:
+                key, text, opts, dflt = pick
+                row = tk.Frame(p, bg=C['surface'])
+                row.pack(fill='x', pady=(4, 2))
+                tk.Label(row, text=text, font=F['bodym'], bg=C['surface'], fg=C['text']).pack(side='right')
+                names = dict(opts)
+                sv = tk.StringVar(value=names.get(o['p'].get(key) or dflt))
+                cb = ttk.Combobox(row, textvariable=sv, values=list(names.values()), state='readonly', width=24, height=26,
+                                  justify='center')
+                cb.pack(side='left', fill='x', expand=True, padx=(0, 6))
+                inv = {b: a for a, b in names.items()}
+                cb.bind('<<ComboboxSelected>>', lambda ev, k=key: self._set_style(o, k, inv[sv.get()]))
+            cur = o['p'].get('pattern', 'tatami')
+            if o['type'] == 'fill' and cur != 'tatami':   # لكل نوع إعداداته الخاصة + الإطار
+                specs = list(ST.TYPE_SPECS.get(cur, [])) + [s_ for s_ in specs if s_[0] in ('outline', 'outline_width')]
+            elif o['type'] == 'fill':
                 specs = specs + [('gradient', 'تدرّج: كثافة النهاية (0 = بدون)', 0.0, 4.0, 0.1)]
+            if o['type'] == 'run' and o['p'].get('style', 'run') != 'run':
+                specs = specs[:1] + [('width', 'عرض الزخرفة (مم)', 0.5, 10.0, 0.1), ('pitch', 'الخطوة (مم)', 0.3, 8.0, 0.1)] + specs[2:]
+            if o['type'] == 'satin' and o['p'].get('style') == 'motif':
+                specs = specs + [('motif', 'الزخرفة', {'diamond': 'معيّن', 'star': 'نجمة', 'heart': 'قلب', 'circle': 'دائرة',
+                                                       'cross': 'صليب'}, None, None)]
+            specs = [tuple(s_) + (None,) * (5 - len(s_)) for s_ in specs]
             for key, text, lo, hi, step in specs:
                 row = tk.Frame(p, bg=C['surface'])
                 row.pack(fill='x', pady=1)
@@ -1023,6 +1062,7 @@ def screen_class(ns):
                 elif isinstance(lo, (list, dict)):
                     tk.Label(row, text=text, font=F['small'], bg=C['surface'], fg=C['text2']).pack(side='right')
                     names = lo if isinstance(lo, dict) else {'': 'بدون', 'satin': 'ساتان', 'run': 'جري'}
+                    names = {k_: i18n.tr(v_) for k_, v_ in names.items()}
                     v = tk.StringVar(value=names.get(val or '', next(iter(names.values()))))
                     cb = ttk.Combobox(row, textvariable=v, values=list(names.values()), state='readonly', width=8, justify='center')
                     cb.pack(side='left')
@@ -1043,6 +1083,70 @@ def screen_class(ns):
             if o['type'] == 'applique':
                 Pill(p, 'لون قماش الأبليك…', lambda: self._pick_p(o, 'fabric_color', '#E8D9B5'), kind='ghost', padx=6, pady=3).pack(fill='x', pady=2)
                 label(p, 'الماكينة تتوقف مرتين: ضع القماش ثم قصّه حول الخط.', 'small', 'muted', wraplength=240).pack(fill='x', pady=2)
+
+        def _transform_bar(self, p):
+            """شريط التحويل (مثل Wilcom): الموضع X/Y، العرض/الارتفاع بالمم وبالنسبة %، الدوران والإمالة — ثم «طبّق»."""
+            x0, y0, x1, y1 = M.bbox(self.sel)
+            cx, cy = M.center(self.sel)
+            V = {k: tk.DoubleVar(value=round(v, 2)) for k, v in
+                 (('x', cx), ('y', cy), ('w', x1 - x0), ('h', y1 - y0), ('wp', 100), ('hp', 100), ('rot', 0), ('skew', 0))}
+            ratio = tk.BooleanVar(value=True)
+            g = tk.Frame(p, bg=C['surface'])
+            g.pack(fill='x', pady=2)
+            tip = tk.Label(p, text='X/Y: الموضع · W/H: العرض/الارتفاع · ↻ دوران · ⫽ إمالة', font=F['small'], bg=C['surface'],
+                           fg=C['muted'], anchor='e', wraplength=240, justify='right' if i18n.rtl() else 'left')
+            rows = [(('x', 'X', -2000, 2000, 1), ('y', 'Y', -2000, 2000, 1)),         # رموز قصيرة تتسع بكل اللغات
+                    (('w', 'W mm', 0.5, 2000, 1), ('h', 'H mm', 0.5, 2000, 1)),
+                    (('wp', 'W %', 1, 1000, 5), ('hp', 'H %', 1, 1000, 5)),
+                    (('rot', '↻ °', -360, 360, 15), ('skew', '⫽ °', -60, 60, 5))]
+            for i, pair in enumerate(rows):
+                for j, (k, text, lo, hi, step) in enumerate(pair):
+                    col = (3 - 2 * j) if i18n.rtl() else 2 * j
+                    tk.Label(g, text=text, font=F['small'], bg=C['surface'], fg=C['text2']).grid(row=i, column=col, sticky='e', padx=2)
+                    sb = ttk.Spinbox(g, from_=lo, to=hi, increment=step, textvariable=V[k], width=7, justify='center')
+                    sb.grid(row=i, column=col - 1 if i18n.rtl() else col + 1, padx=(0, 6), pady=1)
+                    sb.bind('<Return>', lambda e: self._apply_transform(V, ratio))
+            tip.pack(fill='x')
+            r2 = tk.Frame(p, bg=C['surface'])
+            r2.pack(fill='x')
+            ttk.Checkbutton(r2, text='حفظ النسبة', variable=ratio).pack(side='right')
+            Pill(r2, 'طبّق', lambda: self._apply_transform(V, ratio), kind='chip', padx=8, pady=3).pack(side='left')
+            self._tv = V
+
+        def _apply_transform(self, V, ratio):
+            try:
+                v = {k: float(x.get()) for k, x in V.items()}
+            except (tk.TclError, ValueError):
+                return
+            x0, y0, x1, y1 = M.bbox(self.sel)
+            w0, h0 = max(x1 - x0, 1e-6), max(y1 - y0, 1e-6)
+            sx, sy = v['w'] / w0 * v['wp'] / 100, v['h'] / h0 * v['hp'] / 100
+            if ratio.get():                               # النسبة محفوظة: نأخذ البعد الذي تغيّر
+                f = sx if abs(sx - 1) >= abs(sy - 1) else sy
+                sx = sy = f
+            self.commit()
+            c = M.center(self.sel)
+            if abs(sx - 1) > 1e-6 or abs(sy - 1) > 1e-6:
+                M.scale(self.sel, sx, sy, about=c)
+            if v['skew']:
+                M.skew(self.sel, v['skew'], about=c)
+            if v['rot']:
+                M.rotate(self.sel, v['rot'], about=c)
+            M.set_position(self.sel, v['x'], v['y'])
+            self.changed()
+            self.show_props()
+
+        def _set_style(self, o, key, val):
+            """تغيير نوع الغرز: نطبّق قيمه الافتراضية ثم نعيد بناء لوحة الخصائص (لكل نوع إعداداته)."""
+            from dst_ai.design import stitch_types as ST
+            if o['p'].get(key) == val:
+                return
+            self.commit()
+            o['p'][key] = val
+            if key == 'pattern':
+                o['p'].update(ST.TYPE_DEFAULTS.get(val, {}))
+            self.redraw()
+            self.show_props()
 
         def _set(self, o, key, val, name=False):
             try:

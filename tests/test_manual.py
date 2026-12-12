@@ -221,6 +221,30 @@ check('نص على قوس (منحني)', (y1 - y0) > (flat[3] - flat[1]) * 1.2 a
 zz = [(x * 0.5, (0.1 if x % 2 else -0.1)) for x in range(100)]
 check('تبسيط الرسم الحر', len(M.simplify(zz, 0.25)) <= 3)
 
+# ---------------- أنواع الغرز (قائمة Wilcom): كل نوع آمن للماكينة ودقيق في الملف
+from dst_ai.design import stitch_types as ST
+from dst_ai.engine import precision as PR
+bad = []
+for shp in ('heart', 'crescent'):
+    for k, *_ , dflt in ST.STITCH_TYPES:
+        o = M.shape(shp, 0, 0, 40); o['p']['pattern'] = k; o['p'].update(dflt)
+        pt, safe = _safe([o])
+        path = os.path.join(OUT, 'type_%s.dst' % k); eng.write_dst(pt, path)
+        if not safe or PR.verify(pt, path)['errors'] or M.stats(pt)['stitches'] < 50:
+            bad.append('%s/%s' % (shp, k))
+check('%d نوع غرز تعبئة × شكلين بلا أخطاء' % len(ST.STITCH_TYPES), not bad, ' '.join(bad))
+bad = []
+for k, _ in ST.OUTLINE_STYLES:
+    if not _safe([M.new_obj('run', [[(x, x % 7) for x in range(0, 40, 3)]], '#111111', style=k)])[1]:
+        bad.append(k)
+for k, _ in M.COLUMN_STYLES:
+    if not _safe([M.new_obj('satin', [[(x, x % 7) for x in range(0, 40, 3)]], '#111111', style=k, width=4.0)])[1]:
+        bad.append(k)
+check('أنواع الخطوط والأعمدة', not bad, ' '.join(bad))
+o = [M.shape('square', 0, 0, 20)]
+M.skew(o, 20); M.set_position(o, 5, 7)
+check('إمالة + موضع', abs(M.center(o)[0] - 5) < 1e-6 and abs(M.center(o)[1] - 7) < 1e-6)
+
 fails = [r for r in results if not r[1]]
 print('\n%d/%d نجحت — المخرجات في %s' % (len(results) - len(fails), len(results), OUT))
 sys.exit(1 if fails else 0)

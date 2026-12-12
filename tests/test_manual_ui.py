@@ -94,6 +94,9 @@ def key(k):
     """الاختصار مربوط بالنافذة كلها؟ ثم ننفّذه كما يفعل Tk عند الضغط."""
     seq = '<%s>' % k
     assert seq in S.SHORTCUTS and app.bind(seq), 'اختصار غير مربوط: ' + seq
+    if app.state() != 'normal':           # ويندوز قد يصغّر نافذة الاختبار: الخانة غير ظاهرة فتُتجاهل الاختصارات
+        app.deiconify()
+        pump(3)
     S._shortcut(None, S.SHORTCUTS[seq])
     pump(1)
 
@@ -527,11 +530,54 @@ def t_new_tools():
     pump()
 
 
+def t_stitch_types():
+    from dst_ai.design import stitch_types as ST
+    S.add([M.shape('heart', -50, -40, 35, color='#7A2335')])
+    h = S.objs[-1]
+    S.sel = [h]
+    bad = []
+    for k, *_ in ST.STITCH_TYPES:
+        S._set_style(h, 'pattern', k)
+        pump(1)
+        try:
+            n = M.stats(S.pattern())['stitches']
+            if n < 30:
+                bad.append(k)
+        except Exception as ex:
+            bad.append('%s: %s' % (k, ex))
+    check('24 نوع غرز من الخصائص (كل نوع بإعداداته)', not bad, ' '.join(bad))
+    S._set_style(h, 'pattern', 'estitch')
+    S._set(h, 'pitch', 2.5)
+    check('إعداد خاص بالنوع (خطوة غرزة E)', h['p']['pitch'] == 2.5)
+    S._tv['x'].set(10); S._tv['y'].set(-20); S._tv['wp'].set(50); S._tv['rot'].set(30); S._tv['skew'].set(10)
+    w0 = M.bbox([h])[2] - M.bbox([h])[0]
+    S._apply_transform(S._tv, tk.BooleanVar(value=True))
+    cx, cy = M.center([h])
+    check('شريط التحويل: الموضع والنسبة والدوران والإمالة', abs(cx - 10) < 0.01 and abs(cy + 20) < 0.01, '%.1f,%.1f' % (cx, cy))
+    line = M.new_obj('run', [[(x, 0) for x in range(0, 40, 4)]], '#1D4ED8')
+    S.add([line])
+    S.sel = [line]
+    ok = True
+    for k, _ in ST.OUTLINE_STYLES:
+        S._set_style(line, 'style', k)
+        ok = ok and M.stats(S.pattern())['stitches'] > 0
+    col = M.new_obj('satin', [[(x, 10) for x in range(0, 40, 4)]], '#1D4ED8')
+    S.add([col])
+    S.sel = [col]
+    for k, _ in M.COLUMN_STYLES:
+        S._set_style(col, 'style', k)
+        ok = ok and M.stats(S.pattern())['stitches'] > 0
+    check('أنواع الخطوط والأعمدة من الخصائص', ok)
+    for _ in range(60):
+        S.undo()
+    pump()
+
+
 STEPS = [('open', t_open), ('run', t_run), ('satin', t_satin), ('fill', t_fill), ('cancel', t_cancel), ('shapes', t_shapes),
          ('text', t_text), ('motif', t_motif), ('select', t_select_move_scale_rotate), ('band', t_band_select),
          ('commands', t_commands), ('props', t_props), ('nodes', t_nodes), ('measure', t_measure),
          ('view', t_view), ('import', t_import), ('check_save', t_check_save), ('simulate', t_simulate),
-         ('new_tools', t_new_tools), ('design', t_design)]
+         ('new_tools', t_new_tools), ('stitch_types', t_stitch_types), ('design', t_design)]
 
 
 def run_all():

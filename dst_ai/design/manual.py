@@ -23,11 +23,12 @@ from dst_ai.engine import embroidery_engine as eng
 
 PROJECT_EXT = '.dstai'
 DEFAULTS = {
-    'run': {'len': 2.5, 'triple': False, 'smooth': False},
-    'satin': {'width': 3.0, 'width_end': None, 'density': 0.42, 'underlay': True, 'smooth': True},
+    'run': {'len': 2.5, 'triple': False, 'smooth': False, 'style': 'run', 'width': 2.0, 'pitch': 1.0},
+    'satin': {'width': 3.0, 'width_end': None, 'density': 0.42, 'underlay': True, 'smooth': True, 'style': 'satin',
+              'motif': 'diamond'},
     'fill': {'angle': 45.0, 'spacing': 0.42, 'len': 3.5, 'underlay': True, 'pull': 0.0,
              'outline': None, 'outline_color': None, 'outline_width': 2.0,
-             'gradient': None, 'color2': None},          # gradient: كثافة النهاية (مم) — تعبئة متدرجة للتظليل
+             'gradient': None, 'color2': None, 'pattern': 'tatami'},          # gradient: كثافة النهاية (مم) — تعبئة متدرجة للتظليل
     'stitches': {},
     # أبليك: خط وضع القماش ← توقف (ضع القماش) ← تثبيت متعرج ← توقف (قص القماش) ← ساتان يغطي الحافة
     'applique': {'width': 3.5, 'density': 0.4, 'fabric_color': '#E8D9B5', 'tack': 'zigzag'},
@@ -239,6 +240,19 @@ def scale(objs, sx, sy=None, about=None):
                 o['p']['width_end'] = max(0.8, min(10.0, o['p']['width_end'] * k))
 
 
+def skew(objs, deg, about=None):
+    """إمالة أفقية (Slant) حول مركز المجموعة: x' = x + (y - cy)·tan(deg)."""
+    cx, cy = about or center(objs)
+    t = math.tan(math.radians(max(-75.0, min(75.0, deg))))
+    _apply(objs, lambda x, y: (x + (y - cy) * t, y))
+
+
+def set_position(objs, x=None, y=None):
+    """وضع مركز المجموعة عند (x, y) بالمم (مركز الطارة = 0، 0)."""
+    cx, cy = center(objs)
+    move(objs, 0 if x is None else x - cx, 0 if y is None else y - cy)
+
+
 def flip(objs, horizontal=True, about=None):
     cx, cy = about or center(objs)
     if horizontal:
@@ -361,6 +375,13 @@ def emit(pat, o, fabric_pull=0.0):
             pts = _path(r, p.get('smooth'))
             if len(pts) < 2:
                 continue
+            if p.get('style', 'run') != 'run':           # حواف زخرفية (متعرج، E، معيّنات، موجة، ساق)
+                from dst_ai.design import stitch_types as ST
+                q = ST.outline(pts, p['style'], p.get('width', 2.0), p.get('pitch', 1.0), p['len'])
+                pat.move_to(*q[0])
+                for z in q[1:]:
+                    pat.stitch(*z)
+                continue
             pts = eng.resample(pts, p['len'], closed=False)
             pat.move_to(*pts[0])
             seq = pts[1:]
@@ -372,11 +393,21 @@ def emit(pat, o, fabric_pull=0.0):
         from dst_ai.design import composer
         w0 = p['width'] + 2 * fabric_pull
         w1 = (p.get('width_end') or p['width']) + 2 * fabric_pull
+        style = p.get('style', 'satin')
         for r in o['rings']:
             pts = _path(r, p.get('smooth'))
             if len(pts) < 2:
                 continue
-            segs = composer.satin_path(np.array(pts), min(w0, 10.0), min(w1, 10.0), density=p['density'])
+            if style not in ('satin', 'raised') and _column(pat, pts, style, p, w0):
+                continue
+            dens = p['density'] if style != 'raised' else min(p['density'], 0.3)
+            if style == 'raised':                        # ساتان بارز: طبقة رفع متعرجة واسعة تحت الساتان
+                lift = composer.satin_path(np.array(pts), min(w0, 10.0) * 0.8, min(w1, 10.0) * 0.8, density=1.2)
+                if lift:
+                    pat.move_to(*lift[1][0])
+                    for q in lift[1][1:]:
+                        pat.stitch(*q)
+            segs = composer.satin_path(np.array(pts), min(w0, 10.0), min(w1, 10.0), density=dens)
             if not segs:
                 continue
             under, zz = segs
@@ -396,7 +427,10 @@ def emit(pat, o, fabric_pull=0.0):
         if not rings:
             return
         pull = p.get('pull', 0.0) + fabric_pull
-        if p.get('gradient'):                    # تعبئة متدرجة: من كثافة spacing إلى gradient
+        if p.get('pattern', 'tatami') != 'tatami':       # أنماط تعبئة أخرى (ساتان، كنتور، حلزوني، شعاعي…)
+            from dst_ai.design import stitch_types as ST
+            ST.fill(pat, rings, p, fabric_pull)
+        elif p.get('gradient'):                    # تعبئة متدرجة: من كثافة spacing إلى gradient
             gradient_fill(pat, rings, p['angle'], p['spacing'], p['gradient'], p['len'], pull)
             if p.get('color2'):                  # لون ثانٍ بتدرج معاكس: مزج لونين (تظليل)
                 pat.set_color(p['color2'])
@@ -424,6 +458,37 @@ def emit(pat, o, fabric_pull=0.0):
         applique(pat, o, fabric_pull)
     elif t == 'beads':
         beads(pat, o)
+
+
+COLUMN_STYLES = [('satin', 'ساتان'), ('raised', 'ساتان بارز (Satin Raised)'), ('zigzag', 'متعرج (Zigzag)'),
+                 ('estitch', 'غرزة E'), ('motif', 'عمود زخرفي (Motif Column)'), ('sequin', 'عمود ترتر (Sequin Column)')]
+
+
+def _column(pat, pts, style, p, w):
+    """أعمدة بأنواع غير الساتان على خط الوسط بعرض العمود. يرجع True إن رسمها."""
+    from dst_ai.design import stitch_types as ST
+    if style == 'sequin':
+        beads(pat, {'rings': [pts], 'p': {'style': 'sequin', 'size': max(2.0, w), 'spacing': max(2.0, w) * 1.05}})
+        return True
+    if style == 'motif':
+        P = np.array(eng.resample(pts, max(1.5, w), closed=False))
+        N = ST._normals(P, False)
+        for i in range(len(P) - 1):                       # زخرفة (معيّن/نجمة/قلب…) في كل خطوة على طول العمود
+            c = (P[i] + P[i + 1]) / 2
+            m = ST._motif_shape(p.get('motif', 'diamond'), (0, 0), w)
+            t = P[i + 1] - P[i]
+            a = math.atan2(t[1], t[0]) - math.pi / 2
+            m = ST._rot(np.array(m), a) + c
+            q = eng.resample([tuple(z) for z in m], 1.2, closed=False)
+            pat.move_to(*q[0])
+            for z in q[1:]:
+                pat.stitch(*z)
+        return True
+    q = ST.outline(pts, style, width=w, pitch=max(0.4, p.get('density', 0.42) * (3 if style == 'estitch' else 2)))
+    pat.move_to(*q[0])
+    for z in q[1:]:
+        pat.stitch(*z)
+    return True
 
 
 def _stop(pat, color):
