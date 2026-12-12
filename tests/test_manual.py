@@ -195,6 +195,85 @@ png = os.path.join(OUT, 'manual_test.png')
 eng.render_png(p_merged, png)
 check('معاينة PNG', os.path.getsize(png) > 1000)
 
+# ---------------- الأدوات الجديدة: أبليك، لؤلؤ/ترتر، تعبئة متدرجة، نص على قوس، تبسيط الرسم الحر
+from dst_ai.engine import rules as R
+def _safe(objs):
+    pt = M.build(objs)
+    return pt, not [m for l, m in R.check(pt)['issues'] if l == 'error']
+ap = M.convert(M.shape('heart', 0, 0, 40, color='#7A2335'), 'applique')
+pt, safe = _safe([ap])
+check('أبليك: توقفان للقماش + ساتان بلون الكائن', safe and len(pt.colors) == 3 and pt.colors[-1] == '#7A2335', str(pt.colors))
+line = M.new_obj('run', [[(x, 0) for x in range(0, 61, 5)]], '#C9A227')
+for style in ('pearl', 'sequin'):
+    b = M.convert(line, 'beads'); b['p'].update(style=style, spacing=6.0, size=3.0)
+    pt, safe = _safe([b])
+    check('صف %s' % ('لؤلؤ' if style == 'pearl' else 'ترتر'), safe and M.stats(pt)['stitches'] > 60)
+g = M.shape('square', 0, 0, 40); g['p'].update(gradient=2.5, angle=90)
+plain = M.stats(M.build([M.shape('square', 0, 0, 40)]))['stitches']
+pt, safe = _safe([g])
+check('تعبئة متدرجة أخف من العادية', safe and M.stats(pt)['stitches'] < plain * 0.6, '%d < %d' % (M.stats(pt)['stitches'], plain))
+g['p']['color2'] = '#7A2335'
+check('تعبئة متدرجة بلونين', len(M.build([g]).colors) == 2)
+ta = M.text_arc('LINA', 0, 0, 10, 30)
+x0, y0, x1, y1 = M.bbox([ta])
+flat = M.bbox([M.text('LINA', 0, 0, 10)])
+check('نص على قوس (منحني)', (y1 - y0) > (flat[3] - flat[1]) * 1.2 and _safe([ta])[1])
+zz = [(x * 0.5, (0.1 if x % 2 else -0.1)) for x in range(100)]
+check('تبسيط الرسم الحر', len(M.simplify(zz, 0.25)) <= 3)
+
+# ---------------- أنواع الغرز (قائمة Wilcom): كل نوع آمن للماكينة ودقيق في الملف
+from dst_ai.design import stitch_types as ST
+from dst_ai.engine import precision as PR
+bad = []
+for shp in ('heart', 'crescent'):
+    for k, *_ , dflt in ST.STITCH_TYPES:
+        o = M.shape(shp, 0, 0, 40); o['p']['pattern'] = k; o['p'].update(dflt)
+        pt, safe = _safe([o])
+        path = os.path.join(OUT, 'type_%s.dst' % k); eng.write_dst(pt, path)
+        if not safe or PR.verify(pt, path)['errors'] or M.stats(pt)['stitches'] < 50:
+            bad.append('%s/%s' % (shp, k))
+check('%d نوع غرز تعبئة × شكلين بلا أخطاء' % len(ST.STITCH_TYPES), not bad, ' '.join(bad))
+bad = []
+for k, _ in ST.OUTLINE_STYLES:
+    if not _safe([M.new_obj('run', [[(x, x % 7) for x in range(0, 40, 3)]], '#111111', style=k)])[1]:
+        bad.append(k)
+for k, _ in M.COLUMN_STYLES:
+    if not _safe([M.new_obj('satin', [[(x, x % 7) for x in range(0, 40, 3)]], '#111111', style=k, width=4.0)])[1]:
+        bad.append(k)
+check('أنواع الخطوط والأعمدة', not bad, ' '.join(bad))
+o = [M.shape('square', 0, 0, 20)]
+M.skew(o, 20); M.set_position(o, 5, 7)
+check('إمالة + موضع', abs(M.center(o)[0] - 5) < 1e-6 and abs(M.center(o)[1] - 7) < 1e-6)
+
+# ---------------- أدوات Wilcom: قماش، مسار ذكي، تنظيف، دمج/قص/سكين، عمود، مونوغرام، أسماء، أحجار، كثافة
+o = [M.shape('heart', 0, 0, 40)]
+check('القماش يضبط الكثافة', M.stats(M.build(o, fabric='towel'))['stitches'] > M.stats(M.build(o, fabric='light'))['stitches'])
+dots = [M.shape('circle', x, y, 6, color='#111111') for x, y in [(-40, 0), (40, 0), (-30, 10), (30, 10), (-20, 0), (20, 0)]]
+check('المسار الذكي يقلل القصّات', M.stats(M.build(dots, optimize=True))['trims'] < M.stats(M.build(dots))['trims'])
+import numpy as _np
+K = eng.cmd_arrays(M.build(o))
+S_ = K[1][K[0] == 0] if len(K) > 1 else None
+pts = [(c[1], c[2]) for c in M.build(o).cmds if c[0] == 'S']
+L = _np.hypot(*_np.diff(_np.array(pts), axis=0).T)
+check('لا غرز أقصر من 0.3 مم بعد التنظيف', int(((L > 0) & (L < 0.3 - 1e-6)).sum()) == 0)
+a, b = M.shape('circle', 0, 0, 30), M.shape('circle', 15, 0, 30)
+check('دمج (Weld)', len(M.weld([a, b])['rings']) == 1)
+objs = [M.shape('square', 0, 0, 30), M.shape('circle', 0, 0, 12)]
+n1 = M.stats(M.build(objs))['stitches']; M.trim_overlaps(objs)
+check('قص التداخل (Trim)', M.stats(M.build(objs))['stitches'] < n1)
+check('سكين (Knife)', len(M.knife(M.shape('square', 0, 0, 30), (0, -50), (0, 50))) == 2)
+col = M.new_obj('column', [[(x, 5) for x in range(0, 40, 4)], [(x, -2 - x * 0.1) for x in range(0, 40, 4)]], '#111111')
+check('عمود بسكتين', _safe([col])[1] and M.stats(M.build([col]))['stitches'] > 80)
+check('مونوغرام', _safe(M.monogram('ABC', 0, 0, 20))[1])
+td = os.path.join(OUT, 'team'); paths = M.team_names([M.shape('star', 0, 10, 20), M.text('X', 0, -20, 10)], ['Ali', 'Sara'], td)
+check('أسماء الفريق', len(paths) == 2 and all(os.path.exists(q) for q in paths))
+stone = M.new_obj('beads', [[(x, 0) for x in range(0, 40, 2)]], '#B8BCC4', style='stone', size=3.0, spacing=4.0)
+check('قالب الأحجار', M.bling_template([stone], os.path.join(OUT, 'bling.png')) >= 9)
+st = M.from_pattern(M.build([M.shape('heart', 0, 0, 30)])); st = st[0] if isinstance(st, list) else st
+r = M.redigitize(st); M.scale([r], 2.0)
+check('تكبير بحفظ الكثافة', M.stats(M.build([r]))['stitches'] > 3 * M.stats(M.build([st]))['stitches'])
+check('معاينة واقعية', M.true_view(M.build(o)).size[0] > 100)
+
 fails = [r for r in results if not r[1]]
 print('\n%d/%d نجحت — المخرجات في %s' % (len(results) - len(fails), len(results), OUT))
 sys.exit(1 if fails else 0)

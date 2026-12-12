@@ -539,12 +539,14 @@ def sew_connected(pat, segs, cur, join=1.0, bridge=None, max_travel=150.0, spaci
     J = np.concatenate([i0 + 1, pr[:, 1]])
     _, comp = connected_components(coo_matrix((np.ones(len(I)), (I, J)), shape=(n, n)), directed=False)
     # جسور: لكل زوج أجزاء متجاورين أقصر وصلة (من نقاط كل 2 مم تقريباً)
-    sub = np.arange(0, n, 4)
-    dd, nb = tree.query(P[sub], k=24, distance_upper_bound=bridge)
-    ok = np.isfinite(dd)
-    a_ = np.repeat(sub, nb.shape[1]).reshape(nb.shape)[ok]
-    b_ = nb[ok]
-    dd = dd[ok]
+    # نقطة واحدة لكل (خلية 1.5 مم، جزء): أقرب 24 جاراً لنقطة داخل ساتان كثيف كلها من نفس الجزء، فكان الجزء
+    # المجاور على بعد 3–6 مم لا يُرى أبداً ← قفزة طويلة + قص (≈ 4 قص/1000 غرزة في التصميم الجديد كلياً)
+    cell = np.floor(P / 1.5).astype(np.int64)
+    key0 = (cell[:, 0] - cell[:, 0].min()) * (cell[:, 1].max() - cell[:, 1].min() + 1) + (cell[:, 1] - cell[:, 1].min())
+    _, sub = np.unique(np.c_[key0, comp], axis=0, return_index=True)
+    pr2 = cKDTree(P[sub]).query_pairs(bridge, output_type='ndarray')
+    a_, b_ = sub[pr2[:, 0]], sub[pr2[:, 1]]
+    dd = np.hypot(*(P[a_] - P[b_]).T)
     diff = comp[a_] != comp[b_]
     a_, b_, dd = a_[diff], b_[diff], dd[diff]
     if len(a_):
@@ -604,12 +606,16 @@ def sew_connected(pat, segs, cur, join=1.0, bridge=None, max_travel=150.0, spaci
         if path is not None and len(path) > 1:
             Q = P[np.array(path)]
             cuts = np.where(np.hypot(*np.diff(Q, axis=0).T) > join * 1.01)[0] + 1   # جسور بين أجزاء: غرزة/قفزة قصيرة بلا قص
-            step = max(1, int(round(2.5 / spacing)))                                 # غرز مشي ≈2.5 مم فوق الخطوط
             for pi, piece in enumerate(np.split(Q, cuts)):
                 if pi:
                     pat.move_to(*piece[0])
-                for q in np.vstack([piece[step::step], piece[-1:]]) if len(piece) > 1 else []:
-                    pat.stitch(*q)
+                if len(piece) < 2:
+                    continue
+                # غرز مشي متساوية ≈2.5 مم فوق الخطوط (لا غرزة أخيرة قصيرة: الخيط المعدني يحتاج ≥ 2 مم)
+                t = np.r_[0.0, np.cumsum(np.hypot(*np.diff(piece, axis=0).T))]
+                k = max(1, int(round(t[-1] / 2.5)))
+                for u in np.linspace(0, t[-1], k + 1)[1:]:
+                    pat.stitch(np.interp(u, t, piece[:, 0]), np.interp(u, t, piece[:, 1]))
         s = segs[i][::-1] if rev else segs[i]
         pat.move_to(*s[0])
         for q in s[1:]:
