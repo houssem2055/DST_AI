@@ -383,7 +383,8 @@ def generate_full_set(garment, size=40, fabric=None, technique=None, seed=None, 
         if kit is not None:
             kind = 'library:%s' % kit.names.get('main')
     fab = fabric if fabric in R.FABRICS else ('velvet' if (fabric or '').startswith('velvet') else None)
-    out_dir = out_dir or os.path.join(os.path.dirname(M.__file__), '..', '..', 'تصاميم_جديدة',
+    from dst_ai import OUTPUT
+    out_dir = out_dir or os.path.join(OUTPUT,
                                       'طقم_%s_%d_%d' % (garment, size, seed))
     out_dir = os.path.abspath(out_dir)
     os.makedirs(out_dir, exist_ok=True)

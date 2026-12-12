@@ -71,8 +71,8 @@ def features(pieces):
 
 def _library_motifs():
     from dst_ai.data import library as L
-    root = os.path.dirname(HERE)
-    return L.Library(root).build().motifs
+    from dst_ai import library_root
+    return L.Library(library_root()).build().motifs
 
 
 def build_reference(motifs=None, per_kind=3000, seed=0):

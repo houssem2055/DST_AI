@@ -362,7 +362,7 @@ class Library:
     def files(self):
         out = []
         for dp, dns, fs in os.walk(self.root):
-            dns[:] = [d for d in dns if d not in ('DST_AI', 'cache', 'تصاميم_جديدة')]
+            dns[:] = [d for d in dns if d not in ('DST_AI', 'DST-AI', 'cache', 'تصاميم_جديدة')]
             for f in fs:
                 if f.lower().endswith('.dst'):
                     out.append(os.path.join(dp, f))

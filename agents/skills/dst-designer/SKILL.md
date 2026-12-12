@@ -5,8 +5,8 @@ description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3
 
 # DST designer (DST_AI)
 
-The user's program is at `C:\Users\djall\Desktop\2026\DST_AI` (offline, git repo). Their design library is the parent
-folder `C:\Users\djall\Desktop\2026`. Always use the program; never hand-write stitch data.
+The user's program is at `C:\Users\djall\Desktop\DST-AI` (offline, git repo; the old copy in `Desktop\2026\DST_AI`
+is no longer the working folder). Their design library is `C:\Users\djall\Desktop\2026` (set in `cache\settings.json`). Always use the program; never hand-write stitch data.
 
 **Tools:** prefer the `dst-ai` MCP server when connected. Otherwise run the CLI from the DST_AI folder:
 `PYTHONIOENCODING=utf-8 python dst_cli.py <command> ...` (prints one JSON object).
