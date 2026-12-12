@@ -146,6 +146,22 @@ def understand(text, use_llm=True, model=None):
         g = garments.G[gm[0]]
         out = {'mode': 'garment', 'garment': gm[0], 'piece': gm[1], 'set': gm[2], 'fabric': g['fabric'],
                'family': g.get('family'), 'how': 'كتالوج الأزياء الجزائرية'}
+        # استخراج اللون والعرض الصريح (سم) إن ذُكرا في الطلب
+        import re as _re
+        _raw = _re.findall(r'[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[0-9]+[a-zA-Z][a-zA-Z0-9]*|\d+(?:[.,]\d+)?|[^\W\d_]+', text)
+        _toks = [dz.norm(x) for x in _raw]
+        for _i, _t in enumerate(_toks):
+            _bi = (_t + ' ' + _toks[_i + 1]) if _i + 1 < len(_toks) else ''
+            if _bi in dz.COLOR_WORDS and not out.get('color'):
+                out['color'] = dz.COLOR_WORDS[_bi]
+            elif not out.get('color'):
+                _c, _ = dz._lookup(_t, dz.COLOR_WORDS)
+                if _c:
+                    out['color'] = _c
+            if _re.match(r'^\d+(?:[.,]\d+)?$', _t) and _i + 1 < len(_toks):
+                _u, _ = dz._lookup(_toks[_i + 1], dz.UNITS)
+                if _u and not out.get('width_cm'):
+                    out['width_cm'] = round(float(_t.replace(',', '.')) * _u / 10.0)
         if out['piece'] is None and not out['set'] and use_llm:
             # الكتالوج عرف اللباس ولم يعرف القطعة («حافة القفطان»): نسأل «عقل الفهم» المدرَّب عن القطعة فقط
             pl = plan_to_internal(ask_planner(text)) if planner_backend() else None
@@ -216,9 +232,9 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         if others:
             summary += '\nقطع أخرى لهذا الزي: ' + '، '.join(others) + ' (اذكر اسم القطعة)'
     elif u['mode'] == 'karakou':
-        if lib is None:
-            raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
         req = u['req']
+        if lib is None and req.get('engine') not in ('new', 'classic'):
+            raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
         req['guides'] = bool(guides) and req.get('guides', True)
         if size_cm:
             req['width'], req['height'] = size_cm * 10, None
@@ -235,6 +251,25 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         summary = dz.describe(spec) + ('\n' + '\n'.join(warns) if warns else '')
         words = [e.get('text') or e.get('shape') for e in spec['elements']]
         name = '_'.join(w for w in words if w)[:30] or 'design'
+    # فحص التوافق التراثي (منع خلط التقنيات والقطع بين الألبسة)
+    if u['mode'] in ('garment', 'karakou'):
+        try:
+            from dst_ai.patterns import compatibility_matrix as CM
+            _gk = u['garment'] if u['mode'] == 'garment' else (u['req'].get('family') or 'karakou')
+            _pk = u.get('piece') if u['mode'] == 'garment' else u['req'].get('part')
+            _techs = CM.technique_from_text(text)
+            if not _techs and u['mode'] == 'karakou' and u['req'].get('technique'):
+                _techs = [u['req']['technique']]
+            _issues = CM.check(_gk, piece=_pk, technique=_techs or None, fabric=fab,
+                               size=u['req'].get('size') if u['mode'] == 'karakou' else None,
+                               width_mm=(size_cm * 10) if size_cm else (u['req'].get('width') if u['mode'] == 'karakou' else None))
+            if _issues:
+                u['compatibility'] = [{'level': lv, 'message': ms, 'suggestion': sg} for lv, ms, sg in _issues]
+                warns_cm = [ms + (f' (البديل: {sg})' if sg else '') for lv, ms, sg in _issues if lv == 'error']
+                if warns_cm:
+                    summary = '⚠ تنبيه توافق تراثي: ' + '؛ '.join(warns_cm) + '\n' + summary
+        except Exception:
+            pass
     from dst_ai.engine import quality
     fixed = R.autofix(pat)
     part = u['req']['part'] if u['mode'] == 'karakou' else ('neck' if u['mode'] == 'garment' else None)

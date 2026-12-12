@@ -21,7 +21,7 @@ def internal_to_plan(u):
         return {}
     if u['mode'] == 'garment':
         return {'mode': 'garment', 'garment': u['garment'], 'family': u.get('family'), 'piece': u.get('piece'),
-                'set': u.get('set') or None}
+                'set': u.get('set') or None, 'color': u.get('color'), 'width_cm': u.get('width_cm')}
     if u['mode'] == 'karakou':
         r = u['req']
         base = {'flower': 3, 'leaf': 4, 'dot': 2, 'swirl': 1}
@@ -50,8 +50,9 @@ def internal_to_plan(u):
             els.append({'type': 'text', 'text': e.get('text'), 'color': e.get('color')})
         else:
             els.append({'type': 'shape', 'shape': e.get('shape'), 'color': e.get('color'), 'count': e.get('count', 1)})
+    sz_cm = round(s['size_mm'] / 10) if s.get('_explicit_size') and s.get('size_mm') else None
     return {'mode': 'simple', 'elements': els, 'layout': s.get('layout') if s.get('layout') != 'row' else None,
-            'size_cm': None}
+            'size_cm': sz_cm}
 
 
 FIELDS = {'karakou': ['part', 'family', 'technique', 'size', 'width_cm', 'motifs', 'density', 'color', 'accent'],
@@ -80,7 +81,8 @@ def compare(gold, pred):
         if f == 'elements':
             res[f] = norm_el(g) == norm_el(p)
         elif f == 'motifs':
-            res[f] = (g or {}) == {k: v for k, v in (p or {}).items() if v != 1}
+            # القيمة 1 = «مذكور بالقدر العادي»: تُهمَل في الطرفين معاً (كانت تُهمَل في التوقع فقط فيُحسب الصحيح خطأ)
+            res[f] = {k: v for k, v in (g or {}).items() if v != 1} == {k: v for k, v in (p or {}).items() if v != 1}
         elif f in ('width_cm', 'size_cm'):
             res[f] = (g is None and p is None) or (g is not None and p is not None and abs(float(g) - float(p)) < 0.6)
         else:

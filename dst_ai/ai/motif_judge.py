@@ -126,7 +126,66 @@ def realism(pieces, kind):
     return 100.0 * (1.0 - np.searchsorted(self_d, dk) / len(self_d))
 
 
-MIN_REAL = 10      # أقل من هذا = أغرب من 90% من زخارفك الحقيقية ← مرفوضة
+MIN_REAL = 10      # الحد الافتراضي: أقل من هذا = أغرب من 90% من زخارفك الحقيقية ← مرفوضة
+# عتبة مخصصة لكل نوع: الورود والعناقيد أكثر تنوعاً هندسياً فعتبتها أخف قليلاً لرفع التغطية في البنك
+MIN_REAL_BY_KIND = {'flower': 6.0, 'cluster': 6.0, 'leaf': 10.0, 'swirl': 10.0, 'dot': 10.0}
+
+
+def min_real_for(kind):
+    return MIN_REAL_BY_KIND.get(kind, MIN_REAL)
+
+
+def bilateral_symmetry(pieces, bins=17):
+    """0–1: درجة التناظر المحوري للزخرفة حول محورها الرئيسي (بعد محاذاة PCA)."""
+    ps = [np.asarray(p, float) for _, p in pieces if len(p) >= 2]
+    if not ps:
+        return 0.0
+    P = np.vstack(ps)
+    c = P - P.mean(0)
+    _, evec = np.linalg.eigh(np.cov(c.T) + 1e-9 * np.eye(2))
+    R = c @ evec
+    half = max(float(np.abs(R[:, 0]).max()), float(np.abs(R[:, 1]).max()), 1e-3)
+    mid = (bins - 1) / 2.0
+    qx = np.clip(np.round(R[:, 0] / half * mid + mid).astype(int), 0, bins - 1)
+    qy = np.clip(np.round(R[:, 1] / half * mid + mid).astype(int), 0, bins - 1)
+    grid = np.zeros((bins, bins), float)
+    grid[qx, qy] = 1.0
+    sym_x = float((grid * grid[::-1, :]).sum() / max(grid.sum(), 1.0))
+    sym_y = float((grid * grid[:, ::-1]).sum() / max(grid.sum(), 1.0))
+    return max(sym_x, sym_y)
+
+
+def radial_symmetry(pieces, sectors=8):
+    """0–1: توازن توزيع الغرز حول المركز (مفيد لتمييز الوردة عن الخربشة الأحادية الجانب)."""
+    ps = [np.asarray(p, float) for _, p in pieces if len(p) >= 2]
+    if not ps:
+        return 0.0
+    P = np.vstack(ps)
+    c = P - P.mean(0)
+    ang = np.mod(np.arctan2(c[:, 1], c[:, 0]), 2 * math.pi)
+    h, _ = np.histogram(ang, bins=sectors, range=(0, 2 * math.pi))
+    h = h / max(h.sum(), 1e-9)
+    return float(-(h[h > 0] * np.log(h[h > 0])).sum() / math.log(sectors))
+
+
+def diagnose(pieces, kind):
+    """تقرير تشخيصي للزخرفة: الدرجة، التناظر، وأكثر 3 خصائص شذوذاً (z-score) عن مكتبتك."""
+    ref = _reference()
+    f = features(pieces)
+    if f is None or not np.isfinite(f).all() or kind + '_mu' not in ref:
+        return {'realism': 0.0, 'threshold': min_real_for(kind), 'ok': False, 'outliers': []}
+    z = (f - ref[kind + '_mu']) / ref[kind + '_sd']
+    r = realism(pieces, kind)
+    th = min_real_for(kind)
+    outliers = sorted([(NAMES[i], round(float(z[i]), 2)) for i in range(len(NAMES))], key=lambda t: -abs(t[1]))[:3]
+    return {
+        'realism': round(float(r), 1),
+        'threshold': float(th),
+        'ok': bool(r + workshop_bias(pieces, kind) >= th),
+        'bilateral_sym': round(float(bilateral_symmetry(pieces)), 2),
+        'radial_sym': round(float(radial_symmetry(pieces)), 2),
+        'outliers': outliers,
+    }
 
 
 _fb = None
@@ -164,7 +223,7 @@ def reload_feedback():
 
 
 def acceptable(pieces, kind):
-    return realism(pieces, kind) + workshop_bias(pieces, kind) >= MIN_REAL
+    return realism(pieces, kind) + workshop_bias(pieces, kind) >= min_real_for(kind)
 
 
 # ----------------------------------------------------------------------------
@@ -214,7 +273,7 @@ def filter_bank(src, dst=None):
         pcs = [(int(pc[j]), co[po[j]:po[j + 1]].astype(np.float64)) for j in range(mo[i], mo[i + 1])]
         r = realism(pcs, k)
         stats[k][1] += 1
-        if r >= MIN_REAL:
+        if r >= min_real_for(k):
             stats[k][0] += 1
             keep.append((k, pcs, min(float(z['score'][i]), r)))
     dst = dst or src.replace('.npz', '_filtered.npz')

@@ -1,0 +1,6 @@
+# Core runtime dependencies for DST_AI (offline embroidery designer)
+numpy>=2.0.0
+Pillow>=10.0.0
+shapely>=2.0.0
+pyembroidery>=1.5.0
+scipy>=1.13.0
