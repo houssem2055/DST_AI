@@ -166,6 +166,7 @@ T = {
     '%s — صمّم قطعة:': ('%s — créer une pièce :', '%s — design a piece:'),
     'الطقم كاملاً': ('L’ensemble complet', 'The full set'),
     'ولّد كل قطع الزي المختار': ('Générer toutes les pièces de la tenue', 'Generate every piece of the garment'),
+    'تصميم جديد كلياً (ليس من ملفاتي)': ('Design entièrement nouveau (pas de mes fichiers)', 'Entirely new design (not from my files)'),
     'أولّد القطع...': ('Génération des pièces...', 'Generating pieces...'),
     'اختر مجلداً لحفظ قطع الزي': ('Choisissez un dossier pour les pièces', 'Choose a folder for the pieces'),
     'حُفظت %d قطعة (DST + PNG) في:\n%s': ('%d pièces enregistrées (DST + PNG) dans :\n%s', '%d pieces saved (DST + PNG) in:\n%s'),
