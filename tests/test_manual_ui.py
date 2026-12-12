@@ -30,6 +30,8 @@ simpledialog.askinteger = lambda *a, **k: ANS.pop('int')
 simpledialog.askfloat = lambda *a, **k: ANS['floats'].pop(0)
 filedialog.asksaveasfilename = lambda *a, **k: ANS.pop('save')
 filedialog.askopenfilename = lambda *a, **k: ANS.pop('open')
+filedialog.askdirectory = lambda *a, **k: ANS.pop('dir')
+simpledialog.askstring = lambda *a, **k: ANS.pop('str')
 colorchooser.askcolor = lambda *a, **k: ((0, 0, 0), '#336699')
 
 results = []
@@ -573,11 +575,72 @@ def t_stitch_types():
     pump()
 
 
+def t_wilcom_tools():
+    import tempfile
+    n0 = len(S.objs)
+    S.set_tool('column')
+    for p in [(-60, 40), (-60, 30), (-40, 45), (-40, 30), (-20, 42), (-20, 31)]:
+        click(*p)
+    key('Return')
+    o = S.objs[-1]
+    check('أداة العمود بسكتين (Column B)', o['type'] == 'column' and len(o['rings']) == 2 and M.stats(S.pattern())['stitches'] > 50)
+    S.set_tool('select')
+    a, b = M.shape('circle', 40, 40, 20, color='#7A2335'), M.shape('circle', 52, 40, 20, color='#7A2335')
+    S.add([a, b])
+    S.sel = [a, b]
+    S.weld()
+    check('دمج الأشكال (Weld)', len(S.sel) == 1 and S.sel[0]['name'] == 'دمج' and a not in S.objs)
+    S.add([M.shape('square', 40, -40, 30, color='#1D4ED8'), M.shape('circle', 40, -40, 12, color='#C9A227')])
+    before = M.stats(S.pattern())['stitches']
+    S.trim()
+    check('قص التداخل (Trim)', M.stats(S.pattern())['stitches'] < before)
+    sq = S.objs[-2]
+    S.sel = [sq]
+    S.set_tool('knife')
+    click(40, -70)
+    click(40, -10)
+    check('السكين يقسم الشكل (Knife)', sum(1 for x in S.objs if x['name'].startswith(sq['name'])) >= 2)
+    S.set_tool('select')
+    S.mono_v.set('HLB')
+    S.sel = []
+    S.add_monogram()
+    check('مونوغرام بحروف وإطار', len(S.objs) >= n0 + 8)
+    S.text_v.set('LINA'); S.text_r.set(0); S.add_text()
+    d = tempfile.mkdtemp()
+    ANS['str'] = 'Ali, Sara، Yacine'
+    ANS['dir'] = d
+    S.team_names()
+    check('أسماء الفريق: ملف لكل اسم', sorted(os.listdir(d)) == ['Ali.dst', 'Sara.dst', 'Yacine.dst'], str(os.listdir(d)))
+    ln = M.new_obj('beads', [[(x, -80) for x in range(-40, 40, 3)]], '#B8BCC4', style='stone', size=3.0, spacing=4.0)
+    S.add([ln])
+    ANS['save'] = os.path.join(d, 'bling.png')
+    S.bling()
+    check('قالب الأحجار (Bling)', os.path.getsize(os.path.join(d, 'bling.png')) > 1000)
+    S.true_view()
+    pump(2)
+    check('معاينة واقعية (TrueView)', S._tv_win.winfo_exists())
+    S._tv_win.destroy()
+    st = M.from_pattern(M.build([M.shape('heart', 0, 0, 25)]))
+    st = st[0] if isinstance(st, list) else st
+    S.add([st])
+    S.sel = [st]
+    S.show_props()
+    S.redigitize(st)
+    check('إعادة التحويل لكائن بحفظ الكثافة', S.objs[-1]['type'] == 'fill')
+    S.fabric.set(MU.FABRIC_CHOICES[6][1])
+    n_t = M.stats(S.pattern())['stitches']
+    S.fabric.set(MU.FABRIC_CHOICES[0][1])
+    check('اختيار القماش يغيّر الكثافة', n_t != M.stats(S.pattern())['stitches'])
+    for _ in range(80):
+        S.undo()
+    pump()
+
+
 STEPS = [('open', t_open), ('run', t_run), ('satin', t_satin), ('fill', t_fill), ('cancel', t_cancel), ('shapes', t_shapes),
          ('text', t_text), ('motif', t_motif), ('select', t_select_move_scale_rotate), ('band', t_band_select),
          ('commands', t_commands), ('props', t_props), ('nodes', t_nodes), ('measure', t_measure),
          ('view', t_view), ('import', t_import), ('check_save', t_check_save), ('simulate', t_simulate),
-         ('new_tools', t_new_tools), ('stitch_types', t_stitch_types), ('design', t_design)]
+         ('new_tools', t_new_tools), ('stitch_types', t_stitch_types), ('wilcom_tools', t_wilcom_tools), ('design', t_design)]
 
 
 def run_all():

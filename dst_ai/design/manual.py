@@ -34,9 +34,11 @@ DEFAULTS = {
     'applique': {'width': 3.5, 'density': 0.4, 'fabric_color': '#E8D9B5', 'tack': 'zigzag'},
     # صف لؤلؤ (نقاط ساتان) أو ترتر (دائرة تثبيت + نجمة) على طول المسار
     'beads': {'spacing': 5.0, 'size': 3.0, 'style': 'pearl'},
+    # عمود بسكتين (Column B / Digitize Blocks): rings = [السكة أ، السكة ب] — عرض متغير حسب الرسم
+    'column': {'density': 0.4, 'underlay': True, 'smooth': True},
 }
 TYPE_AR = {'run': 'جري', 'satin': 'ساتان', 'fill': 'تعبئة', 'stitches': 'غرز جاهزة', 'applique': 'أبليك',
-           'beads': 'لؤلؤ / ترتر'}
+           'beads': 'لؤلؤ / ترتر', 'column': 'عمود بسكتين'}
 CLOSED = ('fill',)                   # الأنواع التي حلقاتها مغلقة بلا تكرار النقطة الأولى
 SHAPE_AR = {'heart': 'قلب', 'star': 'نجمة', 'circle': 'دائرة', 'flower': 'وردة', 'crescent': 'هلال', 'square': 'مربع',
             'diamond': 'معيّن', 'triangle': 'مثلث', 'ring': 'حلقة', 'oval': 'بيضوي', 'drop': 'قطرة', 'hexagon': 'سداسي',
@@ -71,10 +73,13 @@ def text(t, cx, cy, height, font='Arial', bold=True, color='#C9A227', style='fil
     from dst_ai.design import designer as dz
     rings = dz.text_rings(t, font=font, bold=bold)
     rings = [[(cx + x * height, cy + y * height) for x, y in r] for r in rings]
+    meta = {'t': t, 'font': font, 'bold': bold, 'height': height, 'radius': 0.0, 'style': style}
     if style == 'fill':
-        return new_obj('fill', rings, color, name='نص: ' + t, angle=p.pop('angle', 60.0), **p)
-    rings = [list(r) + [r[0]] for r in rings]
-    return new_obj(style, rings, color, name='نص: ' + t, **p)
+        o = new_obj('fill', rings, color, name='نص: ' + t, angle=p.pop('angle', 60.0), **p)
+    else:
+        o = new_obj(style, [list(r) + [r[0]] for r in rings], color, name='نص: ' + t, **p)
+    o['text'] = meta                                  # لإعادة كتابة النص (أسماء الفريق)
+    return o
 
 
 def text_arc(t, cx, cy, height, radius, font='Arial', bold=True, color='#C9A227', style='fill', **p):
@@ -102,8 +107,11 @@ def text_arc(t, cx, cy, height, radius, font='Arial', bold=True, color='#C9A227'
         out.append(pts)
     name = 'نص على قوس: ' + t
     if style == 'fill':
-        return new_obj('fill', out, color, name=name, angle=p.pop('angle', 60.0), **p)
-    return new_obj(style, [list(r) + [r[0]] for r in out], color, name=name, **p)
+        o = new_obj('fill', out, color, name=name, angle=p.pop('angle', 60.0), **p)
+    else:
+        o = new_obj(style, [list(r) + [r[0]] for r in out], color, name=name, **p)
+    o['text'] = {'t': t, 'font': font, 'bold': bold, 'height': height, 'radius': float(radius), 'style': style}
+    return o
 
 
 def simplify(pts, eps=0.25):
@@ -454,6 +462,8 @@ def emit(pat, o, fabric_pull=0.0):
             pat.move_to(*r[0])
             for q in r[1:]:
                 pat.stitch(*q)
+    elif t == 'column':
+        column2(pat, o, fabric_pull)
     elif t == 'applique':
         applique(pat, o, fabric_pull)
     elif t == 'beads':
@@ -489,6 +499,270 @@ def _column(pat, pts, style, p, w):
     for z in q[1:]:
         pat.stitch(*z)
     return True
+
+
+def column2(pat, o, fabric_pull=0.0):
+    """عمود ساتان بين سكتين مرسومتين (Column B): كل غرزة من السكة أ إلى ما يقابلها في ب — العرض يتبع الرسم."""
+    p = o['p']
+    if len(o['rings']) < 2:
+        return
+    A, B = (np.array(_path(r, p.get('smooth'))) for r in o['rings'][:2])
+    if len(A) < 2 or len(B) < 2:
+        return
+    if np.linalg.norm(A[0] - B[0]) + np.linalg.norm(A[-1] - B[-1]) > np.linalg.norm(A[0] - B[-1]) + np.linalg.norm(A[-1] - B[0]):
+        B = B[::-1]                                     # السكتان في نفس الاتجاه
+    la = max(np.sum(np.linalg.norm(np.diff(A, axis=0), axis=1)), np.sum(np.linalg.norm(np.diff(B, axis=0), axis=1)))
+    n = max(2, int(la / max(p.get('density', 0.4), 0.2)))
+    Ar = np.array(eng.resample([tuple(q) for q in A], max(1e-3, np.sum(np.linalg.norm(np.diff(A, axis=0), axis=1)) / n), closed=False))
+    Br = np.array(eng.resample([tuple(q) for q in B], max(1e-3, np.sum(np.linalg.norm(np.diff(B, axis=0), axis=1)) / n), closed=False))
+    m = min(len(Ar), len(Br))
+    ia, ib = np.linspace(0, len(Ar) - 1, m).astype(int), np.linspace(0, len(Br) - 1, m).astype(int)
+    Ar, Br = Ar[ia], Br[ib]
+    if fabric_pull:                                     # تعويض الشد: نوسع العمود قليلاً من الجهتين
+        d = Br - Ar
+        d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9
+        Ar, Br = Ar - d * fabric_pull, Br + d * fabric_pull
+    if p.get('underlay', True):                         # بطانة: جري على خط الوسط ذهاباً
+        C_ = (Ar + Br) / 2
+        pat.move_to(*C_[0])
+        for q in eng.resample([tuple(z) for z in C_], 2.0, closed=False)[1:]:
+            pat.stitch(*q)
+        Ar, Br = Ar[::-1], Br[::-1]
+    pat.move_to(*Ar[0])
+    for i in range(m):
+        pat.stitch(*(Ar[i] if i % 2 == 0 else Br[i]))
+        pat.stitch(*(Br[i] if i % 2 == 0 else Ar[i]))
+
+
+# ----------------------------------------------------------------------------
+# دمج / قص / سكين (Weld · Trim · Knife) — على كائنات التعبئة بـ shapely
+# ----------------------------------------------------------------------------
+def _geom_rings(g):
+    from dst_ai.design import stitch_types as ST
+    rings = []
+    for poly in ST._polys(g):
+        rings.append([tuple(q) for q in list(poly.exterior.coords)[:-1]])
+        rings += [[tuple(q) for q in list(h.coords)[:-1]] for h in poly.interiors]
+    return rings
+
+
+def _obj_geom(o):
+    from dst_ai.design import stitch_types as ST
+    if o['type'] in ('fill', 'applique'):
+        return ST.geom([r[:-1] if len(r) > 3 and tuple(r[0]) == tuple(r[-1]) else r for r in o['rings']])
+    from shapely.geometry import LineString
+    w = o['p'].get('width', 1.0) if o['type'] == 'satin' else 0.6
+    return unary([LineString(r).buffer(w / 2) for r in o['rings'] if len(r) >= 2])
+
+
+def unary(gs):
+    from shapely.ops import unary_union
+    return unary_union([g for g in gs if g is not None and not g.is_empty])
+
+
+def weld(objs):
+    """دمج الأشكال المتداخلة في تعبئة واحدة (Weld) بلون وإعدادات أول كائن."""
+    if not objs:
+        raise ValueError('حدد شكلين أو أكثر')
+    g = unary([_obj_geom(o) for o in objs])
+    rings = _geom_rings(g)
+    if not rings:
+        raise ValueError('لا يوجد شكل للدمج')
+    first = next((o for o in objs if o['type'] == 'fill'), objs[0])
+    n = new_obj('fill', rings, first['color'], name='دمج')
+    if first['type'] == 'fill':
+        n['p'] = copy.deepcopy(first['p'])
+    return n
+
+
+def trim_overlaps(objs):
+    """قص الأجزاء المتداخلة (Trim / Remove overlaps): كل تعبئة تفقد ما تغطيه الكائنات المطرّزة بعدها —
+    كثافة أقل وغرز أقل بلا تغيير في الشكل الظاهر. يعدّل الكائنات في مكانها ويرجع عدد ما تغيّر."""
+    changed = 0
+    for i, o in enumerate(objs):
+        if o['type'] != 'fill' or o.get('hidden'):
+            continue
+        above = unary([_obj_geom(q) for q in objs[i + 1:] if not q.get('hidden') and q['type'] in ('fill', 'satin', 'applique')])
+        if above.is_empty:
+            continue
+        g = _obj_geom(o)
+        if not g.intersects(above):
+            continue
+        rest = g.difference(above.buffer(-0.3))          # نترك 0.3 مم تداخلاً تحت الحافة (لا فراغ بين الألوان)
+        rings = _geom_rings(rest)
+        if rings:
+            o['rings'] = [[list(q) for q in r] for r in rings]
+            changed += 1
+    return changed
+
+
+def knife(o, p0, p1):
+    """سكين: يقسم الكائن بخط من p0 إلى p1 (يُمدّد عبر الشكل). يرجع قائمة الكائنات الناتجة."""
+    from shapely.geometry import LineString
+    from shapely.ops import split
+    a, b = np.array(p0, float), np.array(p1, float)
+    d = b - a
+    if np.linalg.norm(d) < 1e-6:
+        raise ValueError('ارسم خط القص')
+    d /= np.linalg.norm(d)
+    cut = LineString([tuple(a - d * 5000), tuple(b + d * 5000)])
+    if o['type'] in ('fill', 'applique'):
+        parts = list(split(_obj_geom(o), cut).geoms)
+        out = []
+        for g in parts:
+            rings = _geom_rings(g)
+            if rings:
+                n = copy.deepcopy(o)
+                n['rings'] = [[list(q) for q in r] for r in rings]
+                n['name'] = o['name'] + ' %d' % (len(out) + 1)
+                out.append(n)
+        return out if len(out) > 1 else [o]
+    out = []
+    for r in o['rings']:                                 # خطوط/أعمدة: نقسم المسار عند تقاطعه مع السكين
+        if len(r) < 2:
+            continue
+        for part in split(LineString(r), cut).geoms:
+            n = copy.deepcopy(o)
+            n['rings'] = [[list(q) for q in part.coords]]
+            n['name'] = o['name'] + ' %d' % (len(out) + 1)
+            out.append(n)
+    return out if len(out) > 1 else [o]
+
+
+# ----------------------------------------------------------------------------
+# مونوغرام · أسماء الفريق · قالب الأحجار · إعادة التحويل بحفظ الكثافة
+# ----------------------------------------------------------------------------
+MONO_FRAMES = [('circle', 'دائرة'), ('diamond', 'معيّن'), ('shield', 'درع'), ('oval', 'بيضوي'), ('none', 'بدون')]
+
+
+def monogram(letters, cx, cy, height, frame='circle', font='Times New Roman', color='#7A2335', color2='#C9A227'):
+    """مونوغرام: حرف أوسط كبير وحرفان جانبيان أصغر (أو حرف/حرفان) + إطار ساتان وزخارف صغيرة بلون ثانٍ."""
+    L = [c for c in str(letters).strip() if not c.isspace()][:3]
+    if not L:
+        raise ValueError('اكتب حرفاً واحداً على الأقل')
+    objs = []
+    if len(L) == 3:
+        mid = text(L[1], 0, 0, height * 1.35, font=font, color=color)
+        set_position([mid], cx, cy)
+        objs.append(mid)
+        w = bbox([mid])[2] - bbox([mid])[0]
+        for ch, side in ((L[0], -1), (L[2], 1)):
+            o = text(ch, 0, 0, height * 0.8, font=font, color=color)
+            ow = bbox([o])[2] - bbox([o])[0]
+            set_position([o], cx + side * (w / 2 + ow / 2 + height * 0.12), cy)
+            objs.append(o)
+    else:
+        o = text(''.join(L), 0, 0, height * 1.2, font=font, color=color)
+        set_position([o], cx, cy)
+        objs.append(o)
+    x0, y0, x1, y1 = bbox(objs)
+    R = max(x1 - x0, y1 - y0) / 2 + height * 0.35
+    if frame != 'none':
+        if frame == 'diamond':
+            ring = [(cx, cy + R * 1.25), (cx + R * 1.25, cy), (cx, cy - R * 1.25), (cx - R * 1.25, cy)]
+        elif frame == 'shield':
+            ring = [(cx - R, cy + R), (cx + R, cy + R), (cx + R, cy - R * 0.2), (cx, cy - R * 1.25), (cx - R, cy - R * 0.2)]
+        else:
+            k = 1.0 if frame == 'circle' else 0.72
+            ring = [(cx + R * math.cos(t), cy + R * k * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 72, endpoint=False)]
+        fr = new_obj('satin', [ring + [ring[0]]], color2, name='إطار المونوغرام', width=max(1.6, height * 0.09),
+                     smooth=frame in ('circle', 'oval'))
+        objs.append(fr)
+        orn = []                                       # 4 معيّنات صغيرة على الإطار
+        for a in (math.pi / 2, -math.pi / 2, 0, math.pi):
+            k = 1.25 if frame == 'diamond' else (0.72 if frame == 'oval' and abs(math.sin(a)) > 0.5 else 1.0)
+            px, py = cx + R * k * math.cos(a), cy + R * k * math.sin(a)
+            s_ = max(2.5, height * 0.18)
+            orn.append(shape('diamond', px, py, s_, color=color2))
+        objs += orn
+    return objs
+
+
+def team_names(objs, names, out_dir, ext='.dst', fabric=None):
+    """أسماء الفريق: نفس التصميم بنسخة لكل اسم — أول كائن نص يُستبدل بالاسم (نفس الخط والارتفاع والمكان واللون).
+    يرجع قائمة المسارات المحفوظة."""
+    import os
+    import re
+    idx = next((i for i, o in enumerate(objs) if o.get('text')), None)
+    if idx is None:
+        raise ValueError('أضف نصاً في التصميم أولاً (هو الذي يُستبدل بكل اسم)')
+    os.makedirs(out_dir, exist_ok=True)
+    src = objs[idx]
+    meta = src['text']
+    c = center([src])
+    paths = []
+    for nm in [n.strip() for n in names if n and n.strip()]:
+        if meta.get('radius'):
+            t = text_arc(nm, c[0], c[1], meta['height'], meta['radius'], font=meta['font'], bold=meta['bold'],
+                         color=src['color'], style=meta.get('style', 'fill'))
+        else:
+            t = text(nm, 0, 0, meta['height'], font=meta['font'], bold=meta['bold'], color=src['color'],
+                     style=meta.get('style', 'fill'))
+        set_position([t], *c)
+        if src['type'] == t['type']:
+            keep = {k: v for k, v in src['p'].items()}
+            t['p'].update(keep)
+        cp = [copy.deepcopy(o) for o in objs]
+        cp[idx] = t
+        pat = build(cp, merge_colors=True, fabric=fabric)
+        safe = re.sub(r'[\\/:*?"<>|]+', '_', nm)[:60]
+        path = os.path.join(out_dir, safe + ext)
+        save(pat, path)
+        paths.append(path)
+    if not paths:
+        raise ValueError('لا أسماء')
+    return paths
+
+
+def bling_template(objs, path, px_per_mm=10):
+    """قالب الأحجار (Rhinestone template): صورة PNG بدوائر بمقاس كل حجرة في مكانها — لقص القالب أو طباعته."""
+    from PIL import Image, ImageDraw
+    stones = []
+    for o in objs:
+        if o['type'] == 'beads' and o['p'].get('style') == 'stone' and not o.get('hidden'):
+            p = o['p']
+            for r in o['rings']:
+                closed = len(r) > 2 and tuple(r[0]) == tuple(r[-1])
+                pos = eng.resample([tuple(q) for q in r], max(p.get('spacing', 4.0), p.get('size', 3.0)), closed=closed)
+                stones += [(q, p.get('size', 3.0)) for q in (pos[:-1] if closed else pos)]
+    if not stones:
+        raise ValueError('لا أحجار: حوّل خطاً إلى «لؤلؤ / ترتر» واختر النوع «حجر»')
+    xs = [q[0] for q, _ in stones]
+    ys = [q[1] for q, _ in stones]
+    m = 10
+    x0, y0 = min(xs) - m, min(ys) - m
+    W, H = int((max(xs) - x0 + m) * px_per_mm), int((max(ys) - y0 + m) * px_per_mm)
+    im = Image.new('RGB', (W, H), 'white')
+    d = ImageDraw.Draw(im)
+    for (x, y), s_ in stones:
+        X, Y, R = (x - x0) * px_per_mm, H - (y - y0) * px_per_mm, s_ / 2 * px_per_mm
+        d.ellipse((X - R, Y - R, X + R, Y + R), outline='black', width=2)
+    d.line((10, H - 10, 10 + 10 * px_per_mm, H - 10), fill='red', width=3)
+    d.text((12, H - 28), '10 mm', fill='red')
+    im.save(path)
+    return len(stones)
+
+
+def redigitize(o):
+    """غرز جاهزة (ملف مستورد) ← كائن تعبئة بنفس الشكل والكثافة والاتجاه: التكبير/التصغير بعدها يحافظ على الكثافة
+    (Wilcom: Density-preserving scaling) لأن الغرز تُحسب من جديد بدل تمديدها."""
+    from shapely.geometry import LineString
+    segs = [(np.array(a), np.array(b)) for r in o['rings'] for a, b in zip(r, r[1:])
+            if 0.3 < math.dist(a, b) < 12.1]
+    if len(segs) < 10:
+        raise ValueError('غرز قليلة جداً لإعادة التحويل')
+    V = np.array([b - a for a, b in segs])
+    L = np.linalg.norm(V, axis=1)
+    ang = np.degrees(np.arctan2(V[:, 1], V[:, 0])) % 180
+    h = np.histogram(ang, bins=36, range=(0, 180), weights=L)[0]          # الاتجاه الغالب للغرز
+    angle = float((np.argmax(h) + 0.5) * 5.0)
+    g = unary([LineString([tuple(a), tuple(b)]).buffer(0.35) for a, b in segs]).buffer(0.4).buffer(-0.4)
+    area = g.area
+    spacing = float(np.clip(area / max(L.sum(), 1e-6), 0.3, 1.2))       # المسافة بين الصفوف ≈ المساحة ÷ طول الخيط
+    rings = _geom_rings(g.simplify(0.15))
+    n = new_obj('fill', rings, o['color'], name=o['name'].replace(' (غرز)', '') + ' (كائن)', angle=angle,
+                spacing=round(spacing, 2), len=float(np.clip(np.median(L), 2.0, 5.0)))
+    return n
 
 
 def _stop(pat, color):
@@ -572,7 +846,10 @@ def beads(pat, o):
             tg = tg / (np.linalg.norm(tg) + 1e-9)
             nr = np.array([-tg[1], tg[0]])
             rad = size / 2
-            if p.get('style') == 'sequin':
+            if p.get('style') == 'stone':                # حجر/كريستال (Bling): غرزة تحديد صغيرة لمكان الحجرة
+                for d in ((rad * 0.5, 0), (-rad * 0.5, 0), (0, 0), (0, rad * 0.5), (0, -rad * 0.5), (0, 0)):
+                    pat.stitch(*(c + np.array(d)))
+            elif p.get('style') == 'sequin':
                 ring = [c + rad * np.array([math.cos(a), math.sin(a)]) for a in np.linspace(0, 2 * math.pi, 13)]
                 for q in ring:
                     pat.stitch(*q)
@@ -611,8 +888,65 @@ def gradient_fill(pat, rings, angle, s0, s1, stitch_len=3.5, pull=0.0):
     eng.emit_segments(pat, segs, angle, stitch_len, pull=pull)
 
 
-def build(objs, merge_colors=False, fabric_pull=0.0, travel_max=3.0, hop_max=0.0):
-    """كل الكائنات الظاهرة ← Pattern. merge_colors: تجميع الكائنات حسب اللون (قص وتغيير ألوان أقل)."""
+def _ends(o):
+    """نقاط يمكن أن يبدأ منها الكائن (للتخطيط الذكي للمسار)."""
+    pts = [q for r in o['rings'] for q in r]
+    if o['type'] in ('run', 'satin', 'beads', 'column', 'stitches') and o['rings'] and len(o['rings'][0]) > 1:
+        return [o['rings'][0][0], o['rings'][-1][-1]]
+    return pts[::max(1, len(pts) // 40)] or [(0, 0)]
+
+
+def plan_path(vis):
+    """تخطيط المسار (Branching / Path planning): داخل كل مجموعة متتالية من نفس اللون نطرّز الكائن الأقرب
+    لنهاية السابق، ونعكس اتجاه الخطوط عند الحاجة — قصّات وقفزات أقل. الألوان وترتيبها لا يتغيّران."""
+    out, i = [], 0
+    pos = None
+    while i < len(vis):
+        j = i
+        while j < len(vis) and vis[j]['color'] == vis[i]['color'] and vis[j]['type'] != 'applique':
+            j += 1
+        grp = vis[i:max(j, i + 1)]
+        while grp:
+            if pos is None:
+                o = grp.pop(0)
+            else:
+                k = min(range(len(grp)), key=lambda t: min(math.dist(pos, q) for q in _ends(grp[t])))
+                o = grp.pop(k)
+                if o['type'] in ('run', 'satin', 'beads') and len(o['rings']) == 1 and len(o['rings'][0]) > 1 \
+                        and math.dist(pos, o['rings'][0][-1]) < math.dist(pos, o['rings'][0][0]):
+                    o = dict(o, rings=[list(reversed(o['rings'][0]))])      # نبدأ من الطرف الأقرب (نسخة، الأصل لا يتغيّر)
+            out.append(o)
+            pts = [q for r in o['rings'] for q in r]
+            pos = pts[-1] if pts else pos
+        i = max(j, i + 1)
+    return out
+
+
+def fabric_objs(objs, fabric):
+    """ضبط تلقائي حسب القماش (Auto Fabric): كثافة التعبئة والساتان حسب جدول الأقمشة. يرجع (نسخ الكائنات، تعويض الشد)."""
+    from dst_ai.engine import rules as R
+    f = R.FABRICS.get(fabric)
+    if not f:
+        return objs, 0.0
+    k = f['spacing'] / 0.40                               # 0.40 = كثافة القماش المنسوج المرجعية
+    out = []
+    for o in objs:
+        n = dict(o, p=dict(o['p']))
+        if o['type'] == 'fill':
+            n['p']['spacing'] = round(o['p'].get('spacing', 0.42) * k, 3)
+            if f['underlay'] == 'heavy':
+                n['p']['underlay'] = 'heavy' if o['p'].get('underlay') else False
+        elif o['type'] in ('satin', 'column', 'applique'):
+            n['p']['density'] = round(o['p'].get('density', 0.42) * k, 3)
+        out.append(n)
+    return out, f['pull']
+
+
+def build(objs, merge_colors=False, fabric_pull=0.0, travel_max=3.0, hop_max=0.0, fabric=None, optimize=False,
+          cleanup=True):
+    """كل الكائنات الظاهرة ← Pattern. merge_colors: تجميع الكائنات حسب اللون (قص وتغيير ألوان أقل).
+    fabric: نوع القماش (يضبط الكثافة وتعويض الشد) · optimize: تخطيط المسار لقصّات أقل ·
+    cleanup: حذف الغرز الأقصر من 0.3 مم وتقسيم الأطول من الحد (سلامة الماكينة)."""
     vis = [o for o in objs if not o.get('hidden')]
     if merge_colors:
         order = []
@@ -620,6 +954,11 @@ def build(objs, merge_colors=False, fabric_pull=0.0, travel_max=3.0, hop_max=0.0
             if o['color'] not in order:
                 order.append(o['color'])
         vis = sorted(vis, key=lambda o: order.index(o['color']))
+    if fabric:
+        vis, fp = fabric_objs(vis, fabric)
+        fabric_pull += fp
+    if optimize:
+        vis = plan_path(vis)
     pat = eng.Pattern(travel_max=travel_max)
     pat.hop_max = hop_max
     for o in vis:
@@ -627,7 +966,51 @@ def build(objs, merge_colors=False, fabric_pull=0.0, travel_max=3.0, hop_max=0.0
             pat.set_color(o['color'])
         emit(pat, o, fabric_pull)
     pat.finish()
+    if cleanup:
+        from dst_ai.engine import rules as R
+        R.autofix(pat)
     return pat
+
+
+def true_view(pat, path=None, px_per_mm=10, fabric_rgb=(236, 230, 218), max_px=4000):
+    """معاينة واقعية (TrueView): كل غرزة خيط له سماكة وظل وبريق، على قماش بنسيج خفيف. يرجع صورة PIL (ويحفظها إن أُعطي path)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    x0, y0, x1, y1 = pat.bounds()
+    m = 4
+    k = min(px_per_mm, max_px / max(x1 - x0 + 2 * m, y1 - y0 + 2 * m, 1))
+    W, H = int((x1 - x0 + 2 * m) * k) + 1, int((y1 - y0 + 2 * m) * k) + 1
+    rng = np.random.default_rng(0)
+    base = np.array(fabric_rgb, float)[None, None, :] + rng.normal(0, 4, (H, W, 1))
+    base[::3, :, :] -= 6                                  # خطوط نسيج القماش
+    base[:, ::3, :] -= 4
+    im = Image.fromarray(np.clip(base, 0, 255).astype('uint8'))
+    shadow = Image.new('L', (W, H), 0)
+    sd = ImageDraw.Draw(shadow)
+    th = max(1, int(0.42 * k))                            # سماكة خيط 40 تقريباً
+    to = lambda q: ((q[0] - x0 + m) * k, (y1 + m - q[1]) * k)   # noqa: E731
+    blocks = pat.blocks()
+    for _, runs in blocks:                                # الظل تحت الخيوط
+        for r in runs:
+            if len(r) > 1:
+                sd.line([(a + 1.5, b + 1.5) for a, b in map(to, r)], fill=110, width=th + 1)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(max(1, k * 0.15)))
+    im = Image.composite(Image.new('RGB', (W, H), (60, 50, 40)), im, shadow.point(lambda v: v * 0.55))
+    d = ImageDraw.Draw(im)
+    for col, runs in blocks:
+        c = np.array(eng._hex(col), float)
+        dark = tuple(int(v) for v in c * 0.62)
+        mid = tuple(int(v) for v in c)
+        hi = tuple(int(v) for v in np.minimum(255, c * 0.55 + 255 * 0.45))
+        for r in runs:
+            P = [to(q) for q in r]
+            for a, b in zip(P, P[1:]):                    # كل غرزة: حافة داكنة ثم اللون ثم خط بريق رفيع
+                d.line([a, b], fill=dark, width=th)
+                d.line([a, b], fill=mid, width=max(1, th - 2))
+                if th >= 4:
+                    d.line([a, b], fill=hi, width=max(1, th // 4))
+    if path:
+        im.save(path)
+    return im
 
 
 def stats(pat, speed=700):

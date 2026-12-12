@@ -36,11 +36,17 @@ SHAPES = [('قلب', 'heart'), ('نجمة', 'star'), ('دائرة', 'circle'), (
 STYLES = [('تعبئة', 'fill'), ('إطار ساتان', 'satin'), ('إطار جري', 'run')]
 MOTIF_KINDS = [('وردة', 'flower'), ('ورقة', 'leaf'), ('لفّة', 'swirl'), ('لؤلؤة', 'dot'), ('عنقود', 'cluster')]
 TOOLS = [('select', 'تحديد', '⬚'), ('run', 'جري', '〰'), ('satin', 'ساتان', '▬'), ('fill', 'تعبئة', '▦'),
-         ('free', 'رسم حر', '✎'), ('nodes', 'النقاط', '◆'), ('measure', 'قياس', '📏')]
+         ('free', 'رسم حر', '✎'), ('column', 'عمود بسكتين', '⫴'), ('nodes', 'النقاط', '◆'), ('knife', 'سكين', '✂'),
+         ('measure', 'قياس', '📏')]
+DRAW_TOOLS = ('run', 'satin', 'fill', 'column', 'knife')
+FABRIC_CHOICES = [('', 'بدون ضبط'), ('woven', 'قطن / منسوج'), ('velvet', 'قطيفة / مخمل'), ('heavy', 'جينز / ثقيل / جلد'),
+                  ('light', 'قماش خفيف'), ('knit', 'مطاطي (تريكو)'), ('towel', 'منشفة / فوطة')]
 TOOL_HINT = {'select': 'انقر لاختيار كائن · اسحب للتحريك · المقبض المربع للتكبير والدائري للتدوير · اسحب في الفراغ لتحديد عدة كائنات',
              'run': 'انقر لإضافة نقاط الخط · Enter أو نقر مزدوج للإنهاء · Backspace حذف آخر نقطة · Esc إلغاء',
              'satin': 'ارسم خط وسط العمود نقطة نقطة · Enter أو نقر مزدوج للإنهاء (العرض من الخصائص)',
              'fill': 'ارسم حدود المنطقة نقطة نقطة · Enter أو نقر مزدوج لإغلاقها وتعبئتها',
+             'column': 'عمود بسكتين (Column B): انقر نقطة على الحافة اليمنى ثم المقابلة لها على اليسرى، وهكذا · Enter للإنهاء',
+             'knife': 'سكين: انقر نقطتين لخط القص — يقسم الكائنات المحددة (أو التي يعبرها الخط)',
              'free': 'اسحب بالفأرة لترسم خطاً حراً (جري ناعم) — حوّله بعدها إلى ساتان أو لؤلؤ من الخصائص',
              'nodes': 'اسحب نقطة لتحريكها · نقر مزدوج على الخط لإضافة نقطة · زر يمين على النقطة لحذفها',
              'measure': 'اسحب لقياس المسافة بالمليمتر'}
@@ -70,6 +76,8 @@ def screen_class(ns):
             self.snap_on = tk.BooleanVar(value=False)
             self.stitch_view = tk.BooleanVar(value=True)
             self.merge = tk.BooleanVar(value=True)
+            self.fabric = tk.StringVar(value=FABRIC_CHOICES[0][1])
+            self.optimize = tk.BooleanVar(value=True)
             self._build()
             self.after(150, self.fit)
 
@@ -194,6 +202,19 @@ def screen_class(ns):
             ttk.Spinbox(r, from_=-500, to=500, increment=5, textvariable=self.text_r, width=7, justify='center').pack(side='left')
             Pill(s, 'أضف النص', self.add_text, kind='secondary', icon='＋').pack(fill='x', pady=(4, 0))
 
+            s = self._section(p, 'مونوغرام')
+            self.mono_v = tk.StringVar(value='')
+            self.mono_frame = tk.StringVar(value=i18n.tr(M.MONO_FRAMES[0][1]))
+            self.mono_h = tk.DoubleVar(value=20)
+            ttk.Entry(s, textvariable=self.mono_v, justify='center').pack(fill='x', pady=2)
+            ttk.Combobox(s, textvariable=self.mono_frame, values=[i18n.tr(b) for _, b in M.MONO_FRAMES], state='readonly',
+                         justify='center').pack(fill='x', pady=2)
+            r = tk.Frame(s, bg=C['surface'])
+            r.pack(fill='x', pady=2)
+            tk.Label(r, text='ارتفاع الحرف (مم)', font=F['small'], bg=C['surface'], fg=C['text2']).pack(side='right')
+            ttk.Spinbox(r, from_=6, to=200, textvariable=self.mono_h, width=7, justify='center').pack(side='left')
+            Pill(s, 'أضف المونوغرام', self.add_monogram, kind='secondary', icon='❦').pack(fill='x', pady=(4, 0))
+
             s = self._section(p, 'زخارف')
             self.motif_v = tk.StringVar(value=MOTIF_KINDS[0][0])
             self.motif_s = tk.DoubleVar(value=25)
@@ -224,8 +245,13 @@ def screen_class(ns):
                                         ('جديد', '🗋', self.new, 'ghost')):
                 row1.add(Pill(row1, text, cmd, kind=kind, icon=ic, padx=10, pady=5))
             for text, var in (('غرز', self.stitch_view), ('شبكة', self.grid_on), ('التقاط', self.snap_on),
-                              ('دمج الألوان', self.merge)):
+                              ('دمج الألوان', self.merge), ('مسار ذكي', self.optimize)):
                 ttk.Checkbutton(row0, text=text, variable=var, command=self.redraw).pack(side='right', padx=4)
+            tk.Label(row0, text='القماش', font=F['small'], bg=C['canvas'], fg=C['text2']).pack(side='right', padx=(8, 2))
+            fb = ttk.Combobox(row0, textvariable=self.fabric, values=[i18n.tr(b) for _, b in FABRIC_CHOICES], state='readonly',
+                              width=14, justify='center')
+            fb.pack(side='right')
+            fb.bind('<<ComboboxSelected>>', lambda e: self.redraw())
             tk.Label(row0, text='الطارة (مم)', font=F['small'], bg=C['canvas'], fg=C['text2']).pack(side='right', padx=(8, 2))
             cb = ttk.Combobox(row0, textvariable=self.hoop, values=list(HOOPS), state='readonly', width=16, justify='center')
             cb.pack(side='right')
@@ -236,7 +262,9 @@ def screen_class(ns):
                     ('⟳', '+15°', lambda: self.rotate(-15)), ('⋯', 'تكرار خطي', self.repeat_linear),
                     ('✺', 'تكرار دائري', self.repeat_circular), ('⊞', 'توسيط', self.center_sel),
                     ('⫷', 'محاذاة', self.align_menu), ('▲', 'تقديم', lambda: self.order(1)),
-                    ('▼', 'تأخير', lambda: self.order(-1)), ('⤢', 'ملاءمة العرض', self.fit)]
+                    ('▼', 'تأخير', lambda: self.order(-1)), ('⤢', 'ملاءمة العرض', self.fit),
+                    ('⊕', 'دمج الأشكال', self.weld), ('◩', 'قص التداخل', self.trim), ('◎', 'معاينة واقعية', self.true_view),
+                    ('👥', 'أسماء الفريق', self.team_names), ('◇', 'قالب الأحجار', self.bling)]
             for ic, text, cmd in acts:          # تلتف على سطرين في الشاشات الضيقة
                 row2.add(Pill(row2, text, cmd, kind='chip', icon=ic, padx=6, pady=3, radius=6))
 
@@ -405,7 +433,7 @@ def screen_class(ns):
                 self.info.config(text='لوحة فارغة — اختر أداة من اليمين وابدأ الرسم')
                 return
             try:
-                pat = M.build(self.objs, merge_colors=self.merge.get())
+                pat = self.pattern()
                 s = M.stats(pat)
                 txt = '%s غرزة · %d لون · %.0f × %.0f مم · قص %d · حوالي %s دقيقة على 700 غرزة/د' % (
                     format(s['stitches'], ','), s['colors'], s['w_mm'], s['h_mm'], s['trims'], s['minutes'])
@@ -735,7 +763,13 @@ def screen_class(ns):
 
         def on_down(self, e):
             self.cv.focus_set()
-            if self.tool in ('run', 'satin', 'fill'):
+            if self.tool == 'knife':
+                self.draft.append(self.to_mm(e.x, e.y))
+                if len(self.draft) >= 2:
+                    self.knife_cut(self.draft[0], self.draft[1])
+                self.redraw()
+                return
+            if self.tool in DRAW_TOOLS:
                 self.draft.append(self.to_mm(e.x, e.y))
                 self.redraw()
                 return
@@ -849,7 +883,7 @@ def screen_class(ns):
             self.redraw()
 
         def on_double(self, e):
-            if self.tool in ('run', 'satin', 'fill'):
+            if self.tool in ('run', 'satin', 'fill', 'column'):
                 # Tk يرسل النقر المزدوج بدل النقرة الثانية: نضيف النقطة إن لم تكن آخر نقطة ثم ننهي
                 p = self.to_mm(e.x, e.y)
                 if not self.draft or math.dist(self.draft[-1], p) > 3 / self.z:
@@ -868,7 +902,7 @@ def screen_class(ns):
                     self.set_tool('nodes')
 
         def on_right(self, e):
-            if self.tool in ('run', 'satin', 'fill') and self.draft:
+            if self.tool in ('run', 'satin', 'fill', 'column') and self.draft:
                 self.finish_draft()
             elif self.tool == 'nodes':
                 n = self._node_at(e.x, e.y)
@@ -922,11 +956,12 @@ def screen_class(ns):
         def finish_draft(self):
             pts, self.draft, self.mouse_mm = self.draft, [], None
             kind = self.tool
-            need = 3 if kind == 'fill' else 2
-            if kind not in ('run', 'satin', 'fill') or len(pts) < need:
+            need = {'fill': 3, 'column': 4}.get(kind, 2)
+            if kind not in ('run', 'satin', 'fill', 'column') or len(pts) < need:
                 self.redraw()
                 return
-            o = M.new_obj(kind, [pts], self.color, name='%s %d' % (M.TYPE_AR[kind], len(self.objs) + 1))
+            rings = [pts[0::2], pts[1::2]] if kind == 'column' else [pts]     # العمود: نقاط متناوبة على السكتين
+            o = M.new_obj(kind, rings, self.color, name='%s %d' % (M.TYPE_AR[kind], len(self.objs) + 1))
             self.add([o])
 
         def cancel(self):
@@ -1022,7 +1057,9 @@ def screen_class(ns):
                      'applique': [('width', 'عرض ساتان الحافة (مم)', 1.5, 8.0, 0.1),
                                   ('density', 'المسافة بين الغرز (مم)', 0.25, 1.0, 0.02),
                                   ('tack', 'التثبيت', {'zigzag': 'متعرج', 'run': 'جري'}, None, None)],
-                     'beads': [('style', 'النوع', {'pearl': 'لؤلؤ', 'sequin': 'ترتر'}, None, None),
+                     'column': [('density', 'المسافة بين الغرز (مم)', 0.2, 1.2, 0.02), ('underlay', 'بطانة', None, None, None),
+                                ('smooth', 'منحنى ناعم', None, None, None)],
+                     'beads': [('style', 'النوع', {'pearl': 'لؤلؤ', 'sequin': 'ترتر', 'stone': 'حجر (Bling)'}, None, None),
                                ('size', 'القطر (مم)', 1.0, 8.0, 0.5), ('spacing', 'المسافة بينها (مم)', 1.0, 30.0, 0.5)],
                      'stitches': []}[o['type']]
             from dst_ai.design import stitch_types as ST
@@ -1080,6 +1117,11 @@ def screen_class(ns):
                 Pill(p, 'لون الإطار…', lambda: self._outline_color(o), kind='ghost', padx=6, pady=3).pack(fill='x', pady=2)
             if o['type'] == 'fill' and o['p'].get('gradient'):
                 Pill(p, 'لون ثانٍ للمزج…', lambda: self._pick_p(o, 'color2', '#7A2335'), kind='ghost', padx=6, pady=3).pack(fill='x', pady=2)
+            if o['type'] == 'stitches':
+                Pill(p, 'إعادة التحويل لكائن (حفظ الكثافة)', lambda: self.redigitize(o), kind='secondary', padx=6,
+                     pady=3).pack(fill='x', pady=4)
+                label(p, 'غرز الملفات المستوردة تتمدد عند التكبير؛ حوّلها لكائن تعبئة فتُحسب الغرز من جديد بنفس الكثافة.',
+                      'small', 'muted', wraplength=240).pack(fill='x')
             if o['type'] == 'applique':
                 Pill(p, 'لون قماش الأبليك…', lambda: self._pick_p(o, 'fabric_color', '#E8D9B5'), kind='ghost', padx=6, pady=3).pack(fill='x', pady=2)
                 label(p, 'الماكينة تتوقف مرتين: ضع القماش ثم قصّه حول الخط.', 'small', 'muted', wraplength=240).pack(fill='x', pady=2)
@@ -1210,7 +1252,133 @@ def screen_class(ns):
         def pattern(self):
             if not self.objs:
                 raise RuntimeError('اللوحة فارغة')
-            return M.build(self.objs, merge_colors=self.merge.get())
+            inv = self._fabric_key()
+            return M.build(self.objs, merge_colors=self.merge.get(), fabric=inv or None,
+                           optimize=self.optimize.get())
+
+        def _fabric_key(self):
+            """مفتاح القماش المختار (القائمة تعرض الاسم مترجماً أو بالعربية)."""
+            v = self.fabric.get()
+            for a, b in FABRIC_CHOICES:
+                if v in (b, i18n.tr(b)):
+                    return a
+            return ''
+
+        # ------------------------------------------------------------------ أدوات Wilcom الإضافية
+        def weld(self):
+            fills = [o for o in self.sel if o['type'] in ('fill', 'satin', 'applique')]
+            if len(fills) < 2:
+                messagebox.showinfo('دمج الأشكال', 'حدد شكلين أو أكثر (Shift + نقر)', parent=self)
+                return
+            self.commit()
+            n = M.weld(fills)
+            i = min(self.objs.index(o) for o in fills)
+            self.objs = [o for o in self.objs if not any(o is f for f in fills)]
+            self.objs.insert(i, n)
+            self.sel = [n]
+            self.changed()
+
+        def trim(self):
+            self.commit()
+            n = M.trim_overlaps(self.objs)
+            if not n:
+                self.hist.undo_s.pop() if self.hist.undo_s else None
+            messagebox.showinfo('قص التداخل', 'قُصّ %d كائن تحت كائنات أخرى (غرز أقل، نفس الشكل الظاهر)' % n, parent=self)
+            self.changed()
+
+        def knife_cut(self, p0, p1):
+            self.draft = []
+            from shapely.geometry import LineString
+            ln = LineString([p0, p1])
+            targets = [o for o in self.sel] or [o for o in self.objs if not o.get('hidden') and o['type'] != 'stitches'
+                                                and M._obj_geom(o).intersects(ln)]
+            if not targets:
+                return
+            self.commit()
+            new_sel, n = [], 0
+            for o in targets:
+                parts = M.knife(o, p0, p1)
+                if len(parts) > 1:
+                    i = self.objs.index(o)
+                    self.objs[i:i + 1] = parts
+                    new_sel += parts
+                    n += 1
+            if not n:
+                self.hist.undo_s.pop() if self.hist.undo_s else None
+            self.sel = new_sel
+            self.changed()
+
+        def true_view(self):
+            try:
+                im = M.true_view(self.pattern(), px_per_mm=10)
+            except Exception as ex:
+                messagebox.showerror('معاينة واقعية', str(ex), parent=self)
+                return
+            from PIL import ImageTk
+            top = tk.Toplevel(self)
+            top.title(i18n.tr('معاينة واقعية'))
+            top.configure(bg=C['canvas'])
+            k = min(1.0, 900 / im.width, 700 / im.height)
+            im2 = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))))
+            top._img = ImageTk.PhotoImage(im2)
+            tk.Label(top, image=top._img, bg=C['canvas']).pack(padx=12, pady=12)
+            s_ = M.stats(self.pattern())
+            label(top, '%s غرزة · %d لون · قص %d · حوالي %s دقيقة' % (format(s_['stitches'], ','), s_['colors'], s_['trims'],
+                                                                      s_['minutes']), 'body', 'text2').pack(pady=(0, 10))
+            self._tv_win = top
+
+        def team_names(self):
+            names = simpledialog.askstring('أسماء الفريق', 'الأسماء مفصولة بفاصلة (يُستبدل بها أول نص في التصميم):',
+                                           parent=self)
+            if not names:
+                return
+            out = filedialog.askdirectory(title=i18n.tr('مجلد الحفظ'), parent=self)
+            if not out:
+                return
+            inv = self._fabric_key()
+            try:
+                paths = M.team_names(self.objs, [n for n in names.replace('،', ',').split(',')], out,
+                                     fabric=inv or None)
+            except Exception as ex:
+                messagebox.showerror('أسماء الفريق', str(ex), parent=self)
+                return
+            messagebox.showinfo('أسماء الفريق', 'حُفظ %d ملف في:\n%s' % (len(paths), out), parent=self)
+
+        def bling(self):
+            path = filedialog.asksaveasfilename(defaultextension='.png', filetypes=[('PNG', '*.png')], parent=self,
+                                                initialfile='قالب_الأحجار.png')
+            if not path:
+                return
+            try:
+                n = M.bling_template(self.objs, path)
+            except Exception as ex:
+                messagebox.showinfo('قالب الأحجار', str(ex), parent=self)
+                return
+            messagebox.showinfo('قالب الأحجار', '%d حجرة — القالب بالمقاس الحقيقي في:\n%s' % (n, path), parent=self)
+
+        def add_monogram(self):
+            t = self.mono_v.get().strip()
+            if not t:
+                messagebox.showinfo('مونوغرام', 'اكتب حرفاً أو ثلاثة', parent=self)
+                return
+            x, y = self._place()
+            fr = dict((i18n.tr(b), a) for a, b in M.MONO_FRAMES).get(self.mono_frame.get(), 'circle')
+            try:
+                self.add(M.monogram(t, x, y, float(self.mono_h.get()), frame=fr, font=self.font_v.get() or 'Times New Roman',
+                                    color=self.color))
+            except Exception as ex:
+                messagebox.showerror('مونوغرام', str(ex), parent=self)
+
+        def redigitize(self, o):
+            try:
+                n = M.redigitize(o)
+            except Exception as ex:
+                messagebox.showinfo('إعادة التحويل', str(ex), parent=self)
+                return
+            self.commit()
+            self.objs[self.objs.index(o)] = n
+            self.sel = [n]
+            self.changed()
 
         def check(self, fix_offer=True):
             try:

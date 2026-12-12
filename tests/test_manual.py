@@ -245,6 +245,35 @@ o = [M.shape('square', 0, 0, 20)]
 M.skew(o, 20); M.set_position(o, 5, 7)
 check('إمالة + موضع', abs(M.center(o)[0] - 5) < 1e-6 and abs(M.center(o)[1] - 7) < 1e-6)
 
+# ---------------- أدوات Wilcom: قماش، مسار ذكي، تنظيف، دمج/قص/سكين، عمود، مونوغرام، أسماء، أحجار، كثافة
+o = [M.shape('heart', 0, 0, 40)]
+check('القماش يضبط الكثافة', M.stats(M.build(o, fabric='towel'))['stitches'] > M.stats(M.build(o, fabric='light'))['stitches'])
+dots = [M.shape('circle', x, y, 6, color='#111111') for x, y in [(-40, 0), (40, 0), (-30, 10), (30, 10), (-20, 0), (20, 0)]]
+check('المسار الذكي يقلل القصّات', M.stats(M.build(dots, optimize=True))['trims'] < M.stats(M.build(dots))['trims'])
+import numpy as _np
+K = eng.cmd_arrays(M.build(o))
+S_ = K[1][K[0] == 0] if len(K) > 1 else None
+pts = [(c[1], c[2]) for c in M.build(o).cmds if c[0] == 'S']
+L = _np.hypot(*_np.diff(_np.array(pts), axis=0).T)
+check('لا غرز أقصر من 0.3 مم بعد التنظيف', int(((L > 0) & (L < 0.3 - 1e-6)).sum()) == 0)
+a, b = M.shape('circle', 0, 0, 30), M.shape('circle', 15, 0, 30)
+check('دمج (Weld)', len(M.weld([a, b])['rings']) == 1)
+objs = [M.shape('square', 0, 0, 30), M.shape('circle', 0, 0, 12)]
+n1 = M.stats(M.build(objs))['stitches']; M.trim_overlaps(objs)
+check('قص التداخل (Trim)', M.stats(M.build(objs))['stitches'] < n1)
+check('سكين (Knife)', len(M.knife(M.shape('square', 0, 0, 30), (0, -50), (0, 50))) == 2)
+col = M.new_obj('column', [[(x, 5) for x in range(0, 40, 4)], [(x, -2 - x * 0.1) for x in range(0, 40, 4)]], '#111111')
+check('عمود بسكتين', _safe([col])[1] and M.stats(M.build([col]))['stitches'] > 80)
+check('مونوغرام', _safe(M.monogram('ABC', 0, 0, 20))[1])
+td = os.path.join(OUT, 'team'); paths = M.team_names([M.shape('star', 0, 10, 20), M.text('X', 0, -20, 10)], ['Ali', 'Sara'], td)
+check('أسماء الفريق', len(paths) == 2 and all(os.path.exists(q) for q in paths))
+stone = M.new_obj('beads', [[(x, 0) for x in range(0, 40, 2)]], '#B8BCC4', style='stone', size=3.0, spacing=4.0)
+check('قالب الأحجار', M.bling_template([stone], os.path.join(OUT, 'bling.png')) >= 9)
+st = M.from_pattern(M.build([M.shape('heart', 0, 0, 30)])); st = st[0] if isinstance(st, list) else st
+r = M.redigitize(st); M.scale([r], 2.0)
+check('تكبير بحفظ الكثافة', M.stats(M.build([r]))['stitches'] > 3 * M.stats(M.build([st]))['stitches'])
+check('معاينة واقعية', M.true_view(M.build(o)).size[0] > 100)
+
 fails = [r for r in results if not r[1]]
 print('\n%d/%d نجحت — المخرجات في %s' % (len(results) - len(fails), len(results), OUT))
 sys.exit(1 if fails else 0)
