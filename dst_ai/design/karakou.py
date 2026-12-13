@@ -127,6 +127,7 @@ NEW_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جد�
 
 def understand(text):
     """يعيد dict للطلب، أو None إن لم يكن طلب قطعة كاراكو."""
+    text = dz._DIAC.sub('', text)
     # كلمات العربيزي بأرقام (ta9، bwra9، 3la، m3amer) كلمة واحدة وليست رقماً
     raw = re.findall(r'[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+|[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[0-9]+[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[379](?!cm|mm|m|cm)[a-zA-Z]{2,}[a-zA-Z0-9]*|\d+(?:[.,]\d+)?|[^\W\d_]+', text)
     toks = [dz.norm(t) for t in raw]
@@ -134,11 +135,13 @@ def understand(text):
            'weights': {'flower': 3, 'leaf': 4, 'dot': 2, 'swirl': 1, 'cluster': 0.5},
            'color': None, 'accent': None, 'only_src': None, 'guides': True}
     colors = []
+    accent_colors = []
     nums = []
     skip = set()
     negate = False
     lot_pending = False
     base_w = {'flower': 3, 'leaf': 4, 'dot': 2, 'swirl': 1, 'cluster': 0.5}
+    ACCENT_LEAD = {dz.norm(w) for w in ['و', 'et', 'e', 'w', 've', 'والورود', 'والنوار', 'والزهور', 'النوار', 'الورود']}
     for i, t in enumerate(toks):
         if i in skip:
             continue
@@ -161,6 +164,10 @@ def understand(text):
             continue
         if t in LOT_WORDS:
             lot_pending = True
+            continue
+        if not lot_pending and t in (dz.norm('والورود'), dz.norm('والنوار'), 'flowers', 'fleurs') and i + 1 < len(toks) and dz._lookup(toks[i + 1], dz.COLOR_WORDS)[0]:
+            accent_colors.append(dz._lookup(toks[i + 1], dz.COLOR_WORDS)[0])
+            skip.add(i + 1)
             continue
         kind, _ = dz._lookup(t, KIND_LOOKUP)
         if not kind and len(t) > 3 and t[0] in 'bwل':
@@ -190,12 +197,16 @@ def understand(text):
             continue
         bi = (t + ' ' + toks[i + 1]) if i + 1 < len(toks) else ''
         if bi in dz.COLOR_WORDS:
-            colors.append(dz.COLOR_WORDS[bi])
-            skip.add(i + 1)
-            continue
-        col, _ = dz._lookup(t, dz.COLOR_WORDS)
-        if col:
-            colors.append(col)
+            c_found, step_c = dz.COLOR_WORDS[bi], 2
+        else:
+            c_found, step_c = dz._lookup(t, dz.COLOR_WORDS)[0], 1
+        if c_found:
+            if i > 0 and toks[i - 1] in ACCENT_LEAD:
+                accent_colors.append(c_found)
+            else:
+                colors.append(c_found)
+            if step_c == 2:
+                skip.add(i + 1)
             continue
         if t in SIZE_WORDS and i + 1 < len(toks) and re.match(r'^\d{2}$', toks[i + 1]) and 32 <= int(toks[i + 1]) <= 60:
             req['size'] = int(toks[i + 1])
@@ -224,8 +235,14 @@ def understand(text):
         req['width'] = width_for_size(req['part'], req['size'])
     if colors:
         req['color'] = colors[0]
-        if len(colors) > 1:
+        if accent_colors:
+            req['accent'] = accent_colors[0]
+        elif len(colors) > 1:
             req['accent'] = colors[1]
+    elif accent_colors:
+        req['color'] = accent_colors[0]
+        if len(accent_colors) > 1:
+            req['accent'] = accent_colors[1]
     elif req.get('jacket'):
         req['color'] = 'gold'               # سترة الكاراكو بالذهبي ما لم يُذكر لون
     nt = dz.norm(text)

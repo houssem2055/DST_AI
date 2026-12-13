@@ -385,6 +385,164 @@ def kabyle_bodice_rich(size=42, seed=None, style='traditional'):
     R.autofix(pat)
     pts = [(c[1], c[2]) for c in pat.cmds if c[0] == 'S']
     bx0, by0, bx1, by1 = pat.bounds()
-    meta = {'seed': sd, 'engine': 'couture_kabyle_' + style, 'size': size, 'W': bx1 - bx0, 'H': by1 - by0,
-            'seam_violations': gp.violations(pts), 'symmetry': 1.0}
+    meta = {'seed': sd, 'engine': 'couture_kabyle_' + style, 'size': size, 'W': bx1 - x0 if style != 'modern' else bx1 - bx0,
+            'H': by1 - by0, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
+    return pat, meta
+
+
+# ============================================================================
+# 3) فتحة القفطان الجزائري الجديدة كلياً (يمين ويسار السفية والعقاد — 0 تداخل)
+# ============================================================================
+def caftan_front_new(size=42, seed=None, density='normal', color='#c9a227', accent='#f0d000'):
+    """فتحة أمامية للقفطان الجزائري (قفطان القاضي) بمقاس 36–54، 0 تداخل و0 غرزة في فراغ السفية."""
+    sd = seed if seed is not None else random.randrange(10 ** 6)
+    rng = random.Random(sd)
+    gp = PM.build('straight_placket', size, garment='caftan')
+    safe = gp.safe
+    safe_in = safe.buffer(-1.8, join_style=2)
+    bx0, by0, bx1, by1 = safe_in.bounds
+    satin_step = 0.34 if density == 'dense' else 0.38
+
+    left_segs = []
+    occupied = Polygon()
+
+    def try_place(segs, col=color, pad=1.5):
+        nonlocal occupied
+        valid = []
+        for s in segs:
+            arr = np.asarray(s, float)
+            if len(arr) < 2 or not all(safe_in.contains(Point(p)) for p in arr):
+                return False
+            valid.append(arr)
+        if not valid:
+            return False
+        fp = _segs_footprint(valid, pad=pad)
+        if not occupied.is_empty and fp.intersects(occupied):
+            return False
+        for arr in valid:
+            left_segs.append((col, arr))
+        occupied = unary_union([occupied, _segs_footprint(valid, pad=0.9)])
+        return True
+
+    def add_border(pts, width=3.2, col=color):
+        nonlocal occupied
+        segs = GEN.satin(np.asarray(pts, float), lambda t: width, density=satin_step)
+        added = []
+        for s in segs:
+            arr = np.asarray(s, float)
+            if len(arr) >= 2 and all(safe.contains(Point(p)) for p in arr):
+                left_segs.append((col, arr))
+                added.append(arr)
+        if added:
+            occupied = unary_union([occupied, _segs_footprint(added, pad=0.9)])
+
+    # إطار الفتحة الأمامية المتصل 100% على اليسار (بمحاذاة فراغ السفية 20 مم)
+    x_in = -16.0
+    x_out = bx0 + 6.0
+    add_border([(x_in, by1 - 6.0), (x_in, by0 + 6.0)], width=3.4, col=color)
+    add_border([(x_in - 8.0, by1 - 6.0), (x_in - 8.0, by0 + 6.0)], width=1.6, col=accent)
+    add_border([(x_out, by1 - 6.0), (x_out, by0 + 6.0)], width=2.4, col=color)
+
+    # توزيع متناظر متكرر على طول فتحة القفطان (ورود + بُطات + أوراق + لفّات) — يزيد العدد تلقائياً مع المقاس!
+    span_h = (by1 - by0) - 36.0
+    n_rep = max(4, int(span_h / 58.0))
+    ys = np.linspace(by1 - 24.0, by0 + 24.0, n_rep)
+    x_mid = (x_in - 10.0 + x_out + 4.0) / 2.0
+    placed = 0
+    for idx, yy in enumerate(ys):
+        if idx % 2 == 0:
+            if try_place(GEN.rot(GEN.flower(13.5, 6, rng, layers=2), 0, x_mid, yy), accent, pad=1.8):
+                placed += 1
+        else:
+            if try_place(GEN.rot(GEN.boteh(13.5, side=1), 0.3, x_mid, yy), color, pad=1.8):
+                placed += 1
+        if idx < len(ys) - 1:
+            ym = (yy + ys[idx + 1]) / 2.0
+            if try_place(GEN.rot(GEN.leaf(14.0, 5.0, bend=0.2), 2.3, x_mid + 8.0, ym), color, pad=1.3):
+                placed += 1
+            if try_place(GEN.rot(GEN.spiral(8.0, 1.3, 1.6, 0.7, -1), 0.0, x_mid - 8.0, ym), accent, pad=1.3):
+                placed += 1
+
+    all_segs = list(left_segs) + [(col, np.column_stack([-arr[:, 0], arr[:, 1]])) for col, arr in left_segs]
+    pat = _sew_ordered_segments(all_segs, (color, accent))
+    pts = [(c[1], c[2]) for c in pat.cmds if c[0] == 'S']
+    x0, y0, x1, y1 = pat.bounds()
+    meta = {'seed': sd, 'engine': 'couture_caftan', 'size': size, 'W': x1 - x0, 'H': y1 - y0,
+            'motifs': placed * 2, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
+    return pat, meta
+
+
+# ============================================================================
+# 4) صدرية القندورة القسنطينية (الفرقاني) الجديدة كلياً (مع تجنب بنسات الصدر)
+# ============================================================================
+def fergani_bodice_new(size=42, seed=None, color='#c9a227', accent='#f0d000'):
+    """صدرية فرقاني قسنطيني جديدة كلياً بمقاس 36–54، تتجنب البنسات وهامش الخياطة تلقائياً (0 تداخل)."""
+    sd = seed if seed is not None else random.randrange(10 ** 6)
+    rng = random.Random(sd)
+    gp = PM.build('full_bodice', size, garment='fergani')
+    safe = gp.safe
+    safe_in = safe.buffer(-2.0, join_style=2)
+    neck_forb = [g for name, g in gp.forbidden if 'الرقبة' in name][0]
+
+    left_segs = []
+    center_segs = []
+    occupied = Polygon()
+
+    def try_place(segs, col=color, pad=1.5, center=False):
+        nonlocal occupied
+        valid = []
+        for s in segs:
+            arr = np.asarray(s, float)
+            if len(arr) < 2 or not all(safe_in.contains(Point(p)) for p in arr):
+                return False
+            valid.append(arr)
+        if not valid:
+            return False
+        fp = _segs_footprint(valid, pad=pad)
+        if not occupied.is_empty and fp.intersects(occupied):
+            return False
+        target = center_segs if center else left_segs
+        for arr in valid:
+            target.append((col, arr))
+        occupied = unary_union([occupied, _segs_footprint(valid, pad=0.9)])
+        return True
+
+    # 1. ياقة U قسنطينية مزدوجة متصلة حول الرقبة
+    for dist, w, col in [(4.0, 3.6, color), (11.0, 2.0, accent)]:
+        ring = LineString(neck_forb.buffer(dist).exterior.coords).intersection(safe_in)
+        for part in _merge_lines(ring):
+            if part.length < 15.0:
+                continue
+            segs = GEN.satin(np.asarray(part.coords, float), lambda t, ww=w: ww, density=0.36)
+            for s in segs:
+                arr = np.asarray(s, float)
+                if len(arr) >= 2 and all(safe.contains(Point(p)) for p in arr):
+                    center_segs.append((col, arr))
+            occupied = unary_union([occupied, _segs_footprint(segs, pad=0.9)])
+
+    # 2. ميدالية الصدر المركزية القسنطينية (الصينية والورود الملكية تحت فتحة U)
+    ny_bot = neck_forb.bounds[1]
+    placed = 0
+    for cy, rad, npet in [(ny_bot - 36.0, 18.0, 8), (ny_bot - 78.0, 15.0, 7)]:
+        if try_place(GEN.rot(GEN.flower(rad, npet, rng, layers=2), 0, 0.0, cy), accent, pad=2.0, center=True):
+            placed += 1
+
+    # 3. زخارف متناظرة غنية على جانبي الصدر والكتفين (تتجنب البنسات تلقائياً بفضل safe_in!)
+    bx0, by0, bx1, by1 = safe_in.bounds
+    for rx, ry, rad, npet in [(-128, -44, 13.0, 6), (-124, -108, 14.5, 7), (-96, -180, 15.0, 7), (-46, -242, 13.5, 6)]:
+        if try_place(GEN.rot(GEN.flower(rad, npet, rng, layers=2), 0, rx, ry), accent, pad=1.8):
+            placed += 1
+    for bx, by, rad, ang in [(-132, -76, 13.0, 0.5), (-120, -148, 14.0, -0.4), (-52, -206, 13.0, 0.6), (-42, -276, 12.5, -0.5)]:
+        if try_place(GEN.rot(GEN.boteh(rad, side=1), ang, bx, by), color, pad=1.6):
+            placed += 1
+    for ax, ay, rad in [(-136, -140, 9.0), (-92, -214, 9.5), (-38, -172, 8.5)]:
+        if try_place(GEN.rot(GEN.tulip(rad, rng), 0.3, ax, ay), accent, pad=1.5):
+            placed += 1
+
+    all_segs = list(center_segs) + list(left_segs) + [(col, np.column_stack([-arr[:, 0], arr[:, 1]])) for col, arr in left_segs]
+    pat = _sew_ordered_segments(all_segs, (color, accent))
+    pts = [(c[1], c[2]) for c in pat.cmds if c[0] == 'S']
+    x0, y0, x1, y1 = pat.bounds()
+    meta = {'seed': sd, 'engine': 'couture_fergani', 'size': size, 'W': x1 - x0, 'H': y1 - y0,
+            'motifs': placed, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
     return pat, meta

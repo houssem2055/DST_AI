@@ -115,7 +115,15 @@ def check_dict(chk):
 def t_design(a):
     from dst_ai.ai import brain
     u = brain.understand(a['text'], use_llm=a.get('use_local_llm', True))
-    lib = get_lib() if u and u['mode'] in ('karakou', 'garment') else None
+    need_lib = False
+    if u and u['mode'] == 'karakou':
+        need_lib = u['req'].get('engine') not in ('new', 'classic')
+    elif u and u['mode'] == 'garment':
+        from dst_ai.design import garments as _G
+        _g = _G.G[u['garment']]
+        _pk = u['piece'] or next(iter(_g['pieces']))
+        need_lib = _g['pieces'][_pk].get('how') in ('library', 'classic')
+    lib = get_lib() if need_lib else None
     pat, summary, name, info = brain.make(a['text'], lib, a.get('seed'), fabric=a.get('fabric'),
                                           guides=a.get('guides', True), use_llm=a.get('use_local_llm', True),
                                           size_cm=a.get('width_cm'), density=a.get('density', 'normal'))
@@ -213,6 +221,51 @@ def t_fabrics(a):
             for k, v in R.FABRICS.items()}, None
 
 
+def t_couture(a):
+    """Brand-new collision-free Algerian couture design (0 seam violations, 0 overlap)."""
+    from dst_ai.design import couture as CT
+    from dst_ai.engine import rules as R
+    kind = a.get('kind', 'karakou')
+    size = int(a.get('size', 42))
+    seed = a.get('seed')
+    density = a.get('density', 'normal')
+    if kind == 'karakou':
+        pat, meta = CT.karakou_jacket_new(size=size, seed=seed, density=density)
+        fab = 'velvet'
+    elif kind == 'caftan':
+        pat, meta = CT.caftan_front_new(size=size, seed=seed, density=density)
+        fab = 'velvet'
+    elif kind == 'fergani':
+        pat, meta = CT.fergani_bodice_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'kabyle_modern':
+        pat, meta = CT.kabyle_bodice_rich(size=size, seed=seed, style='modern')
+        fab = 'velvet'
+    else:
+        pat, meta = CT.kabyle_bodice_rich(size=size, seed=seed, style='traditional')
+        fab = 'woven'
+    chk = R.check(pat, fabric=fab)
+    hot = R.density_hotspots(pat)
+    path = save(pat, a.get('output_path'), 'couture_%s_%d' % (kind, size))
+    return {'ok': True, 'file': path, 'kind': kind, 'meta': meta, 'check': check_dict(chk),
+            'density_hotspots': hot, 'precision': PRECISION.get(path), **stats(pat)}, pat
+
+
+def t_optimize(a):
+    """Optimize trims/jumps and detect needle-break density hotspots on an existing DST file."""
+    from dst_ai.engine import rules as R
+    pat = _load_any(a['file'])
+    before = R.check(pat)['stats']
+    opt = R.optimize_trims(pat)
+    fixed = R.autofix(opt)
+    after = R.check(opt)['stats']
+    hot = R.density_hotspots(opt)
+    dst_out = a.get('output_path') or (os.path.splitext(a['file'])[0] + '_opt.dst')
+    path = save(opt, dst_out, os.path.splitext(os.path.basename(dst_out))[0])
+    return {'ok': True, 'file': path, 'before': before, 'after': after, 'autofixed': fixed,
+            'density_hotspots': hot, 'precision': PRECISION.get(path)}, opt
+
+
 FABRIC_ENUM = ['woven', 'velvet', 'knit', 'light', 'heavy', 'towel']
 _F = {'type': 'string', 'enum': FABRIC_ENUM}
 _PV = {'type': 'boolean', 'description': 'attach PNG image (costs tokens); default: path only'}
@@ -232,6 +285,12 @@ TOOLS = {
                        {'part': {'type': 'string'}, 'search': {'type': 'string'}, 'limit': {'type': 'integer'}}, []),
     'preview': (t_preview, 'PNG preview of an embroidery file.', {'file': {'type': 'string'}, 'preview': _PV}, ['file']),
     'check_design': (t_check, 'Machine-safety check + judge score of an existing embroidery file.', {'file': {'type': 'string'}, 'fabric': _F, 'metallic': {'type': 'boolean'}}, ['file']),
+    'couture': (t_couture, 'Generate a 100% brand-new collision-free Algerian couture piece (karakou, caftan, fergani, kabyle_traditional, kabyle_modern) with 0 seam violations.',
+                {'kind': {'type': 'string', 'enum': ['karakou', 'caftan', 'fergani', 'kabyle_traditional', 'kabyle_modern']},
+                 'size': {'type': 'integer'}, 'density': {'type': 'string', 'enum': ['normal', 'dense']},
+                 'seed': {'type': 'integer'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['kind']),
+    'optimize_design': (t_optimize, 'Reorder stitch paths to reduce trims/jumps and check needle-break density hotspots.',
+                        {'file': {'type': 'string'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['file']),
 }
 
 

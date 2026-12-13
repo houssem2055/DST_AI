@@ -15,7 +15,7 @@ G = {
     'fergani': {
         'family': 'gandoura',
         'ar': 'القندورة القسنطينية (الفرقاني)', 'region': 'الشرق',
-        'words': ['قندورة قسنطينية', 'القندورة القسنطينية', 'قسنطينية', 'قسنطيني', 'فرقاني', 'الفرقاني', 'gandoura constantinoise', 'fergani', 'constantinoise'],
+        'words': ['قندورة قسنطينية', 'القندورة القسنطينية', 'قسنطينية', 'قسنطيية', 'قسنطيني', 'فرقاني', 'الفرقاني', 'gandoura constantinoise', 'fergani', 'constantinoise'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
         'note': 'قطيفة + خيوط ذهبية (المجبود/الفتلة)، تطريز كثيف',
         'pieces': {

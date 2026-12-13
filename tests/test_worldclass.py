@@ -81,9 +81,29 @@ def test_brain_routing():
           'stitches=%d' % (pat2.stitch_count() if pat2 else 0))
 
 
+def test_couture_caftan_and_fergani_and_mcp():
+    pat_c, meta_c = CT.caftan_front_new(size=44, seed=10)
+    chk_c = R.check(pat_c, fabric='velvet')
+    check('كوتور فتحة قفطان مقاس 44: 0 هامش خياطة وسليم للماكينة',
+          meta_c['seam_violations'] == 0 and chk_c['ok'] and pat_c.stitch_count() >= 8000,
+          'stitches=%d seam=%d' % (pat_c.stitch_count(), meta_c['seam_violations']))
+
+    pat_f, meta_f = CT.fergani_bodice_new(size=42, seed=10)
+    chk_f = R.check(pat_f, fabric='velvet')
+    check('كوتور صدرية فرقاني قسنطيني (تتجنب البنسات): 0 هامش خياطة وسليم للماكينة',
+          meta_f['seam_violations'] == 0 and chk_f['ok'] and pat_f.stitch_count() >= 8000,
+          'stitches=%d seam=%d' % (pat_f.stitch_count(), meta_f['seam_violations']))
+
+    from dst_ai.cli import mcp_server as MCP
+    names = {t['name'] for t in MCP.tools_list()}
+    check('خادم MCP يعرض أدوات couture و optimize_design',
+          'couture' in names and 'optimize_design' in names, str(sorted(names)))
+
+
 def main():
     test_couture_karakou()
     test_couture_kabyle_modern_and_traditional()
+    test_couture_caftan_and_fergani_and_mcp()
     test_trim_optimizer_and_hotspots()
     test_brain_routing()
     ok = sum(1 for _, c in results if c)
