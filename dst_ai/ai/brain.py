@@ -225,6 +225,7 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
     if u['mode'] == 'garment':
         from dst_ai.design import garments
         nt_low = dz.norm(text)
+        want_new = any(w in nt_low for w in K.NEW_WORDS)
         if u['garment'] == 'kabyle' and any(w in nt_low for w in ('عصر', 'modern', 'moderne', '40000', '40k')):
             from dst_ai.design import couture as CT
             st = 'modern' if any(w in nt_low for w in ('عصر', 'modern', 'moderne')) else 'traditional'
@@ -232,6 +233,14 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
             u['seed'] = meta['seed']
             summary = 'تصميم كوتور قبائلي (%s) جديد كلياً — مقاس 42، 0 غرزة في هامش الخياطة' % ('عصري V' if st == 'modern' else 'تقليدي كثيف')
             name = 'kabyle_%s_%d' % (st, meta['seed'])
+        elif want_new and u['garment'] in ('caftan', 'fergani', 'blouza', 'chedda'):
+            from dst_ai.design import couture as CT
+            fn_map = {'caftan': CT.caftan_front_new, 'fergani': CT.fergani_bodice_new,
+                      'blouza': CT.blouza_yoke_new, 'chedda': CT.chedda_front_new}
+            pat, meta = fn_map[u['garment']](size=42, seed=seed)
+            u['seed'] = meta['seed']
+            summary = 'تصميم كوتور %s جديد كلياً — مقاس 42، 0 تداخل و0 في هامش الخياطة' % garments.G[u['garment']]['ar']
+            name = '%s_new_%d' % (u['garment'], meta['seed'])
         else:
             if lib is None and garments.G[u['garment']]['pieces'][u['piece'] or next(iter(garments.G[u['garment']]['pieces']))]['how'] in ('library', 'classic'):
                 raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')

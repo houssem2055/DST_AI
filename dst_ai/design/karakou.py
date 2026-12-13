@@ -173,7 +173,7 @@ def understand(text):
         if not kind and len(t) > 3 and t[0] in 'bwل':
             kind, _ = dz._lookup(t[1:], KIND_LOOKUP)
         if kind:
-            nxt_lot = (i + 1 < len(toks) and toks[i + 1] in LOT_WORDS)
+            nxt_lot = (i + 1 < len(toks) and toks[i + 1] in (dz.norm('بزاف'), 'bzaf'))
             if negate:
                 req['weights'][kind] = 0
             elif lot_pending or nxt_lot:

@@ -546,3 +546,274 @@ def fergani_bodice_new(size=42, seed=None, color='#c9a227', accent='#f0d000'):
     meta = {'seed': sd, 'engine': 'couture_fergani', 'size': size, 'W': x1 - x0, 'H': y1 - y0,
             'motifs': placed, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
     return pat, meta
+
+
+# ============================================================================
+# 5) كم الكاراكو العاصمي الجديد (فصالة شبه منحرف — سوارة معصم + هرم زخرفي صاعد)
+# ============================================================================
+def karakou_sleeve_new(size=42, seed=None, color='#c9a227', accent='#f0d000'):
+    """كم كاراكو عاصمي جديد كلياً على فصالة trapezoid_sleeve، 0 تداخل و0 في هامش الخياطة."""
+    sd = seed if seed is not None else random.randrange(10 ** 6)
+    rng = random.Random(sd)
+    gp = PM.build('trapezoid_sleeve', size, garment='karakou')
+    safe = gp.safe
+    safe_in = safe.buffer(-1.8, join_style=2)
+    bx0, by0, bx1, by1 = safe_in.bounds
+
+    left_segs = []
+    center_segs = []
+    occupied = Polygon()
+
+    def try_place(segs, col=color, pad=1.5, center=False):
+        nonlocal occupied
+        valid = []
+        for s in segs:
+            arr = np.asarray(s, float)
+            if len(arr) < 2 or not all(safe_in.contains(Point(p)) for p in arr):
+                return False
+            valid.append(arr)
+        if not valid:
+            return False
+        fp = _segs_footprint(valid, pad=pad)
+        if not occupied.is_empty and fp.intersects(occupied):
+            return False
+        target = center_segs if center else left_segs
+        for arr in valid:
+            target.append((col, arr))
+        occupied = unary_union([occupied, _segs_footprint(valid, pad=0.9)])
+        return True
+
+    # سوارة المعصم المتصلة أسفل الكم (خط ذهبي مزدوج)
+    y_cuff = by0 + 10.0
+    w_cuff = min(abs(bx0), abs(bx1)) - 22.0
+    # عرض المعصم عند y_cuff أضيق من أعلى الكم (شبه منحرف) — نأخذ تقاطع الخط مع safe_in
+    for yy, ww, col in [(y_cuff, 3.4, color), (y_cuff + 8.5, 1.6, accent)]:
+        line = LineString([(-w_cuff, yy), (w_cuff, yy)]).intersection(safe_in)
+        for part in _merge_lines(line):
+            segs = GEN.satin(np.asarray(part.coords, float), lambda t, w=ww: w, density=0.38)
+            for s in segs:
+                arr = np.asarray(s, float)
+                if len(arr) >= 2 and all(safe.contains(Point(p)) for p in arr):
+                    center_segs.append((col, arr))
+            occupied = unary_union([occupied, _segs_footprint(segs, pad=0.9)])
+
+    # هرم زخرفي صاعد من منتصف المعصم نحو منتصف الذراع
+    placed = 0
+    for dy, rad, npet in [(34.0, 15.0, 7), (76.0, 13.5, 6), (114.0, 11.5, 6)]:
+        if try_place(GEN.rot(GEN.flower(rad, npet, rng, layers=2), 0, 0.0, y_cuff + dy), accent, pad=1.8, center=True):
+            placed += 1
+    if try_place(GEN.rot(GEN.tulip(12.0, rng), 0.0, 0.0, y_cuff + 148.0), accent, pad=1.6, center=True):
+        placed += 1
+
+    # زخارف متناظرة يمين ويسار السوارة والهرم الصاعد
+    for dx, dy, rad, ang in [(36.0, 32.0, 12.5, 0.4), (70.0, 28.0, 10.5, -0.3), (32.0, 72.0, 11.5, -0.5), (26.0, 108.0, 10.0, 0.5)]:
+        if try_place(GEN.rot(GEN.boteh(rad, side=1), ang, -dx, y_cuff + dy), color, pad=1.6):
+            placed += 1
+    for dx, dy, rad, npet in [(54.0, 56.0, 11.0, 6), (88.0, 34.0, 10.5, 6), (48.0, 96.0, 10.0, 6)]:
+        if try_place(GEN.rot(GEN.flower(rad, npet, rng, layers=2), 0.0, -dx, y_cuff + dy), accent, pad=1.6):
+            placed += 1
+    for dx, dy, ang in [(24.0, 52.0, 2.2), (66.0, 78.0, 1.4), (42.0, 126.0, 1.8), (82.0, 58.0, 2.5)]:
+        if try_place(GEN.rot(GEN.leaf(15.0, 5.2, bend=0.2), ang, -dx, y_cuff + dy), color, pad=1.4):
+            placed += 1
+    for dx, dy, rad in [(56.0, 16.0, 2.0), (26.0, 16.0, 2.0), (86.0, 16.0, 2.0)]:
+        if try_place(GEN.rot(GEN.dot(rad), 0.0, -dx, y_cuff + dy), accent, pad=1.4):
+            placed += 1
+
+    all_segs = list(center_segs) + list(left_segs) + [(col, np.column_stack([-arr[:, 0], arr[:, 1]])) for col, arr in left_segs]
+    pat = _sew_ordered_segments(all_segs, (color, accent))
+    pts = [(c[1], c[2]) for c in pat.cmds if c[0] == 'S']
+    x0, y0, x1, y1 = pat.bounds()
+    meta = {'seed': sd, 'engine': 'couture_karakou_sleeve', 'size': size, 'W': x1 - x0, 'H': y1 - y0,
+            'motifs': placed, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
+    return pat, meta
+
+
+# ============================================================================
+# 6) ظهر الكاراكو العاصمي الجديد (مع خيار فتحة السحاب zipper=True/False)
+# ============================================================================
+def karakou_back_new(size=42, seed=None, zipper=False, color='#c9a227', accent='#f0d000'):
+    """ظهر كاراكو عاصمي جديد كلياً على فصالة back_panel، يدعم فتحة السحاب الخلفية (20 مم)."""
+    sd = seed if seed is not None else random.randrange(10 ** 6)
+    rng = random.Random(sd)
+    gp = PM.build('back_panel', size, garment='karakou', zipper=zipper)
+    safe = gp.safe
+    safe_in = safe.buffer(-1.8, join_style=2)
+    neck_forb = [g for name, g in gp.forbidden if 'الرقبة' in name][0]
+    bx0, by0, bx1, by1 = safe_in.bounds
+
+    left_segs = []
+    center_segs = []
+    occupied = Polygon()
+
+    def try_place(segs, col=color, pad=1.6, center=False):
+        nonlocal occupied
+        valid = []
+        for s in segs:
+            arr = np.asarray(s, float)
+            if len(arr) < 2 or not all(safe_in.contains(Point(p)) for p in arr):
+                return False
+            valid.append(arr)
+        if not valid:
+            return False
+        fp = _segs_footprint(valid, pad=pad)
+        if not occupied.is_empty and fp.intersects(occupied):
+            return False
+        target = center_segs if center else left_segs
+        for arr in valid:
+            target.append((col, arr))
+        occupied = unary_union([occupied, _segs_footprint(valid, pad=0.9)])
+        return True
+
+    # قوس ياقة الظهر العلوية
+    for dist, ww, col in [(4.5, 3.4, color), (11.5, 1.8, accent)]:
+        ring = LineString(neck_forb.buffer(dist).exterior.coords).intersection(safe_in)
+        for part in _merge_lines(ring):
+            if part.length < 15.0:
+                continue
+            segs = GEN.satin(np.asarray(part.coords, float), lambda t, w=ww: w, density=0.38)
+            for s in segs:
+                arr = np.asarray(s, float)
+                if len(arr) >= 2 and all(safe.contains(Point(p)) for p in arr):
+                    center_segs.append((col, arr))
+            occupied = unary_union([occupied, _segs_footprint(segs, pad=0.9)])
+
+    placed = 0
+    if not zipper:
+        # ميدالية ظهر مركزية كبرى
+        for cy, rad, npet in [(-115.0, 19.0, 8), (-165.0, 16.0, 7), (-212.0, 13.5, 6), (-252.0, 11.0, 6)]:
+            if try_place(GEN.rot(GEN.flower(rad, npet, rng, layers=2), 0, 0.0, cy), accent, pad=1.8, center=True):
+                placed += 1
+
+    # أجنحة الظهر المتناظرة (تعمل سواء بوجود سحاب في الوسط أو بدونه!)
+    for rx, ry, rad, npet in [(-48, -108, 14.0, 6), (-86, -138, 13.5, 6), (-50, -172, 14.5, 7),
+                              (-84, -206, 13.0, 6), (-46, -242, 12.5, 6), (-98, -72, 12.0, 6)]:
+        if try_place(GEN.rot(GEN.flower(rad, npet, rng, layers=2), 0, rx, ry), accent, pad=1.8):
+            placed += 1
+    for bx, by, rad, ang in [(-118, -110, 13.5, 0.4), (-114, -172, 13.5, -0.4), (-84, -246, 12.5, 0.6), (-48, -68, 11.5, -0.5)]:
+        if try_place(GEN.rot(GEN.boteh(rad, side=1), ang, bx, by), color, pad=1.6):
+            placed += 1
+    for sx, sy, rad in [(-78, -96, 8.5), (-110, -214, 9.0), (-78, -174, 8.5)]:
+        if try_place(GEN.rot(GEN.spiral(rad, 1.4, 1.6, 0.7, 1), 0.2, sx, sy), color, pad=1.5):
+            placed += 1
+
+    all_segs = list(center_segs) + list(left_segs) + [(col, np.column_stack([-arr[:, 0], arr[:, 1]])) for col, arr in left_segs]
+    pat = _sew_ordered_segments(all_segs, (color, accent))
+    pts = [(c[1], c[2]) for c in pat.cmds if c[0] == 'S']
+    x0, y0, x1, y1 = pat.bounds()
+    meta = {'seed': sd, 'engine': 'couture_karakou_back', 'size': size, 'zipper': zipper,
+            'W': x1 - x0, 'H': y1 - y0, 'motifs': placed, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
+    return pat, meta
+
+
+# ============================================================================
+# 7) صدرية البلوزة الوهرانية (ورود ناعمة + لؤلؤ وترتر بألوان حريرية فخمة)
+# ============================================================================
+def blouza_yoke_new(size=42, seed=None, color='#d9dce0', accent='#ec4899', gold='#d4af37'):
+    """صدرية بلوزة وهرانية جديدة كلياً (رقبة دائرية مزينة بباقات الورود واللؤلؤ)، 0 تداخل و0 في الهامش."""
+    sd = seed if seed is not None else random.randrange(10 ** 6)
+    rng = random.Random(sd)
+    gp = PM.build('round_neck', size, garment='blouza', open_front=False)
+    safe = gp.safe
+    safe_in = safe.buffer(-1.8, join_style=2)
+    neck_forb = [g for name, g in gp.forbidden if 'الرقبة' in name][0]
+
+    left_segs = []
+    center_segs = []
+    occupied = Polygon()
+
+    def try_place(segs, col=color, pad=1.5, center=False):
+        nonlocal occupied
+        valid = []
+        for s in segs:
+            arr = np.asarray(s, float)
+            if len(arr) < 2 or not all(safe_in.contains(Point(p)) for p in arr):
+                return False
+            valid.append(arr)
+        if not valid:
+            return False
+        fp = _segs_footprint(valid, pad=pad)
+        if not occupied.is_empty and fp.intersects(occupied):
+            return False
+        target = center_segs if center else left_segs
+        for arr in valid:
+            target.append((col, arr))
+        occupied = unary_union([occupied, _segs_footprint(valid, pad=0.9)])
+        return True
+
+    # شريط ياقة البلوزة الدائري المزدوج (فضي + ذهبي ناعم)
+    for dist, ww, col in [(4.0, 2.8, color), (10.0, 1.5, gold)]:
+        ring = LineString(neck_forb.buffer(dist).exterior.coords).intersection(safe_in)
+        for part in _merge_lines(ring):
+            if part.length < 15.0:
+                continue
+            segs = GEN.satin(np.asarray(part.coords, float), lambda t, w=ww: w, density=0.40)
+            for s in segs:
+                arr = np.asarray(s, float)
+                if len(arr) >= 2 and all(safe.contains(Point(p)) for p in arr):
+                    center_segs.append((col, arr))
+            occupied = unary_union([occupied, _segs_footprint(segs, pad=0.9)])
+
+    # باقات الورود الوهرانية على قوس الصدر
+    ny_bot = neck_forb.bounds[1]
+    placed = 0
+    if try_place(GEN.rot(GEN.flower(16.0, 7, rng, layers=2), 0, 0.0, ny_bot - 34.0), accent, pad=1.8, center=True):
+        placed += 1
+    if try_place(GEN.rot(GEN.tulip(12.0, rng), math.pi, 0.0, ny_bot - 66.0), gold, pad=1.6, center=True):
+        placed += 1
+
+    # ورود وأوراق ولؤلؤ متناظر حول الصدر
+    for rx, ry, rad, npet, col in [
+        (-42, ny_bot - 28, 13.5, 6, accent), (-82, ny_bot - 6, 13.0, 6, accent),
+        (-112, ny_bot + 32, 12.0, 6, accent), (-124, ny_bot + 78, 11.5, 6, accent),
+        (-36, ny_bot - 60, 10.5, 5, gold), (-74, ny_bot - 42, 11.0, 6, color),
+    ]:
+        if try_place(GEN.rot(GEN.flower(rad, npet, rng, layers=2), 0, rx, ry), col, pad=1.6):
+            placed += 1
+    # حبات اللؤلؤ والترتر الموزعة برقة
+    for px, py in [(-22, ny_bot - 50), (-60, ny_bot - 24), (-98, ny_bot + 10), (-118, ny_bot + 54), (-56, ny_bot - 56), (-92, ny_bot - 26)]:
+        if try_place(GEN.rot(GEN.dot(2.4), 0, px, py), color, pad=1.5):
+            placed += 1
+
+    all_segs = list(center_segs) + list(left_segs) + [(col, np.column_stack([-arr[:, 0], arr[:, 1]])) for col, arr in left_segs]
+    pat = _sew_ordered_segments(all_segs, (color, gold, accent))
+    pts = [(c[1], c[2]) for c in pat.cmds if c[0] == 'S']
+    x0, y0, x1, y1 = pat.bounds()
+    meta = {'seed': sd, 'engine': 'couture_blouza', 'size': size, 'W': x1 - x0, 'H': y1 - y0,
+            'motifs': placed, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
+    return pat, meta
+
+
+# ============================================================================
+# 8) واجهة قفطان الشدة التلمسانية (مجبود ذهبي أندلسي كثيف + لؤلؤ)
+# ============================================================================
+def chedda_front_new(size=42, seed=None, color='#d4af37', accent='#f8f8f0'):
+    """واجهة قفطان الشدة التلمسانية بمجبود ذهبي كثيف ولؤلؤ أبيض، 0 تداخل و0 في هامش الخياطة."""
+    pat, meta = caftan_front_new(size=size, seed=seed, density='dense', color=color, accent=accent)
+    meta['engine'] = 'couture_chedda'
+    return pat, meta
+
+
+# ============================================================================
+# 9) طقم سترة كاراكو جديد كلياً ومتكامل (واجهة + كمين + ظهر بنفس الـ Seed)
+# ============================================================================
+def couture_full_karakou_set(size=42, seed=None, out_dir=None, density='normal', zipper=False):
+    """يولّد طقم سترة كاراكو جديد كلياً (واجهة مفتوحة + كم أيسر + كم أيمن + ظهر) بلا تداخل و0 في الهامش."""
+    import os
+    sd = seed if seed is not None else random.randrange(10 ** 6)
+    pieces = []
+    for pname, fn in [
+        ('front_jacket', lambda: karakou_jacket_new(size=size, seed=sd, density=density)),
+        ('sleeve_L', lambda: karakou_sleeve_new(size=size, seed=sd)),
+        ('sleeve_R', lambda: karakou_sleeve_new(size=size, seed=sd)),
+        ('back', lambda: karakou_back_new(size=size, seed=sd, zipper=zipper)),
+    ]:
+        pat, meta = fn()
+        info = {'piece': pname, 'pattern': pat, 'stitches': pat.stitch_count(),
+                'seam_violations': meta['seam_violations'], 'meta': meta}
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+            p_dst = os.path.join(out_dir, 'karakou_%s_%d.dst' % (pname, size))
+            eng.write_dst(pat, p_dst, label=('krk_' + pname)[:16])
+            info['path'] = p_dst
+        pieces.append(info)
+    return {'garment': 'karakou', 'size': size, 'seed': sd, 'pieces': pieces}

@@ -232,11 +232,23 @@ def t_couture(a):
     if kind == 'karakou':
         pat, meta = CT.karakou_jacket_new(size=size, seed=seed, density=density)
         fab = 'velvet'
+    elif kind == 'karakou_sleeve':
+        pat, meta = CT.karakou_sleeve_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'karakou_back':
+        pat, meta = CT.karakou_back_new(size=size, seed=seed, zipper=bool(a.get('zipper')))
+        fab = 'velvet'
     elif kind == 'caftan':
         pat, meta = CT.caftan_front_new(size=size, seed=seed, density=density)
         fab = 'velvet'
     elif kind == 'fergani':
         pat, meta = CT.fergani_bodice_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'blouza':
+        pat, meta = CT.blouza_yoke_new(size=size, seed=seed)
+        fab = 'light'
+    elif kind == 'chedda':
+        pat, meta = CT.chedda_front_new(size=size, seed=seed)
         fab = 'velvet'
     elif kind == 'kabyle_modern':
         pat, meta = CT.kabyle_bodice_rich(size=size, seed=seed, style='modern')
@@ -285,10 +297,10 @@ TOOLS = {
                        {'part': {'type': 'string'}, 'search': {'type': 'string'}, 'limit': {'type': 'integer'}}, []),
     'preview': (t_preview, 'PNG preview of an embroidery file.', {'file': {'type': 'string'}, 'preview': _PV}, ['file']),
     'check_design': (t_check, 'Machine-safety check + judge score of an existing embroidery file.', {'file': {'type': 'string'}, 'fabric': _F, 'metallic': {'type': 'boolean'}}, ['file']),
-    'couture': (t_couture, 'Generate a 100% brand-new collision-free Algerian couture piece (karakou, caftan, fergani, kabyle_traditional, kabyle_modern) with 0 seam violations.',
-                {'kind': {'type': 'string', 'enum': ['karakou', 'caftan', 'fergani', 'kabyle_traditional', 'kabyle_modern']},
+    'couture': (t_couture, 'Generate a 100% brand-new collision-free Algerian couture piece (karakou, karakou_sleeve, karakou_back, caftan, fergani, blouza, chedda, kabyle_traditional, kabyle_modern) with 0 seam violations.',
+                {'kind': {'type': 'string', 'enum': ['karakou', 'karakou_sleeve', 'karakou_back', 'caftan', 'fergani', 'blouza', 'chedda', 'kabyle_traditional', 'kabyle_modern']},
                  'size': {'type': 'integer'}, 'density': {'type': 'string', 'enum': ['normal', 'dense']},
-                 'seed': {'type': 'integer'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['kind']),
+                 'zipper': {'type': 'boolean'}, 'seed': {'type': 'integer'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['kind']),
     'optimize_design': (t_optimize, 'Reorder stitch paths to reduce trims/jumps and check needle-break density hotspots.',
                         {'file': {'type': 'string'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['file']),
 }

@@ -100,10 +100,45 @@ def test_couture_caftan_and_fergani_and_mcp():
           'couture' in names and 'optimize_design' in names, str(sorted(names)))
 
 
+def test_couture_sleeve_back_blouza_chedda_and_set():
+    pat_s, meta_s = CT.karakou_sleeve_new(size=42, seed=5)
+    check('كوتور كم كاراكو (شبه منحرف): 0 هامش خياطة وسليم للماكينة',
+          meta_s['seam_violations'] == 0 and R.check(pat_s, fabric='velvet')['ok'] and pat_s.stitch_count() >= 5000,
+          'stitches=%d seam=%d' % (pat_s.stitch_count(), meta_s['seam_violations']))
+
+    pat_b, meta_b = CT.karakou_back_new(size=42, seed=5, zipper=True)
+    # التحقق من أن فراغ السحاب الخلفي (-9..+9 مم) فارغ من الغرز
+    zip_hits = sum(1 for c in pat_b.cmds if c[0] == 'S' and abs(c[1]) < 9.0)
+    check('كوتور ظهر كاراكو مع فراغ سحاب 20 مم: 0 في الهامش و0 في السحاب',
+          meta_b['seam_violations'] == 0 and zip_hits == 0 and R.check(pat_b, fabric='velvet')['ok'],
+          'stitches=%d zip_hits=%d' % (pat_b.stitch_count(), zip_hits))
+
+    pat_bl, meta_bl = CT.blouza_yoke_new(size=42, seed=5)
+    check('كوتور صدرية بلوزة وهرانية: 0 هامش خياطة وسليم للماكينة',
+          meta_bl['seam_violations'] == 0 and R.check(pat_bl, fabric='light')['ok'] and pat_bl.stitch_count() >= 6000,
+          'stitches=%d seam=%d' % (pat_bl.stitch_count(), meta_bl['seam_violations']))
+
+    pat_ch, meta_ch = CT.chedda_front_new(size=42, seed=5)
+    check('كوتور واجهة شدة تلمسانية: 0 هامش خياطة وسليم للماكينة',
+          meta_ch['seam_violations'] == 0 and R.check(pat_ch, fabric='velvet')['ok'] and pat_ch.stitch_count() >= 10000,
+          'stitches=%d seam=%d' % (pat_ch.stitch_count(), meta_ch['seam_violations']))
+
+    fset = CT.couture_full_karakou_set(size=42, seed=9, out_dir=os.path.join(TMP, 'full_krk'), zipper=True)
+    check('طقم سترة كاراكو جديد كلياً (4 قطع): 0 هامش خياطة في كل القطع',
+          len(fset['pieces']) == 4 and all(p['seam_violations'] == 0 and os.path.exists(p['path']) for p in fset['pieces']),
+          str([(p['piece'], p['stitches']) for p in fset['pieces']]))
+
+    pat_r, sum_r, _, _ = brain.make('بلوزة وهرانية جديد كلياً', lib=None, seed=5, use_llm=False)
+    check('brain.make يوجّه «بلوزة وهرانية جديد كلياً» لمحرّك الكوتور بدون تحميل المكتبة',
+          pat_r is not None and pat_r.stitch_count() >= 6000,
+          'stitches=%d' % (pat_r.stitch_count() if pat_r else 0))
+
+
 def main():
     test_couture_karakou()
     test_couture_kabyle_modern_and_traditional()
     test_couture_caftan_and_fergani_and_mcp()
+    test_couture_sleeve_back_blouza_chedda_and_set()
     test_trim_optimizer_and_hotspots()
     test_brain_routing()
     ok = sum(1 for _, c in results if c)

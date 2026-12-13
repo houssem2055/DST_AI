@@ -302,11 +302,23 @@ def cmd_couture(a):
     if a.kind == 'karakou':
         pat, meta = CT.karakou_jacket_new(size=a.size, seed=a.seed, density=a.density)
         fab = 'velvet'
+    elif a.kind == 'karakou_sleeve':
+        pat, meta = CT.karakou_sleeve_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'karakou_back':
+        pat, meta = CT.karakou_back_new(size=a.size, seed=a.seed, zipper=a.zipper)
+        fab = 'velvet'
     elif a.kind == 'caftan':
         pat, meta = CT.caftan_front_new(size=a.size, seed=a.seed, density=a.density)
         fab = 'velvet'
     elif a.kind == 'fergani':
         pat, meta = CT.fergani_bodice_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'blouza':
+        pat, meta = CT.blouza_yoke_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind == 'chedda':
+        pat, meta = CT.chedda_front_new(size=a.size, seed=a.seed)
         fab = 'velvet'
     elif a.kind == 'kabyle_modern':
         pat, meta = CT.kabyle_bodice_rich(size=a.size, seed=a.seed, style='modern')
@@ -438,10 +450,11 @@ def main():
     cp.set_defaults(fn=cmd_compat)
     ix = sub.add_parser('index', help='إعادة فهرسة المكتبة')
     ix.set_defaults(fn=cmd_index)
-    ct = sub.add_parser('couture', help='تصميم كوتور جزائري جديد كلياً (كاراكو / قفطان / فرقاني / قبائلي تقليدي / قبائلي عصري)')
-    ct.add_argument('kind', choices=['karakou', 'caftan', 'fergani', 'kabyle_traditional', 'kabyle_modern'])
+    ct = sub.add_parser('couture', help='تصميم كوتور جزائري جديد كلياً (كاراكو/كم/ظهر/قفطان/فرقاني/بلوزة/شدة/قبائلي)')
+    ct.add_argument('kind', choices=['karakou', 'karakou_sleeve', 'karakou_back', 'caftan', 'fergani', 'blouza', 'chedda', 'kabyle_traditional', 'kabyle_modern'])
     ct.add_argument('--size', type=int, default=42, help='المقاس النسائي 36–54')
     ct.add_argument('--density', default='normal', choices=['normal', 'dense'])
+    ct.add_argument('--zipper', action='store_true', help='ترك فراغ سحاب 20 مم في ظهر الكاراكو')
     ct.add_argument('--seed', type=int)
     ct.add_argument('--optimize-trims', action='store_true')
     ct.add_argument('-o', '--output', required=True)
