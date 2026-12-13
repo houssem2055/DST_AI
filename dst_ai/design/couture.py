@@ -80,9 +80,22 @@ def _sew_ordered_segments(all_segs, color_order, travel_max=4.0):
 # ============================================================================
 # 1) سترة كاراكو عاصمي جديدة كلياً (مفتوحة من الأمام — 0 تداخل — 0 هامش خياطة)
 # ============================================================================
+def _auto_seed(kind, seed):
+    if seed is not None:
+        return seed
+    try:
+        from dst_ai.ai import self_improve as SI
+        learned = SI.best_seed(kind)
+        if learned is not None:
+            return learned
+    except Exception:
+        pass
+    return random.randrange(10 ** 6)
+
+
 def karakou_jacket_new(size=42, seed=None, density='normal', color='#c9a227', accent='#f0d000'):
     """يعيد (Pattern, meta). density: 'normal' (~14k غرزة) أو 'dense' (~26k غرزة)."""
-    sd = seed if seed is not None else random.randrange(10 ** 6)
+    sd = _auto_seed('karakou', seed)
     rng = random.Random(sd)
     gp = PM.build('v_neck', size, garment='karakou', open_front=True, darts=False)
     safe = gp.safe

@@ -356,6 +356,15 @@ def cmd_optimize(a):
     return 0
 
 
+def cmd_self_improve(a):
+    """تشغيل دورات التعلّم الذاتي المستمر (10,000 دورة افتراضياً) لتطوير الأداء وتعلّم أفضل البذور تلقائياً."""
+    from dst_ai.ai import self_improve as SI
+    res = SI.run_cycles(cycles=a.cycles, couture_probes=a.probes, seed=a.seed)
+    out({'ok': True, 'total_cycles': res['total_cycles'], 'last_run': res['last_run'],
+         'champions': {k: v[0] for k, v in res['champions'].items() if v}})
+    return 0
+
+
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -464,6 +473,11 @@ def main():
     op.add_argument('file')
     op.add_argument('-o', '--output')
     op.set_defaults(fn=cmd_optimize)
+    si = sub.add_parser('self-improve', help='تعلّم ذاتي وتحسين تلقائي مستمر للذكاء الاصطناعي (10,000 دورة)')
+    si.add_argument('--cycles', type=int, default=10000)
+    si.add_argument('--probes', type=int, default=18)
+    si.add_argument('--seed', type=int, default=2026)
+    si.set_defaults(fn=cmd_self_improve)
     a = p.parse_args()
     f = getattr(a, 'file', None)
     if f and not os.path.exists(f):

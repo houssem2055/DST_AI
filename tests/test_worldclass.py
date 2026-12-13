@@ -133,6 +133,16 @@ def test_couture_sleeve_back_blouza_chedda_and_set():
           pat_r is not None and pat_r.stitch_count() >= 6000,
           'stitches=%d' % (pat_r.stitch_count() if pat_r else 0))
 
+    from dst_ai.ai import self_improve as SI
+    st = SI.run_cycles(cycles=200, couture_probes=2, seed=99)
+    check('محرّك التعلّم الذاتي (self_improve) يحفظ البذور الأبطال تلقائياً',
+          st['last_run']['cycles'] == 200 and len(st['champions']) >= 1,
+          'total_cycles=%d champions=%d' % (st['total_cycles'], len(st['champions'])))
+
+    from dst_ai.ui import app as UI_APP
+    check('الواجهة الرسومية (app.py) تحتوي شاشة الكوتور والتعلّم الذاتي',
+          hasattr(UI_APP, 'CoutureScreen') and any(k == 'couture' for k, _, _ in UI_APP.NAV))
+
 
 def main():
     test_couture_karakou()

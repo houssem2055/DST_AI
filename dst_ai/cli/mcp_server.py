@@ -278,6 +278,14 @@ def t_optimize(a):
             'density_hotspots': hot, 'precision': PRECISION.get(path)}, opt
 
 
+def t_self_improve(a):
+    """Run autonomous self-improvement cycles (default 10000) so the AI learns best seeds and motifs automatically."""
+    from dst_ai.ai import self_improve as SI
+    res = SI.run_cycles(cycles=int(a.get('cycles', 10000)), couture_probes=int(a.get('probes', 18)))
+    return {'ok': True, 'total_cycles': res['total_cycles'], 'last_run': res['last_run'],
+            'champions': {k: v[0]['seed'] for k, v in res['champions'].items() if v}}, None
+
+
 FABRIC_ENUM = ['woven', 'velvet', 'knit', 'light', 'heavy', 'towel']
 _F = {'type': 'string', 'enum': FABRIC_ENUM}
 _PV = {'type': 'boolean', 'description': 'attach PNG image (costs tokens); default: path only'}
@@ -303,6 +311,8 @@ TOOLS = {
                  'zipper': {'type': 'boolean'}, 'seed': {'type': 'integer'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['kind']),
     'optimize_design': (t_optimize, 'Reorder stitch paths to reduce trims/jumps and check needle-break density hotspots.',
                         {'file': {'type': 'string'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['file']),
+    'self_improve': (t_self_improve, 'Run N autonomous self-improvement cycles (default 10000) to learn better couture seeds and motif priors.',
+                     {'cycles': {'type': 'integer'}, 'probes': {'type': 'integer'}}, []),
 }
 
 
