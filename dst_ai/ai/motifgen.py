@@ -65,7 +65,29 @@ def tokenize(pieces, kind, size_mm):
     return toks
 
 
-def detokenize(toks):
+def clean_pieces(pieces, min_step=0.25):
+    """تنظيف الغرز المكررة والمجهرية (< min_step مم) مع الحفاظ على نقطة البداية والنهاية."""
+    out = []
+    for c, pts in pieces:
+        p = np.asarray(pts, float)
+        if len(p) < 2:
+            continue
+        keep = [p[0]]
+        for q in p[1:-1]:
+            if math.hypot(q[0] - keep[-1][0], q[1] - keep[-1][1]) >= min_step:
+                keep.append(q)
+        if math.hypot(p[-1][0] - keep[-1][0], p[-1][1] - keep[-1][1]) >= 1e-4:
+            keep.append(p[-1])
+        if len(keep) >= 2:
+            out.append((c, np.asarray(keep, float)))
+    return out
+
+
+_DELTA_XY = np.stack([(np.arange(N_DELTA) // SIDE - R) * UNIT,
+                      (np.arange(N_DELTA) % SIDE - R) * UNIT], axis=1).astype(np.float32)
+
+
+def detokenize(toks, clean=False):
     """رموز → [(color_index, Nx2 mm)]."""
     pieces, cur, pts, color, jump = [], np.zeros(2), [], 0, False
     for t in toks:
@@ -96,7 +118,7 @@ def detokenize(toks):
             pts.append(cur.copy())
     if len(pts) > 1:
         pieces.append((color, np.array(pts)))
-    return pieces
+    return clean_pieces(pieces) if clean else pieces
 
 
 def augment(pieces, rng):
@@ -131,8 +153,9 @@ class MotifModel:
         self.d = self.w['wte'].shape[1]
         self.head = np.ascontiguousarray(self.w['wte'].T)
 
-    def sample(self, prompt, n=4, temperature=0.9, top_k=40, max_new=2000, rng=None):
-        """يولّد n تسلسلات معاً (دفعة واحدة) مع ذاكرة K/V."""
+    def sample(self, prompt, n=4, temperature=0.9, top_k=40, top_p=0.92, max_new=2000, rng=None,
+               safe_zone=None, origin=(0.0, 0.0)):
+        """يولّد n تسلسلات معاً (دفعة واحدة) مع ذاكرة K/V + حماية القفزات المتتالية + قيد الفصالة (safe_zone)."""
         rng = rng or np.random.default_rng()
         w, H, d = self.w, self.n_head, self.d
         hd = d // H
@@ -142,6 +165,9 @@ class MotifModel:
         V = np.zeros((L, n, H, T, hd), np.float32)
         seqs = [list(prompt) for _ in range(n)]
         done = np.zeros(n, bool)
+        cur_xy = np.tile(np.asarray(origin, np.float32), (n, 1))
+        prev_tok = np.full(n, -1, np.int32)
+        zone_fn = getattr(safe_zone, 'contains_points', safe_zone) if safe_zone is not None else None
         pos = 0
         feed = np.array([prompt] * n)                 # (n, t)
         while pos < T:
@@ -170,17 +196,41 @@ class MotifModel:
             logits = x @ self.head / max(temperature, 1e-3)
             logits[:, BOS] = logits[:, PAD] = -1e9
             logits[:, KIND0:] = -1e9
+            # منع تكرار JUMP مرتين متتاليتين (قفزات فارغة)
+            for i in range(n):
+                if prev_tok[i] == JUMP:
+                    logits[i, JUMP] = -1e9
+                if zone_fn is not None and not done[i]:
+                    inside = zone_fn(cur_xy[i] + _DELTA_XY)
+                    if inside.any():
+                        logits[i, :N_DELTA] = np.where(inside, logits[i, :N_DELTA], -1e9)
+                    else:
+                        logits[i, :N_DELTA] = -1e9
+                        logits[i, EOS] = 0.0
             pos += t
             if top_k:
                 kth = np.partition(logits, -top_k, axis=-1)[:, -top_k][:, None]
                 logits = np.where(logits < kth, -1e9, logits)
             pr = np.exp(logits - logits.max(-1, keepdims=True))
             pr /= pr.sum(-1, keepdims=True)
+            if top_p and 0.0 < top_p < 1.0:
+                for i in range(n):
+                    order = np.argsort(pr[i])[::-1]
+                    csum = np.cumsum(pr[i, order])
+                    cut = int(np.searchsorted(csum, top_p)) + 1
+                    pr[i, order[cut:]] = 0.0
+                    s = pr[i].sum()
+                    if s > 0:
+                        pr[i] /= s
             nxt = np.array([rng.choice(VOCAB, p=pr[i]) for i in range(n)])
             for i in range(n):
                 if not done[i]:
-                    seqs[i].append(int(nxt[i]))
-                    done[i] = nxt[i] == EOS
+                    tok = int(nxt[i])
+                    seqs[i].append(tok)
+                    prev_tok[i] = tok
+                    if tok < N_DELTA:
+                        cur_xy[i] += _DELTA_XY[tok]
+                    done[i] = tok == EOS
             if done.all():
                 break
             feed = nxt[:, None]
@@ -271,11 +321,12 @@ def _as_motif(pcs, kind, score):
             'clean': True, 'fill': 0.5, 'cx': 0.0, 'cy': 0.0, 'generated': True, 'score': round(score)}
 
 
-def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.75, fresh=False):
+def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.75, fresh=False,
+             safe_zone=None, origin=(0.0, 0.0)):
     """زخرفة جديدة بصيغة زخارف المكتبة: من البنك (فوري) أو من النموذج (بطيء على المعالج). None إن لم يتوفر."""
     rng = np.random.default_rng(seed)
     bank = _load_bank().get(kind) or []
-    if bank and not fresh:
+    if bank and not fresh and safe_zone is None:
         fit = [m for m in bank if 0.6 * size_mm <= max(m['w'], m['h']) <= 1.6 * size_mm] or bank
         m = fit[int(rng.integers(len(fit)))]
         return dict(m, pieces=[(c, p.copy()) for c, p in m['pieces']])
@@ -285,8 +336,8 @@ def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.75, fresh=
     prompt = [BOS, KIND0 + KINDS.index(kind), size_token(size_mm)]
     best = None
     from dst_ai.ai import motif_judge as MJ
-    for toks in model.sample(prompt, n=n, temperature=temperature, rng=rng):
-        pcs = detokenize(toks)
+    for toks in model.sample(prompt, n=n, temperature=temperature, rng=rng, safe_zone=safe_zone, origin=origin):
+        pcs = detokenize(toks, clean=True)
         sc, _ = score_motif(pcs, size_mm)
         if sc >= 60 and not MJ.acceptable(pcs, kind):
             sc = 0                                   # صالحة للماكينة لكن شكلها غريب عن زخارفك

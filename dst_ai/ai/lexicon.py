@@ -6,19 +6,19 @@
 """
 
 SHAPES = {
-    'circle': ['دويرة', 'دوارة', 'دايرة', 'دايره', 'cercle', 'rond', 'ronde', 'círculo', 'circulo', 'daire', 'kreis', 'cerchio', 'tondo'],
-    'oval': ['ovale', 'óvalo', 'ovalo', 'oval', 'oval'],
-    'square': ['مربعة', 'carré', 'carre', 'cuadrado', 'kare', 'quadrat', 'quadrato'],
+    'circle': ['دويرة', 'دوارة', 'دايرة', 'دايره', 'dwira', 'cercle', 'rond', 'ronde', 'círculo', 'circulo', 'daire', 'kreis', 'cerchio', 'tondo'],
+    'oval': ['ovale', 'óvalo', 'ovalo', 'oval'],
+    'square': ['مربعة', 'mrab3', 'mraba3', 'carré', 'carre', 'cuadrado', 'kare', 'quadrat', 'quadrato'],
     'rectangle': ['rectangle', 'rectángulo', 'rectangulo', 'dikdörtgen', 'dikdortgen', 'rechteck', 'rettangolo'],
-    'triangle': ['مثلوث', 'triángulo', 'triangulo', 'üçgen', 'ucgen', 'dreieck', 'triangolo'],
-    'star': ['نجيمة', 'نجمات', 'étoile', 'etoile', 'étoiles', 'etoiles', 'estrella', 'estrellas', 'yıldız', 'yildiz', 'stern', 'sterne', 'stella'],
-    'heart': ['قليب', 'قلوبة', 'cœur', 'coeur', 'coeurs', 'corazón', 'corazon', 'kalp', 'herz', 'cuore'],
+    'triangle': ['مثلوث', 'mtelt', 'mtalt', 'triángulo', 'triangulo', 'üçgen', 'ucgen', 'dreieck', 'triangolo'],
+    'star': ['نجيمة', 'نجمات', 'nejma', 'najma', 'étoile', 'etoile', 'étoiles', 'etoiles', 'estrella', 'estrellas', 'yıldız', 'yildiz', 'stern', 'sterne', 'stella'],
+    'heart': ['قليب', 'قلوبة', '9alb', 'qalb', 'galb', 'cœur', 'coeur', 'coeurs', 'corazón', 'corazon', 'kalp', 'herz', 'cuore'],
     'hexagon': ['hexagone', 'hexágono', 'hexagono', 'altıgen', 'altigen', 'sechseck', 'esagono'],
     'pentagon': ['pentagone', 'pentágono', 'beşgen', 'besgen', 'fünfeck', 'pentagono'],
     'octagon': ['octogone', 'octágono', 'sekizgen', 'achteck', 'ottagono'],
-    'diamond': ['losange', 'diamant', 'rombo', 'baklava', 'raute'],
-    'flower': ['نوارة', 'نوار', 'نوارات', 'وريدة', 'زهرات', 'fleur', 'fleurs', 'flor', 'flores', 'çiçek', 'cicek', 'blume', 'blumen', 'fiore', 'fiori'],
-    'crescent': ['هلالة', 'croissant', 'lune', 'media luna', 'hilal', 'halbmond', 'mezzaluna'],
+    'diamond': ['لوزة', 'لوزه', 'louza', 'losange', 'diamant', 'rombo', 'baklava', 'raute'],
+    'flower': ['نوارة', 'نوار', 'نوارات', 'وريدة', 'زهرات', 'nwara', 'nouara', 'fleur', 'fleurs', 'flor', 'flores', 'çiçek', 'cicek', 'blume', 'blumen', 'fiore', 'fiori'],
+    'crescent': ['هلالة', 'hlal', 'hilal', 'cresent', 'croisant', 'croissant', 'lune', 'media luna', 'halbmond', 'mezzaluna'],
     'cross': ['croix', 'cruz', 'artı', 'kreuz', 'croce'],
     'arrow': ['flèche', 'fleche', 'flecha', 'ok işareti', 'pfeil', 'freccia'],
     'drop': ['goutte', 'gota', 'damla', 'tropfen', 'goccia'],
@@ -26,21 +26,21 @@ SHAPES = {
 }
 
 COLORS = {
-    'red': ['حمر', 'حمرا', 'حمراء', 'rouge', 'rojo', 'roja', 'kırmızı', 'kirmizi', 'rot', 'rosso'],
-    'blue': ['زرق', 'زرقا', 'bleu', 'bleue', 'azul', 'mavi', 'blau', 'blu'],
-    'green': ['خضر', 'خضرا', 'vert', 'verte', 'verde', 'yeşil', 'yesil', 'grün', 'grun'],
-    'yellow': ['صفر', 'صفرا', 'jaune', 'amarillo', 'amarilla', 'sarı', 'sari', 'gelb', 'giallo'],
-    'black': ['كحل', 'كحلة', 'اكحل', 'كحلا', 'noir', 'noire', 'negro', 'negra', 'siyah', 'schwarz', 'nero'],
-    'white': ['بيض', 'بيضا', 'blanc', 'blanche', 'blanco', 'blanca', 'beyaz', 'weiß', 'weiss', 'bianco'],
+    'red': ['حمر', 'حمرا', 'حمراء', '7mar', 'ahmar', 'rouge', 'rojo', 'roja', 'kırmızı', 'kirmizi', 'rot', 'rosso'],
+    'blue': ['زرق', 'زرقا', 'zra9', 'zrag', 'azra9', 'bleu', 'bleue', 'azul', 'mavi', 'blau', 'blu'],
+    'green': ['خضر', 'خضرا', 'khdar', 'khder', 'vert', 'verte', 'verde', 'yeşil', 'yesil', 'grün', 'grun'],
+    'yellow': ['صفر', 'صفرا', 'sfar', 'jaune', 'amarillo', 'amarilla', 'sarı', 'sari', 'gelb', 'giallo'],
+    'black': ['كحل', 'كحلة', 'اكحل', 'كحلا', 'k7al', 'ka7l', 'noir', 'noire', 'negro', 'negra', 'siyah', 'schwarz', 'nero'],
+    'white': ['بيض', 'بيضا', 'byad', 'byed', 'abyad', 'blanc', 'blanche', 'blanco', 'blanca', 'beyaz', 'weiß', 'weiss', 'bianco'],
     'orange': ['ليموني', 'naranja', 'turuncu', 'arancione'],
-    'purple': ['مورو', 'violet', 'violette', 'morado', 'mor', 'lila', 'viola'],
-    'pink': ['روز', 'rose', 'rosa', 'pembe'],
-    'gold': ['ذهبية', 'دهبي', 'doré', 'dore', 'dorée', 'dorado', 'altın', 'altin', 'golden', 'oro'],
-    'silver': ['فضية', 'argent', 'argenté', 'argente', 'plata', 'plateado', 'gümüş', 'gumus', 'silber', 'argento'],
+    'purple': ['مورو', 'موڤ', 'mauve', 'mouro', 'violet', 'violette', 'morado', 'mor', 'lila', 'viola'],
+    'pink': ['روز', 'بمبي', 'بمبى', 'rose', 'rosa', 'pembe'],
+    'gold': ['ذهبية', 'دهبي', 'دهبية', 'dhabi', 'dahbi', 'doré', 'dore', 'dorée', 'dorado', 'altın', 'altin', 'golden', 'oro'],
+    'silver': ['فضية', 'fedi', 'feddi', 'argent', 'argenté', 'argente', 'plata', 'plateado', 'gümüş', 'gumus', 'silber', 'argento'],
     'brown': ['قهوي', 'قهوائي', 'قهواجي', 'marron', 'marrón', 'kahverengi', 'kahve', 'braun', 'marrone'],
     'gray': ['رصاصي', 'gris', 'gri', 'grau', 'grigio'],
     'sky': ['bleu ciel', 'celeste', 'gök mavisi', 'hellblau', 'azzurro'],
-    'navy': ['bleu marine', 'marine', 'azul marino', 'lacivert', 'dunkelblau'],
+    'navy': ['بلو مارين', 'bleu marine', 'blu navy', 'marine', 'azul marino', 'lacivert', 'dunkelblau'],
     'turquoise': ['turquoise', 'turquesa', 'turkuaz', 'türkis', 'turchese'],
     'beige': ['beige', 'bej'],
 }
@@ -48,21 +48,21 @@ COLORS = {
 FILL = ['معمر', 'معمّر', 'عامر', 'plein', 'pleine', 'rempli', 'remplie', 'lleno', 'relleno', 'dolu', 'gefüllt', 'pieno']
 HOLLOW = ['فارغ', 'خاوي', 'خاوية', 'vide', 'vacío', 'vacio', 'boş', 'bos', 'leer', 'vuoto']
 OUTLINE = ['كادر', 'contour', 'bordure', 'cadre', 'borde', 'contorno', 'kenar', 'çerçeve', 'rand', 'umriss', 'bordo']
-TEXT = ['كتبلي', 'اكتبلي', 'كتب', 'ktb', 'écrire', 'ecrire', 'écris', 'texte', 'mot', 'nom', 'prénom', 'escribe', 'escribir',
-        'texto', 'palabra', 'nombre', 'yaz', 'yazı', 'yazi', 'isim', 'schreib', 'schreibe', 'wort', 'scrivi', 'testo', 'nome']
-IN_PREP = ['جوا', 'جوة', 'لداخل', 'فالوسط', 'فوسط', 'dans', 'dedans', 'intérieur', 'interieur', 'dentro', 'içinde', 'icinde', 'innen', 'drin']
+TEXT = ['كتبلي', 'اكتبلي', 'اكتبي', 'كتب', 'ktb', 'ktebli', 'ekteb', 'écrire', 'ecrire', 'écris', 'texte', 'mot', 'nom', 'prénom', 'escribe', 'escribir',
+        'texto', 'palabra', 'nombre', 'yaz', 'yazı', 'yazi', 'isim', 'schreib', 'schreibe', 'wort', 'scrivi', 'testo', 'nome', 'parola']
+IN_PREP = ['جوا', 'جوة', 'جوه', 'لداخل', 'فالوسط', 'فوسط', 'dakhel', 'dans', 'dedans', 'intérieur', 'interieur', 'dentro', 'içinde', 'icinde', 'innen', 'drin']
 IN_PRON = ['فيها', 'فيه', 'فوسطها', 'فوسطو', 'جواها', 'contenant', 'avec dedans', 'que contiene', 'contiene']
 BESIDE = ['حدا', 'حدى', 'قدام', 'جنب', 'côté', 'cote', 'junto', 'al lado', 'yanında', 'yaninda', 'neben', 'accanto']
 ABOVE = ['فوقو', 'الفوق', 'dessus', 'au-dessus', 'encima', 'arriba', 'üstünde', 'ustunde', 'oben', 'über', 'sopra']
-BELOW = ['تحتو', 'التحت', 'sous', 'dessous', 'en dessous', 'debajo', 'abajo', 'altında', 'altinda', 'unten', 'unter', 'sotto']
+BELOW = ['تحتو', 'التحت', 'ta7to', 'tahto', 'sous', 'dessous', 'en dessous', 'debajo', 'abajo', 'altında', 'altinda', 'altına', 'altina', 'unten', 'unter', 'darunter', 'sotto']
 SMALL = ['صغيور', 'صغيرة', 'petit', 'petite', 'pequeño', 'pequeno', 'küçük', 'kucuk', 'klein', 'piccolo']
 MEDIUM = ['moyen', 'moyenne', 'mediano', 'orta', 'mittel', 'medio']
 LARGE = ['كبيرة', 'كبير بزاف', 'grand', 'grande', 'büyük', 'buyuk', 'groß', 'gross']
 UNITS_CM = ['سونتي', 'صونتي', 'سنتيم', 'centimètre', 'centimetre', 'centímetro', 'santim', 'santimetre', 'zentimeter', 'centimetro']
 NUMBERS = {
-    1: ['un', 'une', 'uno', 'bir', 'eins'], 2: ['زوج', 'جوج', 'deux', 'iki', 'zwei', 'due'],
-    3: ['تلاتة', 'ثلاثا', 'trois', 'üç', 'uc', 'drei', 'tre'], 4: ['ربعة', 'quatre', 'cuatro', 'dört', 'dort', 'vier', 'quattro'],
-    5: ['خمسة', 'cinq', 'cinco', 'beş', 'fünf', 'cinque'], 6: ['ستة', 'six', 'seis', 'altı', 'sechs', 'sei'],
+    1: ['un', 'une', 'uno', 'bir', 'eins'], 2: ['زوج', 'جوج', 'zouj', 'deux', 'iki', 'zwei', 'due'],
+    3: ['تلاتة', 'ثلاثا', 'tlata', 'trois', 'üç', 'uc', 'drei', 'tre'], 4: ['ربعة', 'rab3a', 'quatre', 'cuatro', 'dört', 'dort', 'vier', 'quattro'],
+    5: ['خمسة', 'khamsa', 'cinq', 'cinco', 'beş', 'fünf', 'cinque'], 6: ['ستة', 'six', 'seis', 'altı', 'sechs', 'sei'],
     7: ['sept', 'siete', 'yedi', 'sieben', 'sette'], 8: ['huit', 'ocho', 'sekiz', 'acht', 'otto'],
 }
 POINTS = ['branches', 'pointes', 'puntas', 'köşeli', 'kollu', 'zacken', 'punte']
@@ -101,7 +101,9 @@ COLORS_EXTRA = {
     'brown': ['brauner', 'braune', 'braunen'],
 }
 # لغات يأتي فيها اللون بعد الاسم (مثل العربية): فرنسي، إسباني، إيطالي
-POST_NOUN_COLORS = ['rouge', 'rouges', 'bleu', 'bleue', 'bleus', 'bleues', 'vert', 'verte', 'verts', 'vertes', 'jaune', 'jaunes',
+POST_NOUN_COLORS = ['byad', 'byed', 'fedi', 'feddi', 'khdar', 'khder', '7mar', 'ahmar', 'k7al', 'ka7l', 'zra9', 'zrag', 'dhabi', 'dahbi', 'mauve', 'mouro',
+                    'bleu marine', 'blu navy', 'azul marino',
+                    'rouge', 'rouges', 'bleu', 'bleue', 'bleus', 'bleues', 'vert', 'verte', 'verts', 'vertes', 'jaune', 'jaunes',
                     'noir', 'noire', 'noirs', 'noires', 'blanc', 'blanche', 'blancs', 'blanches', 'violet', 'violette', 'rose',
                     'doré', 'dore', 'dorée', 'dorés', 'dorées', 'argenté', 'argente', 'argentée', 'marron', 'gris', 'beige', 'turquoise',
                     'rojo', 'roja', 'rojos', 'rojas', 'azul', 'azules', 'verde', 'verdes', 'amarillo', 'amarilla', 'negro', 'negra',

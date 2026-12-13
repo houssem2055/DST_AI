@@ -100,7 +100,15 @@ def cmd_design(a):
     lib = None
     if not a.simple:
         u = brain.understand(a.text, use_llm=not a.no_llm)
-        if u and u['mode'] in ('karakou', 'garment'):
+        need_lib = False
+        if u and u['mode'] == 'karakou':
+            need_lib = u['req'].get('engine') not in ('new', 'classic')
+        elif u and u['mode'] == 'garment':
+            from dst_ai.design import garments as _G
+            _g = _G.G[u['garment']]
+            _pk = u['piece'] or next(iter(_g['pieces']))
+            need_lib = _g['pieces'][_pk].get('how') in ('library', 'classic')
+        if need_lib:
             lib = L.Library(lib_root(a)).build()
     text = a.text
     pat, summary, name, info = brain.make(text, lib, a.seed, font=a.font, density=a.density, fabric=a.fabric,
@@ -288,6 +296,48 @@ def cmd_index(a):
     return 0
 
 
+def cmd_couture(a):
+    """تصميم كوتور جزائري جديد كلياً 100% (بلا تداخل، 0 غرزة في هامش الخياطة 12 مم)."""
+    from dst_ai.design import couture as CT
+    if a.kind == 'karakou':
+        pat, meta = CT.karakou_jacket_new(size=a.size, seed=a.seed, density=a.density)
+        fab = 'velvet'
+    elif a.kind == 'kabyle_modern':
+        pat, meta = CT.kabyle_bodice_rich(size=a.size, seed=a.seed, style='modern')
+        fab = 'velvet'
+    else:
+        pat, meta = CT.kabyle_bodice_rich(size=a.size, seed=a.seed, style='traditional')
+        fab = 'woven'
+    if a.optimize_trims:
+        pat = R.optimize_trims(pat)
+    chk = verify(pat, fabric=fab)
+    hot = R.density_hotspots(pat)
+    path = save(pat, a.output)
+    res = {'ok': True, 'mode': 'couture', 'kind': a.kind, 'meta': meta, 'file': path,
+           'precision': PRECISION.get(path), 'check': chk, 'density_hotspots': hot, **stats(pat)}
+    if a.png:
+        png(pat, a.png)
+        res['preview'] = os.path.abspath(a.png)
+    out(res)
+    return 0
+
+
+def cmd_optimize(a):
+    """تحسين ملف تطريز موجود: تقليل القصّات بأقرب جار + إصلاح الغرز + كشف بؤر التكدّس."""
+    from dst_ai.ui.app import pattern_from_dst
+    pat = pattern_from_dst(a.file)
+    before = R.check(pat)['stats']
+    opt = R.optimize_trims(pat)
+    fixed = R.autofix(opt)
+    after = R.check(opt)['stats']
+    hot = R.density_hotspots(opt)
+    dst_out = a.output or (os.path.splitext(a.file)[0] + '_opt.dst')
+    path = save(opt, dst_out)
+    out({'ok': True, 'file': path, 'before': before, 'after': after, 'autofixed': fixed,
+         'density_hotspots': hot, 'precision': PRECISION.get(path)})
+    return 0
+
+
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -382,6 +432,19 @@ def main():
     cp.set_defaults(fn=cmd_compat)
     ix = sub.add_parser('index', help='إعادة فهرسة المكتبة')
     ix.set_defaults(fn=cmd_index)
+    ct = sub.add_parser('couture', help='تصميم كوتور جزائري جديد كلياً (كاراكو مفتوح / قبائلي تقليدي 40k / قبائلي عصري)')
+    ct.add_argument('kind', choices=['karakou', 'kabyle_traditional', 'kabyle_modern'])
+    ct.add_argument('--size', type=int, default=42, help='المقاس النسائي 36–54')
+    ct.add_argument('--density', default='normal', choices=['normal', 'dense'])
+    ct.add_argument('--seed', type=int)
+    ct.add_argument('--optimize-trims', action='store_true')
+    ct.add_argument('-o', '--output', required=True)
+    ct.add_argument('--png')
+    ct.set_defaults(fn=cmd_couture)
+    op = sub.add_parser('optimize', help='تحسين مسار الغرز وتقليل القصّات في ملف DST موجود')
+    op.add_argument('file')
+    op.add_argument('-o', '--output')
+    op.set_defaults(fn=cmd_optimize)
     a = p.parse_args()
     f = getattr(a, 'file', None)
     if f and not os.path.exists(f):

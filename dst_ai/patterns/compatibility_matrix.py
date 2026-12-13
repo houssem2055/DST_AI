@@ -39,9 +39,22 @@ MATRIX = {
                ['satin', 'beading', 'sequin', 'raised_satin'], ['satin_duchesse', 'tulle', 'crepe_silk', 'light'], (0.40, 0.46)),
     'bedroun': (['chest', 'neck', 'waist', 'hem', 'shoulder', 'trousers'], ['v_neck', 'straight_placket', 'hem_curve', 'sarouel_hem'],
                 ['fetla', 'chaara', 'beading'], ['satin_duchesse', 'crepe_silk', 'velvet'], (0.40, 0.45)),
+    'melhfa_nailia': (['chest', 'sleeve', 'border', 'hem'], ['round_neck', 'straight_border', 'hem_curve'],
+                      ['fetla', 'satin', 'geometric'], ['crepe_silk', 'satin_duchesse', 'cotton_linen', 'light'], (0.38, 0.45)),
+    'melhfa_sahara': (['chest', 'border', 'hem', 'sleeve'], ['straight_border', 'hem_curve'],
+                      ['geometric', 'satin', 'triple_run'], ['cotton_linen', 'light_wool', 'light'], (0.38, 0.45)),
+    'tuareg': (['chest', 'border', 'sleeve'], ['straight_border', 'hem_curve'],
+               ['geometric', 'satin', 'triple_run'], ['cotton_linen', 'light_wool', 'light'], (0.38, 0.44)),
+    'haik': (['ajar', 'border'], ['straight_border'], ['satin', 'fetla'], ['light', 'crepe_silk', 'tulle'], (0.40, 0.48)),
+    'qachabiya': (['neck', 'front', 'sleeve', 'border'], ['straight_placket', 'straight_border'],
+                  ['satin', 'triple_run', 'sfifa'], ['wool_camel', 'light_wool'], (0.36, 0.42)),
+    'burnous': (['front', 'border', 'shoulder', 'chest'], ['straight_placket', 'straight_border'],
+                ['satin', 'triple_run', 'sfifa'], ['wool_camel', 'light_wool'], (0.36, 0.42)),
 }
 GARMENT_AR = {'karakou': 'الكاراكو', 'caftan': 'القفطان', 'fergani': 'الفرقاني', 'annabi': 'العنابية', 'kabyle': 'الجبة القبائلية',
-              'melhfa_chaouia': 'الملحفة الشاوية', 'chedda': 'الشدة التلمسانية', 'blouza': 'البلوزة الوهرانية', 'bedroun': 'البدرون'}
+              'melhfa_chaouia': 'الملحفة الشاوية', 'chedda': 'الشدة التلمسانية', 'blouza': 'البلوزة الوهرانية', 'bedroun': 'البدرون',
+              'melhfa_nailia': 'الملحفة النايلية', 'melhfa_sahara': 'الملحفة الصحراوية', 'tuareg': 'اللباس التارقي',
+              'haik': 'الحايك والعجار', 'qachabiya': 'القشابية', 'burnous': 'البرنوس'}
 # تقنيات خاصة بعائلة واحدة: وجودها في لباس آخر = خلط
 SIGNATURE = {'zigzag': 'kabyle', 'tell': 'annabi', 'geometric': 'melhfa_chaouia', 'cross': 'kabyle'}
 WORDS = {   # كلمات الطلب ← تقنية
@@ -54,8 +67,17 @@ WORDS = {   # كلمات الطلب ← تقنية
 
 
 def technique_from_text(text):
+    import re
     t = ' ' + str(text).lower() + ' '
-    return [k for k, ws in WORDS.items() if any(w in t for w in ws)]
+    toks = set(re.findall(r'[^\W_]+', t))
+    out = []
+    for k, ws in WORDS.items():
+        for w in ws:
+            wl = w.lower()
+            if (' ' in wl and wl in t) or (' ' not in wl and (wl in toks or ('بال' + wl) in toks or ('ال' + wl) in toks or ('ب' + wl) in toks)):
+                out.append(k)
+                break
+    return out
 
 
 def check(garment, piece=None, technique=None, fabric=None, size=None, width_mm=None, spacing=None):

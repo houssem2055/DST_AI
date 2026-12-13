@@ -77,10 +77,22 @@ _merge_lexicon()
 TECH_WORDS = {
     'fetla': ['فتلة', 'الفتلة', 'فتله', 'بالفتلة', 'ftla', 'fetla', 'fatla', 'fetfla', 'cordonnet'],
     'majboud': ['مجبود', 'المجبود', 'بالمجبود', 'مجبد', 'medjboud', 'majboud', 'mejboud', 'mjboud', 'madjboud'],
-    'terz': ['طرز', 'الطرز', 'طرزة', 'ساتان', 'terz', 'tarz', 'satin', 'remplissage'],
-    'geometric': ['قبائلي', 'قبائلية', 'هندسي', 'هندسية', 'بربري', 'امازيغي', 'kabyle', 'berbere', 'amazigh', 'geometrique', 'geometric'],
+    'terz': ['طرز', 'الطرز', 'بالطرز', 'طرزة', 'ساتان', 'terz', 'tarz', 'satin', 'satén', 'saten', 'remplissage'],
+    'geometric': ['قبائلي', 'قبائلية', 'هندسي', 'هندسية', 'بربري', 'امازيغي', 'kbayli', 'kabyle', 'berbere', 'amazigh',
+                  'géométrique', 'geometrique', 'geometrisch', 'geometric'],
 }
 TECH_LOOKUP = {dz.norm(w): k for k, ws in TECH_WORDS.items() for w in ws}
+FAMILY_WORDS = {
+    'gandoura': ['قندورة', 'القندورة', 'قندوره', 'القندوره', 'للقندورة', 'للقندوره', 'gandoura', 'qandoura'],
+    'robe': ['روبة', 'الروبة', 'روبه', 'الروبه', 'فستان', 'الفستان', 'robe', 'roba', 'dress', 'abito', 'vestido', 'kleid', 'elbise'],
+    'kabyle': ['قبائلية', 'القبائلية', 'قبايلية', 'kabyle'],
+    'caftan': ['قفطان', 'القفطان', 'caftan', 'kaftan'],
+    'chaoui': ['شاوية', 'الشاوية', 'ملحفة', 'chaoui', 'chaouia'],
+}
+FAMILY_LOOKUP = {dz.norm(w): k for k, ws in FAMILY_WORDS.items() for w in ws}
+LOT_WORDS = {dz.norm(w) for w in ['بزاف', 'bzaf', 'كثير', 'كتير', 'beaucoup', 'lots', 'many', 'muchas', 'muchos', 'viele', 'bol', 'molti', 'molte']}
+EXTRA_KIND_TYPOS = {dz.norm(k): v for k, v in [('araesques', 'swirl'), ('feuiles', 'leaf'), ('جوهر', 'dot'), ('لولي', 'dot'), ('نقوش', 'swirl'), ('twri9', 'swirl'), ('wra9', 'leaf')]}
+KIND_LOOKUP.update(EXTRA_KIND_TYPOS)
 # مقاس المرأة (الأوروبي/الفرنسي 34–56) ← عرض التطريز (docs/PATTERNS_AR.md، تقريبي):
 # عرض الأمامين ≈ نصف محيط الصدر + 3 سم، ناقص ≈ 7 سم هوامش. محيط الصدر ≈ 84 + 2×(المقاس − 36).
 SIZE_WORDS = {dz.norm(w) for w in ['مقاس', 'المقاس', 'بمقاس', 'قياس', 'القياس', 'ميزور', 'taille', 'size', 'talla',
@@ -105,7 +117,7 @@ def width_for_size(part, size):
 
 # «سترة كاراكو» / «كاراكو بالورود» بلا قطعة = واجهة السترة (الرقبة)، وهي القطعة الأساسية.
 # يلزم ذكر الكاراكو نفسه: «veste» وحدها قد تكون طلب اسم أو شكل على سترة عادية.
-JACKET_WORDS = {dz.norm(w) for w in ['كاراكو', 'الكاراكو', 'كراكو', 'الكراكو', 'كركو', 'karakou', 'karako', 'karaku', 'karakow', 'caraco']}
+JACKET_WORDS = {dz.norm(w) for w in ['كاراكو', 'الكاراكو', 'كراكو', 'الكراكو', 'كركو', 'karakou', 'karako', 'karaku', 'karakow', 'karkou', 'kaakou', 'caraco']}
 CLASSIC_WORDS = {dz.norm(w) for w in ['إجرائي', 'classic']}
 # تصميم جديد كلياً (generative.py): لا قالب ولا زخرفة من ملفاتك — هيكل ينمو عشوائياً وزخارف مرسومة رياضياً
 NEW_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جديد كلياً', 'جديد تماما', 'جديد تماماً', 'مبتكر', 'ابتكار', 'ابتكر',
@@ -125,9 +137,19 @@ def understand(text):
     nums = []
     skip = set()
     negate = False
+    lot_pending = False
+    base_w = {'flower': 3, 'leaf': 4, 'dot': 2, 'swirl': 1, 'cluster': 0.5}
     for i, t in enumerate(toks):
+        if i in skip:
+            continue
         if re.match(r'^\d+-', t) or re.match(r'^[a-z]+-[a-z0-9-]+$', t):
             req['only_src'] = raw[i]
+            continue
+        # عائلة اللباس (قندورة / روبة / فستان / قفطان...)
+        if t in FAMILY_LOOKUP and not req.get('family'):
+            req['family'] = FAMILY_LOOKUP[t]
+            if t in TECH_LOOKUP and req['family'] == 'kabyle':
+                req['technique'] = 'geometric'
             continue
         part, _ = dz._lookup(t, PART_LOOKUP)
         if part and req['part'] is None:
@@ -135,13 +157,26 @@ def understand(text):
             continue
         if t in NO_WORDS:
             negate = True
+            lot_pending = False
+            continue
+        if t in LOT_WORDS:
+            lot_pending = True
             continue
         kind, _ = dz._lookup(t, KIND_LOOKUP)
         if not kind and len(t) > 3 and t[0] in 'bwل':
             kind, _ = dz._lookup(t[1:], KIND_LOOKUP)
         if kind:
-            req['weights'][kind] = 0 if negate else req['weights'][kind] * 3
+            nxt_lot = (i + 1 < len(toks) and toks[i + 1] in LOT_WORDS)
+            if negate:
+                req['weights'][kind] = 0
+            elif lot_pending or nxt_lot:
+                req['weights'][kind] = base_w.get(kind, 1) * 3
+                if nxt_lot:
+                    skip.add(i + 1)
+            else:
+                req['weights'][kind] = base_w.get(kind, 1)
             negate = False
+            lot_pending = False
             continue
         if t in GUIDE_WORDS and negate:
             req['guides'] = False
@@ -152,6 +187,11 @@ def understand(text):
             continue
         if t in TECH_LOOKUP:
             req['technique'] = TECH_LOOKUP[t]
+            continue
+        bi = (t + ' ' + toks[i + 1]) if i + 1 < len(toks) else ''
+        if bi in dz.COLOR_WORDS:
+            colors.append(dz.COLOR_WORDS[bi])
+            skip.add(i + 1)
             continue
         col, _ = dz._lookup(t, dz.COLOR_WORDS)
         if col:
@@ -164,8 +204,6 @@ def understand(text):
         m = re.match(r'^t(\d{2})$', t)
         if m and 32 <= int(m.group(1)) <= 60:          # T38
             req['size'] = int(m.group(1))
-            continue
-        if i in skip:
             continue
         if re.match(r'^\d+(?:[.,]\d+)?$', t):
             v = float(t.replace(',', '.'))

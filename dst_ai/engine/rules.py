@@ -253,3 +253,77 @@ def autofix(pat):
             out.append(c)
     pat.cmds = out
     return fixed
+
+
+def density_hotspots(pat, cell_mm=2.0, max_stitches=45):
+    """كشف بؤر التكدّس (خطر انكسار الإبرة): عدد الغرز في كل خلية 2×2 مم."""
+    import collections
+    counts = collections.Counter()
+    for c in pat.cmds:
+        if c[0] == 'S':
+            counts[(int(math.floor(c[1] / cell_mm)), int(math.floor(c[2] / cell_mm)))] += 1
+    if not counts:
+        return {'hotspot_cells': 0, 'max_cell_stitches': 0, 'ok': True}
+    mx = max(counts.values())
+    hot = sum(1 for v in counts.values() if v > max_stitches)
+    return {'hotspot_cells': hot, 'max_cell_stitches': mx, 'ok': hot == 0}
+
+
+def optimize_trims(pat, travel_max=None):
+    """إعادة ترتيب المسارات المنفصلة داخل كل لون بأقرب جار (مع إمكانية عكس المسار) لتقليل القصّات والقفزات."""
+    from dst_ai.engine import embroidery_engine as eng
+    # استخراج المسارات مجمّعة حسب ترتيب الألوان
+    blocks = []  # [(color_hex, [run_points, ...])]
+    ci = 0
+    runs = []
+    cur = []
+    for c in pat.cmds:
+        k = c[0]
+        if k == 'S':
+            cur.append((c[1], c[2]))
+        else:
+            if len(cur) > 1:
+                runs.append(cur)
+            cur = [(c[1], c[2])] if k == 'J' else []
+            if k == 'C':
+                col = pat.colors[min(ci, len(pat.colors) - 1)] if pat.colors else '#000000'
+                if runs:
+                    blocks.append((col, runs))
+                runs = []
+                ci += 1
+    if len(cur) > 1:
+        runs.append(cur)
+    if runs:
+        col = pat.colors[min(ci, len(pat.colors) - 1)] if pat.colors else '#000000'
+        blocks.append((col, runs))
+    if not blocks:
+        return pat
+
+    new_pat = eng.Pattern(travel_max=travel_max or pat.travel_max, max_stitch=pat.max_stitch)
+    for col, col_runs in blocks:
+        new_pat.set_color(col)
+        pool = list(col_runs)
+        if not pool:
+            continue
+        cur_run = pool.pop(0)
+        ordered = [cur_run]
+        while pool:
+            ex, ey = cur_run[-1]
+            best_i, best_d, best_rev = 0, 1e18, False
+            for i, r in enumerate(pool):
+                d0 = (r[0][0] - ex) ** 2 + (r[0][1] - ey) ** 2
+                d1 = (r[-1][0] - ex) ** 2 + (r[-1][1] - ey) ** 2
+                if d0 < best_d:
+                    best_i, best_d, best_rev = i, d0, False
+                if d1 < best_d:
+                    best_i, best_d, best_rev = i, d1, True
+            cur_run = pool.pop(best_i)
+            if best_rev:
+                cur_run = list(reversed(cur_run))
+            ordered.append(cur_run)
+        for r in ordered:
+            new_pat.move_to(r[0][0], r[0][1])
+            for x, y in r[1:]:
+                new_pat.stitch(x, y)
+    new_pat.finish()
+    return new_pat

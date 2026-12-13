@@ -106,17 +106,24 @@ def row_bar(x0, x1, y, h):
 
 
 def row_teeth(x0, x1, y, h, up=True, pitch=None):
+    """صف أسنان متصل بقاعدة رفيعة (مضلع واحد مستمر بدلاً من مثلثات متفرقة لتقليل القصّات بـ 70%)."""
     pitch = pitch or h * 1.2
     n = max(2, int((x1 - x0) / pitch))
     pitch = (x1 - x0) / n
-    out = []
-    for i in range(n):
-        a, b = x0 + i * pitch, x0 + (i + 1) * pitch
-        if up:
-            out.append([(a, y - h / 2), (b, y - h / 2), ((a + b) / 2, y + h / 2)])
-        else:
-            out.append([(a, y + h / 2), ((a + b) / 2, y - h / 2), (b, y + h / 2)])
-    return out
+    base = min(1.2, h * 0.18)
+    if up:
+        poly = [(x0, y - h / 2)]
+        for i in range(n):
+            a, b = x0 + i * pitch, x0 + (i + 1) * pitch
+            poly += [(a, y - h / 2 + base), ((a + b) / 2, y + h / 2), (b, y - h / 2 + base)]
+        poly += [(x1, y - h / 2)]
+    else:
+        poly = [(x0, y + h / 2)]
+        for i in range(n):
+            a, b = x0 + i * pitch, x0 + (i + 1) * pitch
+            poly += [(a, y + h / 2 - base), ((a + b) / 2, y - h / 2), (b, y + h / 2 - base)]
+        poly += [(x1, y + h / 2)]
+    return [poly]
 
 
 def row_zigzag(x0, x1, y, h, t=1.6, pitch=None):
@@ -188,24 +195,38 @@ def panel_objects(W, H, style='tuareg', seed=None, rows=None):
 def build(objs, fabric='woven', density='normal'):
     from dst_ai.design import designer as dz
     spacing, stitch, pull, underlay = dz.fabric_params(fabric, density)
-    pat = eng.Pattern()
+    pat = eng.Pattern(travel_max=5.5)
     order = []
     for _, c in objs:
         if c not in order:
             order.append(c)
     for col in order:
         pat.set_color(col)
+        # تجميع المضلعات من نفس اللون وترتيبها بأقرب جار لتقليل القصّات والقفزات
+        col_groups = []
         for rings, c in objs:
             if c != col:
                 continue
             for group in _groups(rings):
                 xs = [p[0] for r in group for p in r]
                 ys = [p[1] for r in group for p in r]
-                w, h = max(xs) - min(xs), max(ys) - min(ys)
-                thin = min(w, h) < 4.5
-                ang = (90 if w > h else 0) if thin else 45 + 30 * (len(order) % 3)
-                eng.fill_rings(pat, group, angle=ang, spacing=spacing, stitch_len=7.0 if thin else stitch,
-                               underlay=False if thin else underlay, pull=pull)
+                cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+                col_groups.append((cx, cy, max(xs) - min(xs), max(ys) - min(ys), group))
+        # ترتيب جشع بأقرب جار انطلاقاً من أقصى اليسار
+        ordered = []
+        if col_groups:
+            col_groups.sort(key=lambda g: (round(g[1] / 12.0), g[0]))
+            cur = col_groups.pop(0)
+            ordered.append(cur)
+            while col_groups:
+                idx = min(range(len(col_groups)), key=lambda i: (col_groups[i][0] - cur[0]) ** 2 + (col_groups[i][1] - cur[1]) ** 2)
+                cur = col_groups.pop(idx)
+                ordered.append(cur)
+        for cx, cy, w, h, group in ordered:
+            thin = min(w, h) < 4.5
+            ang = 90 if w > 3.5 * h else ((90 if w > h else 0) if thin else 45 + 30 * (len(order) % 3))
+            eng.fill_rings(pat, group, angle=ang, spacing=spacing, stitch_len=7.0 if thin else stitch,
+                           underlay=False if thin else underlay, pull=pull)
     pat.finish()
     return pat
 
