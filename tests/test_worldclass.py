@@ -144,6 +144,37 @@ def test_couture_sleeve_back_blouza_chedda_and_set():
           hasattr(UI_APP, 'CoutureScreen') and any(k == 'couture' for k, _, _ in UI_APP.NAV))
 
 
+def test_garment_differences_3m_and_image_fidelity():
+    import numpy as np
+    from dst_ai.patterns import compatibility_matrix as CM
+    from dst_ai.design import digitize as DG
+
+    # 1. الفروق بين الألبسة وأجزاء كل نوع
+    diff = CM.compare_garments('karakou', 'kabyle')
+    check('مقارنة الفروق بين الكاراكو والقبائلي: أجزاء وتقنيات حصرية دقيقة',
+          'fouta' in diff['only_in_2_pieces'] and 'fetla' in diff['only_in_1_techniques'] and 'zigzag' in diff['only_in_2_techniques'],
+          str((diff['only_in_1_techniques'], diff['only_in_2_pieces'])))
+
+    # 2. تصميم عملاق يصل إلى 3 ملايين غرزة (3,000,000) + كتابة DST وفحص check_mega
+    pat_3m, meta_3m = CT.mega_heritage_panel(target_stitches=3_000_000, seed=42)
+    mega_chk = R.check_mega(pat_3m, max_stitches=3_000_000)
+    dst_3m = os.path.join(TMP, 'mega_3m.dst')
+    cnt_3m, _ = eng.write_dst(pat_3m, dst_3m, label='MEGA3M')
+    check('تصميم عملاق (3 ملايين غرزة): التوليد + check_mega + حفظ DST بنجاح',
+          2_500_000 <= pat_3m.stitch_count() <= 3_000_000 and mega_chk['ok'] and os.path.getsize(dst_3m) > 7_000_000,
+          'stitches=%d records=%d size_mb=%.2f' % (pat_3m.stitch_count(), cnt_3m, os.path.getsize(dst_3m) / (1024 * 1024)))
+
+    # 3. التحويل من صورة مرفوعة مع مطابقة الشكل (shape_fidelity)
+    rgb = np.full((300, 300, 3), 255, np.uint8)
+    yy, xx = np.ogrid[:300, :300]
+    star_mask = ((xx - 150) ** 2 + (yy - 150) ** 2 <= 95 ** 2) & ~((xx - 150) ** 2 + (yy - 150) ** 2 <= 35 ** 2)
+    rgb[star_mask] = [180, 20, 40]
+    pat_img, fid = DG.image_to_pattern_exact(rgb, width_mm=80.0, ncolors=1, outline=True)
+    check('التحويل من صورة مرفوعة: مطابقة عالية للشكل (shape_fidelity >= 75%%)',
+          fid['fidelity_pct'] >= 75.0 and pat_img.stitch_count() > 500,
+          str(fid))
+
+
 def main():
     test_couture_karakou()
     test_couture_kabyle_modern_and_traditional()
@@ -151,6 +182,7 @@ def main():
     test_couture_sleeve_back_blouza_chedda_and_set()
     test_trim_optimizer_and_hotspots()
     test_brain_routing()
+    test_garment_differences_3m_and_image_fidelity()
     ok = sum(1 for _, c in results if c)
     print('\n%d/%d نجحت' % (ok, len(results)))
     sys.exit(0 if ok == len(results) else 1)

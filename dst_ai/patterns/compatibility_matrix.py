@@ -125,3 +125,82 @@ def validate(garment, piece=None, technique=None, fabric=None, size=None, width_
         elif msg.startswith('كثافة'):
             fixed['spacing'] = sug
     return fixed, issues
+
+
+GARMENT_DETAILS = {
+    'karakou': {'region': 'الوسط (العاصمة)', 'cut': 'سترة مفتوحة برقبة V/مربعة + كم شبه منحرف + سروال مدور/شلقة',
+                'motifs': 'الرمانة، ورق العنب، البُطة العاصمية، التوريق', 'diff': 'تطريز متوازن ومفتوح بالفتلة أو المجبود مع فراغ 20 مم للسفية والعقاد'},
+    'caftan': {'region': 'الوسط والغرب', 'cut': 'ثوب طويل مفتوح من الأمام على طول الصدر والذيل',
+               'motifs': 'أرابيسك عثماني/مغاربي متصل على شريطَي الفتحة', 'diff': 'شريطان متناظران طويلان يمين ويسار السفية والعقاد (حتى 90 سم)'},
+    'fergani': {'region': 'الشرق (قسنطينة)', 'cut': 'قندورة قطيفة جينوا بياقة U/V وصدرية ممتدة حتى الخصر',
+                'motifs': 'الطاووس القسنطيني، الصينية، السنبلة، التاج', 'diff': 'أكثف تطريز مجبود ذهبي في الجزائر (0.34–0.38 مم) مع تجنب بنسات الصدر'},
+    'annabi': {'region': 'الشرق (عنابة)', 'cut': 'قندورة ناعمة بياقة دائرية/V مع الدلالة',
+               'motifs': 'نجوم التل، زهور متباعدة، ترصيع الخرز والترتر', 'diff': 'أخف من الفرقاني وتتميز بطرز التل واللؤلؤ والأحجار'},
+    'kabyle': {'region': 'القبائل', 'cut': 'صدرية مربعة/دائرية (تاقندورت) + أشرطة كم + فوطة + تاسفيفث',
+               'motifs': 'تيفيناغ، المعين/العين، الزيقزاق، السنبلة', 'diff': 'هندسي 100% بـ 6 ألوان زاهية متباينة (لا ورود عاصمية)'},
+    'melhfa_chaouia': {'region': 'الأوراس', 'cut': 'أشرطة أطراف طويلة + موضع الخلال (الكتف) + المحزمة',
+                       'motifs': 'معينات ومثلثات أوراسية، مشط، خطوط متكسرة', 'diff': 'هندسي أوراسي بسيط ومتباعد على قماش خفيف أو صوف خفيف'},
+    'chedda': {'region': 'الغرب (تلمسان)', 'cut': 'قفطان قصير + أكمام + فوطة + شاشية/تاج',
+                'motifs': 'أقواس أندلسية، وردة تلمسان، لؤلؤ وخرز', 'diff': 'مجبود ذهبي تلمساني كثيف مرصّع باللؤلؤ الأبيض'},
+    'blouza': {'region': 'الغرب (وهران)', 'cut': 'صدرية دائرية (Yoke) + أكمام قصيرة مروحية + حاشية',
+               'motifs': 'باقات ورود ناعمة، فراشات، خرز وترتر', 'diff': 'تطريز خفيف ولامع بالخيط الحريري والخرز (لا مجبود ثقيل)'},
+    'bedroun': {'region': 'الوسط (العاصمة)', 'cut': 'صدرية متصلة بسروال واسع في قطعة واحدة',
+                'motifs': 'خطوط نباتية عمودية وأقواس عاصمية رقيقة', 'diff': 'أخف وأطول عمودياً من الكاراكو ليتناسب مع القطعة الواحدة'},
+    'melhfa_nailia': {'region': 'الهضاب العليا', 'cut': 'صدرية وأكمام واسعة + حاشيات طويلة متوازية',
+                      'motifs': 'أغصان ناعمة وشرائط هندسية نباتية', 'diff': 'أشرطة متوازية ناعمة تلائم الطبقات الفضفاضة'},
+    'melhfa_sahara': {'region': 'الجنوب', 'cut': 'أشرطة أطراف وحواشٍ طويلة',
+                      'motifs': 'معينات وساعات رملية بألوان صحراوية دافئة', 'diff': 'خفيف ومفتوح المسافات على أقمشة خفيفة'},
+    'tuareg': {'region': 'الأهقار والطاسيلي', 'cut': 'لوحة صدر + أشرطة أطراف',
+               'motifs': 'صليب أغاديز، تيسغناس، خطوط فضية دقيقة', 'diff': 'هندسي دقيق بالفضي والأبيض على قماش نيلي'},
+    'haik': {'region': 'الوسط', 'cut': 'العجار (قطعة وجه مستطيلة رقيقة)',
+             'motifs': 'تخريم وزخارف بيضاء ناعمة جداً', 'diff': 'أخف كثافة (0.40–0.48 مم) بخيط أبيض على قماش رقيق'},
+    'qachabiya': {'region': 'الداخل والهضاب', 'cut': 'رقبة وفتحة صدر + قلنسوة + أكمام + جيوب',
+                  'motifs': 'سفية متينة وزخارف هندسية ذكورية متزنة', 'diff': 'غرز متينة (Triple Run + Satin) فوق الصوف والوبر'},
+    'burnous': {'region': 'التراب الوطني', 'cut': 'حاشية أمامية مزدوجة + قلمونة + كتف',
+                'motifs': 'سفية وضفيرة تقليدية بيضاء أو ذهبية', 'diff': 'حواشٍ طويلة متينة على الصوف الأبيض أو الأسود/البني'},
+}
+
+
+def describe_garment(garment):
+    """وصف كامل للباس: المنطقة، القطع، التقنيات، الأقمشة، الفصالة، والاختلاف الجوهري."""
+    if garment not in MATRIX:
+        return None
+    pieces, cuts, techs, fabs, (dlo, dhi) = MATRIX[garment]
+    det = GARMENT_DETAILS.get(garment, {})
+    return {
+        'garment': garment,
+        'name_ar': GARMENT_AR.get(garment, garment),
+        'region': det.get('region', ''),
+        'pieces': pieces,
+        'cuts': cuts,
+        'techniques': techs,
+        'fabrics': fabs,
+        'spacing_mm': (dlo, dhi),
+        'silhouette': det.get('cut', ''),
+        'motifs': det.get('motifs', ''),
+        'key_difference': det.get('diff', ''),
+    }
+
+
+def compare_garments(g1, g2):
+    """مقارنة دقيقة بين لباسين جزائريين: القطع الحصرية، التقنيات الحصرية، الأقمشة، والفروق."""
+    d1, d2 = describe_garment(g1), describe_garment(g2)
+    if not d1 or not d2:
+        raise CompatibilityError('لباس غير معروف في المصفوفة: %s / %s' % (g1, g2))
+    p1, p2 = set(d1['pieces']), set(d2['pieces'])
+    t1, t2 = set(d1['techniques']), set(d2['techniques'])
+    f1, f2 = set(d1['fabrics']), set(d2['fabrics'])
+    return {
+        'garment_1': d1['name_ar'],
+        'garment_2': d2['name_ar'],
+        'shared_pieces': sorted(p1 & p2),
+        'only_in_1_pieces': sorted(p1 - p2),
+        'only_in_2_pieces': sorted(p2 - p1),
+        'only_in_1_techniques': sorted(t1 - t2),
+        'only_in_2_techniques': sorted(t2 - t1),
+        'shared_fabrics': sorted(f1 & f2),
+        'spacing_1_mm': d1['spacing_mm'],
+        'spacing_2_mm': d2['spacing_mm'],
+        'difference_1': d1['key_difference'],
+        'difference_2': d2['key_difference'],
+    }

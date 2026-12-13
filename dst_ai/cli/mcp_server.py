@@ -139,13 +139,15 @@ def t_image(a):
     from dst_ai.design import digitize as DG
     from dst_ai.engine import rules as R
     rgb = DG.load_image(a['image_path'])
-    pat = DG.image_to_pattern(rgb, float(a.get('width_cm', 8)) * 10, int(a.get('colors', 0)),
-                              fabric=a.get('fabric', 'woven'), density=a.get('density', 'normal'), outline=a.get('outline', True))
+    pat, fid = DG.image_to_pattern_exact(rgb, float(a.get('width_cm', 8)) * 10, int(a.get('colors', 0)),
+                                         fabric=a.get('fabric', 'woven'), density=a.get('density', 'normal'),
+                                         outline=a.get('outline', True))
     fixed = R.autofix(pat)
     chk = R.check(pat, fabric=a.get('fabric', 'woven'))
     name = os.path.splitext(os.path.basename(a['image_path']))[0]
     path = save(pat, a.get('output_path'), name)
-    return {'ok': True, 'file': path, 'autofixed_stitches': fixed, 'check': check_dict(chk), 'precision': PRECISION.get(path), **stats(pat)}, pat
+    return {'ok': True, 'file': path, 'shape_fidelity': fid, 'autofixed_stitches': fixed,
+            'check': check_dict(chk), 'precision': PRECISION.get(path), **stats(pat)}, pat
 
 
 def t_search(a):
@@ -278,6 +280,15 @@ def t_optimize(a):
             'density_hotspots': hot, 'precision': PRECISION.get(path)}, opt
 
 
+def t_compare_garments(a):
+    """Compare two Algerian garments (parts, exclusive techniques, fabrics, differences) or describe one."""
+    from dst_ai.patterns import compatibility_matrix as CM
+    g1, g2 = a['garment1'], a.get('garment2')
+    if g2:
+        return {'ok': True, 'comparison': CM.compare_garments(g1, g2)}, None
+    return {'ok': True, 'garment': CM.describe_garment(g1)}, None
+
+
 def t_self_improve(a):
     """Run autonomous self-improvement cycles (default 10000) so the AI learns best seeds and motifs automatically."""
     from dst_ai.ai import self_improve as SI
@@ -313,6 +324,8 @@ TOOLS = {
                         {'file': {'type': 'string'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['file']),
     'self_improve': (t_self_improve, 'Run N autonomous self-improvement cycles (default 10000) to learn better couture seeds and motif priors.',
                      {'cycles': {'type': 'integer'}, 'probes': {'type': 'integer'}}, []),
+    'compare_garments': (t_compare_garments, 'Show parts, techniques, fabrics, and differences between two Algerian garments.',
+                         {'garment1': {'type': 'string'}, 'garment2': {'type': 'string'}}, ['garment1']),
 }
 
 

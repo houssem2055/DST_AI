@@ -144,10 +144,12 @@ def cmd_design(a):
 
 def cmd_image(a):
     rgb = DG.load_image(a.file)
-    pat = DG.image_to_pattern(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven', density=a.density, outline=a.outline)
+    pat, fid = DG.image_to_pattern_exact(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven',
+                                         density=a.density, outline=a.outline)
     chk = verify(pat, fabric=a.fabric or 'woven')
     path = save(pat, a.output)
-    info = {'ok': True, 'mode': 'image', 'file': path, 'check': chk, 'precision': PRECISION.get(path), **stats(pat)}
+    info = {'ok': True, 'mode': 'image', 'file': path, 'shape_fidelity': fid,
+            'check': chk, 'precision': PRECISION.get(path), **stats(pat)}
     if a.png:
         png(pat, a.png)
         info['preview'] = os.path.abspath(a.png)
@@ -356,6 +358,16 @@ def cmd_optimize(a):
     return 0
 
 
+def cmd_compare(a):
+    """مقارنة دقيقة بين لباسين جزائريين: الفروق في الأجزاء، التقنيات، الأقمشة، والكثافة."""
+    from dst_ai.patterns import compatibility_matrix as CM
+    if a.garment2:
+        out({'ok': True, 'comparison': CM.compare_garments(a.garment1, a.garment2)})
+    else:
+        out({'ok': True, 'garment': CM.describe_garment(a.garment1)})
+    return 0
+
+
 def cmd_self_improve(a):
     """تشغيل دورات التعلّم الذاتي المستمر (10,000 دورة افتراضياً) لتطوير الأداء وتعلّم أفضل البذور تلقائياً."""
     from dst_ai.ai import self_improve as SI
@@ -478,6 +490,10 @@ def main():
     si.add_argument('--probes', type=int, default=18)
     si.add_argument('--seed', type=int, default=2026)
     si.set_defaults(fn=cmd_self_improve)
+    cm_p = sub.add_parser('compare', help='مقارنة الفروق والأجزاء بين الألبسة الجزائرية (أو عرض تفاصيل لباس)')
+    cm_p.add_argument('garment1')
+    cm_p.add_argument('garment2', nargs='?')
+    cm_p.set_defaults(fn=cmd_compare)
     a = p.parse_args()
     f = getattr(a, 'file', None)
     if f and not os.path.exists(f):

@@ -830,3 +830,67 @@ def couture_full_karakou_set(size=42, seed=None, out_dir=None, density='normal',
             info['path'] = p_dst
         pieces.append(info)
     return {'garment': 'karakou', 'size': size, 'seed': sd, 'pieces': pieces}
+
+
+# ============================================================================
+# 10) تصاميم صعبة وطويلة حتى 3 ملايين غرزة (Mega Heritage Panel — 3M Stitches)
+# ============================================================================
+def mega_heritage_panel(target_stitches=100_000, cols=6, rows=8, seed=42, color='#c9a227', accent='#f0d000'):
+    """
+    مولّد التصاميم الصعبة والطويلة جداً (قابل للتوسع حتى 3,000,000 غرزة) لستائر وفساتين الزفاف والقفاطين الملكية.
+    يبني وحدة زخرفية معقدة من الورود المزدوجة والبُطات والأغصان، ثم يكررها على شبكة احترافية بسرعة فائقة.
+    """
+    target_stitches = min(3_000_000, max(10_000, int(target_stitches)))
+    rng = random.Random(seed)
+    # 1. بناء خلية واحدة غنية (~3,000–4,000 غرزة) من الورود والبُطات واللفات
+    unit_segs = []
+    for s in GEN.flower(18.0, 8, rng, layers=2):
+        unit_segs.append((accent, np.asarray(s, float)))
+    for bx, by, ang in [(-24, -18, 0.4), (24, -18, -0.4), (-24, 18, 2.6), (24, 18, -2.6)]:
+        for s in GEN.rot(GEN.boteh(12.0, side=1), ang, bx, by):
+            unit_segs.append((color, np.asarray(s, float)))
+    for lx, ly, ang in [(-28, 0, 1.57), (28, 0, -1.57), (0, -28, 0.0), (0, 28, math.pi)]:
+        for s in GEN.rot(GEN.leaf(14.0, 5.2, bend=0.18), ang, lx, ly):
+            unit_segs.append((color, np.asarray(s, float)))
+
+    unit_pts = sum(len(a) for _, a in unit_segs)
+    needed_cells = max(1, math.ceil(target_stitches / max(unit_pts, 1)))
+    if cols * rows < needed_cells:
+        side = math.ceil(math.sqrt(needed_cells))
+        cols, rows = side, math.ceil(needed_cells / side)
+
+    # 2. تجميع سريع جداً باستخدام مصفوفات الأوامر المباشرة (يدعم حتى 3,000,000 غرزة في ثوانٍ)
+    pitch_x, pitch_y = 76.0, 76.0
+    pat = eng.Pattern(travel_max=6.0)
+    cmds = []
+    pat.colors = [color, accent]
+    placed_cells = 0
+    for color_idx, target_col in enumerate((color, accent)):
+        if color_idx > 0:
+            cmds.append(('T',))
+            cmds.append(('C',))
+        col_segs = [a for c, a in unit_segs if c == target_col]
+        cnt = 0
+        for r in range(rows):
+            # مسار متعرج (Serpentine) لتقليل القفزات الطويلة بين الصفوف
+            c_iter = range(cols) if r % 2 == 0 else range(cols - 1, -1, -1)
+            for c in c_iter:
+                if cnt >= needed_cells:
+                    break
+                ox, oy = (c - (cols - 1) / 2.0) * pitch_x, (r - (rows - 1) / 2.0) * pitch_y
+                for arr in col_segs:
+                    if len(cmds) + len(arr) + 4 > target_stitches:
+                        break
+                    cmds.append(('J', float(arr[0, 0] + ox), float(arr[0, 1] + oy)))
+                    for x, y in arr:
+                        cmds.append(('S', float(x + ox), float(y + oy)))
+                cnt += 1
+            if cnt >= needed_cells:
+                break
+        placed_cells = max(placed_cells, cnt)
+    cmds.append(('E',))
+    pat.cmds = cmds
+    x0, y0, x1, y1 = pat.bounds()
+    meta = {'seed': seed, 'engine': 'mega_heritage_panel', 'cells': placed_cells, 'grid': (cols, rows),
+            'W': x1 - x0, 'H': y1 - y0, 'stitches': pat.stitch_count(), 'max_capacity': 3_000_000}
+    return pat, meta

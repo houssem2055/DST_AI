@@ -269,6 +269,24 @@ def density_hotspots(pat, cell_mm=2.0, max_stitches=45):
     return {'hotspot_cells': hot, 'max_cell_stitches': mx, 'ok': hot == 0}
 
 
+def check_mega(pat, max_stitches=3_000_000, hoop=(300, 400)):
+    """فحص التصاميم العملاقة والطويلة (حتى 3 ملايين غرزة): سعة صيغة DST + الحاجة لتقسيم الطارة."""
+    n = pat.stitch_count()
+    x0, y0, x1, y1 = pat.bounds()
+    w_mm, h_mm = round(x1 - x0, 1), round(y1 - y0, 1)
+    need_split = (w_mm > hoop[0] - 20) or (h_mm > hoop[1] - 20)
+    dst_ok = n <= 9_999_999
+    return {
+        'ok': dst_ok and n <= max_stitches,
+        'stitches': n,
+        'max_supported_stitches': max_stitches,
+        'dst_format_limit': 9_999_999,
+        'size_mm': (w_mm, h_mm),
+        'needs_multi_hoop_split': need_split,
+        'estimated_hours_800spm': round(n / 800.0 / 60.0, 2),
+    }
+
+
 def optimize_trims(pat, travel_max=None):
     """إعادة ترتيب المسارات المنفصلة داخل كل لون بأقرب جار (مع إمكانية عكس المسار) لتقليل القصّات والقفزات."""
     from dst_ai.engine import embroidery_engine as eng
