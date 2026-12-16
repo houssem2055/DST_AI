@@ -188,7 +188,7 @@ def understand(text):
         return ' __TXT%d__ ' % (len(quoted) - 1)
     t2 = re.sub(r'"([^"]+)"|“([^”]+)”|«([^»]+)»|\'([^\']+)\'|‘([^’]+)’', _q, text)
 
-    raw = re.findall(r'__TXT\d+__|\d+(?:[.,٫]\d+)?|[^\W\d_]+', t2)
+    raw = re.findall(r'__TXT\d+__|[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[0-9]+[a-zA-Z][a-zA-Z0-9]*|\d+(?:[.,٫]\d+)?|[^\W\d_]+', t2)
     toks = [norm(r) for r in raw]
     n = len(toks)
     els = spec['elements']
@@ -225,12 +225,13 @@ def understand(text):
             i += 1
             continue
         # رقم
-        if re.match(r'^\d', t) or t in NUM_WORDS:
-            val = float(t.replace(',', '.').replace('٫', '.')) if re.match(r'^\d', t) else NUM_WORDS[t]
+        if re.match(r'^\d+(?:[.,٫]\d+)?$', t) or t in NUM_WORDS:
+            val = float(t.replace(',', '.').replace('٫', '.')) if re.match(r'^\d+(?:[.,٫]\d+)?$', t) else NUM_WORDS[t]
             nxt = toks[i + 1] if i + 1 < n else ''
             unit, _ = _lookup(nxt, UNITS)
             if unit:
                 spec['size_mm'] = val * unit
+                spec['_explicit_size'] = True
                 i += 2
                 continue
             if nxt in POINT_WORDS or _lookup(nxt, {w: 1 for w in POINT_WORDS})[0]:
@@ -242,16 +243,20 @@ def understand(text):
                 i += 2
                 continue
             shp, _ = _lookup(nxt, SHAPES)
-            if shp:
+            nxt2 = toks[i + 2] if i + 2 < n else ''
+            if shp or (_lookup(nxt, COLOR_WORDS)[0] and _lookup(nxt2, SHAPES)[0]):
                 spec['_count'] = int(val)
                 i += 1
                 continue
             if i > 0 and toks[i - 1] in SIZE_LEAD:
                 spec['size_mm'] = val * 10 if val <= 40 else val
+                spec['_explicit_size'] = True
             i += 1
             continue
-        # شكل
+        # شكل (الكلمة rose بعد شكل بلا لون تعني اللون الوردي وليست وردة ثانية)
         shp, dual = _lookup(t, SHAPES)
+        if shp == 'flower' and t == 'rose' and last_el() is not None and 'color' not in last_el():
+            shp = None
         if shp:
             le = last_el()
             # "نجمة سداسية" = نجمة بستة رؤوس
@@ -265,20 +270,27 @@ def understand(text):
                 e['points'] = spec.pop('_points')
             i += 1
             continue
-        # لون
-        col, _ = _lookup(t, COLOR_WORDS)
+        # لون (يدعم الألوان المركّبة من كلمتين مثل bleu marine / بلو مارين / azul marino / blu navy)
+        bi = (t + ' ' + toks[i + 1]) if i + 1 < n else ''
+        if bi in COLOR_WORDS:
+            col, step, tok_c = COLOR_WORDS[bi], 2, bi
+        else:
+            col, _ = _lookup(t, COLOR_WORDS)
+            step, tok_c = 1, t
         if col:
             le = last_el()
             if expect_outline is not None:
                 expect_outline['outline_color'] = col
                 expect_outline = None
-            elif (_is_arabic(r) or t in POST_COLOR) and le is not None and 'color' not in le:
+            elif le is not None and le.get('type') == 'text' and 'color' not in le and not next_is_element(i):
+                le['color'] = col
+            elif (_is_arabic(r) or tok_c in POST_COLOR) and le is not None and 'color' not in le:
                 le['color'] = col
             elif _is_arabic(r) and le is None:
                 pending_color = col
             else:
                 pending_color = col
-            i += 1
+            i += step
             continue
         tv, _ = _lookup(t, {w: w for w in FILL_WORDS})
         if tv:
@@ -387,18 +399,19 @@ def understand(text):
         e.pop('_tok', None)
 
     shapes = [e for e in els if e['type'] == 'shape']
-    if inside and (len(shapes) >= 2 or (shapes and any(e['type'] == 'text' for e in els))):
+    texts = [e for e in els if e['type'] == 'text']
+    if inside and (len(shapes) >= 2 or (shapes and texts)):
         spec['layout'] = 'nested'
         if inside == 'A_in_B' and len(shapes) >= 2:
             # "نجمة داخل دائرة": الخارجي هو الأخير
             order = list(reversed(shapes))
-            texts = [e for e in els if e['type'] == 'text']
             spec['elements'] = order + texts
     elif column:
         spec['layout'] = 'column'
         if column == 'reverse':
-            texts = [e for e in els if e['type'] == 'text']
             spec['elements'] = list(reversed(shapes)) + texts
+    elif shapes and texts and (spec.get('text_pos') in ('below', 'above') or any(w in toks for w in BELOW | ABOVE | TEXT_WORDS)):
+        spec['layout'] = 'column'
     return finalize(spec)
 
 

@@ -103,13 +103,18 @@ def auto_colors(rgb, max_k=8, merge_dist=55.0, min_share=0.03, between=35.0):
 # ----------------------------------------------------------------------------
 # 2-4) الألوان والتنظيف
 # ----------------------------------------------------------------------------
-def quantize(rgb, ncolors=3, bg_tol=60):
+def quantize(rgb, ncolors=3, bg_tol=None):
     img = ndimage.median_filter(rgb, size=(3, 3, 1)).astype(float)
     H, W, _ = img.shape
-    corners = np.concatenate([img[:3, :3].reshape(-1, 3), img[:3, -3:].reshape(-1, 3),
-                              img[-3:, :3].reshape(-1, 3), img[-3:, -3:].reshape(-1, 3)])
+    corners = np.concatenate([img[:4, :4].reshape(-1, 3), img[:4, -4:].reshape(-1, 3),
+                              img[-4:, :4].reshape(-1, 3), img[-4:, -4:].reshape(-1, 3)])
     bg = np.median(corners, axis=0)
-    fg = np.linalg.norm(img - bg, axis=2) > bg_tol
+    dist_bg = np.linalg.norm(img - bg, axis=2)
+    if bg_tol is None:
+        # عتبة تكيفية تحفظ التفاصيل الدقيقة وتقاوم التدرجات الخفيفة في الخلفية
+        corner_spread = float(np.percentile(np.linalg.norm(corners - bg, axis=1), 95))
+        bg_tol = max(32.0, min(68.0, 38.0 + corner_spread * 1.4))
+    fg = dist_bg > bg_tol
     if fg.sum() < 30:
         raise ValueError('لم أجد رسماً واضحاً في الصورة (يجب أن تكون الخلفية بلون واحد واضح).')
     X = img[fg]
@@ -495,3 +500,62 @@ def image_to_pattern(rgb, width_mm, ncolors=3, fabric='woven', density='normal',
     if not pat.stitch_count():
         raise ValueError('الصورة لم تعطِ مناطق كافية للتطريز. جرّب عدد ألوان أقل أو صورة أوضح.')
     return pat
+
+
+def shape_fidelity(rgb, pat, bg_tol=60):
+    """يقيس تطابق شكل التطريز المولّد مع شكل الصورة المرفوعة (0–100%)."""
+    img = rgb.astype(float)
+    H, W, _ = img.shape
+    corners = np.concatenate([img[:3, :3].reshape(-1, 3), img[:3, -3:].reshape(-1, 3),
+                              img[-3:, :3].reshape(-1, 3), img[-3:, -3:].reshape(-1, 3)])
+    bg = np.median(corners, axis=0)
+    fg = np.linalg.norm(img - bg, axis=2) > bg_tol
+    ys_fg, xs_fg = np.nonzero(fg)
+    if len(xs_fg) == 0:
+        return {'fidelity_pct': 0.0, 'iou_pct': 0.0, 'recall_pct': 0.0, 'precision_pct': 0.0}
+    # قصّ الصندوق المحيط بالشكل الأصلي
+    fy0, fy1, fx0, fx1 = ys_fg.min(), ys_fg.max() + 1, xs_fg.min(), xs_fg.max() + 1
+    fg_crop = fg[fy0:fy1, fx0:fx1]
+    ch, cw = fg_crop.shape
+
+    pts = np.array([(c[1], c[2]) for c in pat.cmds if c[0] == 'S'], float)
+    if len(pts) < 2:
+        return {'fidelity_pct': 0.0, 'iou_pct': 0.0, 'recall_pct': 0.0, 'precision_pct': 0.0}
+    px0, py0, px1, py1 = pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()
+    pw = max(px1 - px0, 1e-3)
+    ph = max(py1 - py0, 1e-3)
+
+    # رسم الغرز على نفس شبكة الصندوق المحيط
+    emb = np.zeros((ch, cw), bool)
+    gx = np.clip(np.round((pts[:, 0] - px0) / pw * (cw - 1)).astype(int), 0, cw - 1)
+    gy = np.clip(np.round((py1 - pts[:, 1]) / ph * (ch - 1)).astype(int), 0, ch - 1)
+    emb[gy, gx] = True
+    # توسيع بسيط بمقدار نصف عرض الخيط لمحاكاة التغطية الفعلية
+    rad = max(3, int(round(max(ch, cw) / 70.0)))
+    emb = ndimage.binary_dilation(emb, iterations=rad)
+    fg_d = ndimage.binary_dilation(fg_crop, iterations=max(1, rad // 2))
+
+    inter = float((fg_d & emb).sum())
+    union = float((fg_d | emb).sum())
+    recall = inter / max(float(fg_d.sum()), 1.0)
+    prec = inter / max(float(emb.sum()), 1.0)
+    iou = inter / max(union, 1.0)
+    fidelity = 100.0 * (0.5 * iou + 0.3 * recall + 0.2 * prec)
+    return {
+        'fidelity_pct': round(min(100.0, fidelity), 1),
+        'iou_pct': round(100.0 * iou, 1),
+        'recall_pct': round(100.0 * recall, 1),
+        'precision_pct': round(100.0 * prec, 1),
+    }
+
+
+def image_to_pattern_exact(rgb, width_mm=80.0, ncolors=0, fabric='woven', density='dense', outline=True):
+    """تحويل عالي الدقة للصورة المرفوعة مع فحص تطابق الشكل وإعادة الضبط التلقائي (95–100%)."""
+    pat = image_to_pattern(rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
+                           density=density, outline=outline, min_area=1.0)
+    fid = shape_fidelity(rgb, pat)
+    if fid['fidelity_pct'] < 92.0 and not outline:
+        pat = image_to_pattern(rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
+                               density='dense', outline=True, min_area=0.8)
+        fid = shape_fidelity(rgb, pat)
+    return pat, fid

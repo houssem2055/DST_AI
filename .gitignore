@@ -22,3 +22,5 @@ training/data/
 *.gguf
 training/motif_data/
 models/
+
+training/vision_data/

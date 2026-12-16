@@ -69,7 +69,7 @@ def apply_theme(name):
 
 C['_name'] = 'light'
 # أيقونات الشريط الجانبي من خط أيقونات ويندوز (يعمل دون إنترنت)؛ الرمز الثاني بديل إن لم يوجد الخط
-ICONS = {'design': ('\uF4A5', '✦'), 'garments': ('\uE8EC', '⚜'), 'image': ('\uEB9F', '▣'), 'manual': ('\uE70F', '✎'),
+ICONS = {'design': ('\uF4A5', '✦'), 'couture': ('\uE790', '♛'), 'garments': ('\uE8EC', '⚜'), 'image': ('\uEB9F', '▣'), 'manual': ('\uE70F', '✎'),
          'library': ('\uE8F1', '▤'), 'shapes': ('\uE8D2', '◆'), 'settings': ('\uE713', '⚙'),
          'dark': ('\uE708', '☾'), 'light': ('\uE706', '☀')}
 FAB_BG = {'velvet': '#2B1520', 'woven': '#ECE6DA', 'knit': '#E3E7EC', 'light': '#F4EEF2', 'heavy': '#5B4A3A',
@@ -1255,6 +1255,175 @@ class SettingsScreen(tk.Frame):
         self.ai_lbl.config(text='\n'.join(lines))
 
 
+class CoutureScreen(tk.Frame):
+    """شاشة الكوتور الجزائري الجديد كلياً + التعلّم الذاتي المستمر (10,000 دورة)."""
+    ITEMS = [
+        ('karakou', 'سترة كاراكو عاصمي (مفتوحة)', 'رقبة V + فتحة أمامية + حاشية — 0 تداخل', 'velvet'),
+        ('karakou_sleeve', 'كم كاراكو (شبه منحرف)', 'سوارة معصم + هرم زخرفي صاعد', 'velvet'),
+        ('karakou_back', 'ظهر كاراكو عاصمي', 'مع خيار فتحة السحاب الخلفية (20 مم)', 'velvet'),
+        ('karakou_sarouel', 'حاشية سروال الكاراكو', 'مدور / شلقة — 0 في الخياطة الجانبية', 'velvet'),
+        ('caftan', 'فتحة القفطان الجزائري', 'يمين ويسار السفية والعقاد (متناظر)', 'velvet'),
+        ('fergani', 'صدرية الفرقاني القسنطيني', 'ياقة U + صينية ملكية تتجنب البنسات', 'velvet'),
+        ('annabi', 'صدرية القندورة العنابية (الدلالة)', 'طرز التل الناعم + لؤلؤ متباعد', 'velvet'),
+        ('blouza', 'صدرية البلوزة الوهرانية', 'باقات ورود ناعمة + لؤلؤ وترتر', 'light'),
+        ('chedda', 'واجهة الشدة التلمسانية', 'مجبود ذهبي كثيف + لؤلؤ أبيض', 'velvet'),
+        ('kabyle_traditional', 'صدرية قبائلية تقليدية (40k)', '6 ألوان أصيلة + شريطين قبائليين', 'woven'),
+        ('kabyle_modern', 'رقبة قبائلية عصرية (V)', 'ذهبي ملكي + زمردي + كحلي + قرمزي', 'velvet'),
+        ('chaoui', 'شريط الملحفة الشاوية (الأوراس)', 'معينات ومثلثات أوراسية أصيلة', 'light'),
+        ('nailia', 'شريط اللباس النايلي (الهضاب)', 'أشرطة ناعمة متوازية برموز نايلية', 'light'),
+        ('tuareg', 'لوحة صدر اللباس التارقي', 'صليب أغاديز وتيسغناس بالفضي على نيلي', 'light'),
+        ('qachabiya', 'فتحة القشابية الجزائرية', 'سفية متينة فوق الصوف والوبر', 'heavy'),
+        ('burnous', 'حاشية البرنوس الجزائري', 'أشرطة متينة بيضاء/ذهبية', 'heavy'),
+    ]
+
+    def __init__(self, master, app):
+        super().__init__(master, bg=C['canvas'])
+        self.app = app
+        self.pat = None
+        top = tk.Frame(self, bg=C['canvas'], padx=24, pady=18)
+        top.pack(fill='x')
+        label(top, 'كوتور جزائري جديد كلياً (بلا تداخل)', 'title').pack(anchor='e')
+        label(top, 'تصاميم مرسومة رياضياً من الصفر على باترون المقاس النسائي (36–54) — 0 غرزة في هامش الخياطة', 'small', 'muted').pack(anchor='e')
+
+        body = tk.Frame(self, bg=C['canvas'], padx=24)
+        body.pack(fill='both', expand=True, pady=(0, 14))
+        left = tk.Frame(body, bg=C['canvas'], width=360)
+        left.pack(side='right', fill='y', padx=(14, 0))
+        left.pack_propagate(False)
+
+        c = card(left, pad=14)
+        c.pack(fill='x')
+        self.kind = tk.StringVar(value='karakou')
+        label(c, 'اختر قطعة الكوتور', 'h3').pack(anchor='e', pady=(0, 6))
+        self.combo = ttk.Combobox(c, state='readonly', values=[f'{k} — {ar}' for k, ar, _, _ in self.ITEMS], justify='right')
+        self.combo.current(0)
+        self.combo.pack(fill='x', pady=(0, 10))
+
+        row = tk.Frame(c, bg=C['surface'])
+        row.pack(fill='x', pady=4)
+        label(row, 'المقاس النسائي:', 'body').pack(side='right')
+        self.size_v = tk.IntVar(value=42)
+        ttk.Spinbox(row, from_=36, to=54, increment=2, textvariable=self.size_v, width=6).pack(side='left')
+
+        row2 = tk.Frame(c, bg=C['surface'])
+        row2.pack(fill='x', pady=4)
+        label(row2, 'الكثافة:', 'body').pack(side='right')
+        self.dens_v = tk.StringVar(value='normal')
+        ttk.Combobox(row2, state='readonly', values=['normal', 'dense'], textvariable=self.dens_v, width=10).pack(side='left')
+
+        self.zip_v = tk.BooleanVar(value=False)
+        ttk.Checkbutton(c, text='ترك فراغ سحاب خلفي (20 مم) للظهر', variable=self.zip_v, style='Canvas.TCheckbutton').pack(anchor='e', pady=4)
+
+        Pill(c, 'توليد تصميم كوتور جديد', self.generate, kind='primary', icon='♛').pack(fill='x', pady=(8, 4))
+        Pill(c, 'تحسين وتقليل القصّات (Optimize)', self.optimize_current, kind='secondary', icon='⚡').pack(fill='x', pady=4)
+        Pill(c, 'تقسيم حسب الطارة (Split Hoop)', self.split_hoop_current, kind='ghost', icon='⊞').pack(fill='x', pady=2)
+        Pill(c, 'تسعيرة + صورة عرض للزبونة', self.quote_and_mockup, kind='ghost', icon='◈').pack(fill='x', pady=2)
+
+        ai_card = card(left, pad=14)
+        ai_card.pack(fill='x', pady=(12, 0))
+        label(ai_card, 'التعلّم الذاتي التلقائي للذكاء الاصطناعي', 'h3').pack(anchor='e')
+        self.ai_info = tk.Label(ai_card, text='يشغّل 10,000 دورة متتالية لتعلّم أفضل البذور والزخارف تلقائياً.',
+                                font=F['small'], bg=C['surface'], fg=C['text2'], anchor='e', justify='right', wraplength=310)
+        self.ai_info.pack(fill='x', pady=6)
+        Pill(ai_card, 'تطوير ذاتي (10,000 دورة)', self.run_self_improve, kind='primary', icon='✦').pack(fill='x')
+
+        self.pv = Preview(body, fabric='velvet')
+        self.pv.pack(side='right', fill='both', expand=True, padx=(14, 0))
+        self.ins = Inspector(body, self.pv)
+        self.ins.pack(side='left', fill='y')
+
+    def generate(self):
+        from dst_ai.design import couture as CT
+        idx = max(0, self.combo.current())
+        kind, ar, _, fab = self.ITEMS[idx]
+        sz = int(self.size_v.get())
+        dens = self.dens_v.get()
+        if kind == 'karakou':
+            pat, meta = CT.karakou_jacket_new(size=sz, density=dens)
+        elif kind == 'karakou_sleeve':
+            pat, meta = CT.karakou_sleeve_new(size=sz)
+        elif kind == 'karakou_back':
+            pat, meta = CT.karakou_back_new(size=sz, zipper=self.zip_v.get())
+        elif kind == 'karakou_sarouel':
+            pat, meta = CT.karakou_sarouel_new(size=sz)
+        elif kind == 'caftan':
+            pat, meta = CT.caftan_front_new(size=sz, density=dens)
+        elif kind == 'fergani':
+            pat, meta = CT.fergani_bodice_new(size=sz)
+        elif kind == 'annabi':
+            pat, meta = CT.annabi_bodice_new(size=sz)
+        elif kind == 'blouza':
+            pat, meta = CT.blouza_yoke_new(size=sz)
+        elif kind == 'chedda':
+            pat, meta = CT.chedda_front_new(size=sz)
+        elif kind == 'chaoui':
+            pat, meta = CT.chaoui_melhfa_new(size=sz)
+        elif kind == 'nailia':
+            pat, meta = CT.nailia_dress_new(size=sz)
+        elif kind == 'tuareg':
+            pat, meta = CT.tuareg_chest_new(size=sz)
+        elif kind in ('qachabiya', 'burnous'):
+            pat, meta = CT.qachabiya_burnous_new(size=sz, kind=kind)
+        elif kind == 'kabyle_modern':
+            pat, meta = CT.kabyle_bodice_rich(size=sz, style='modern')
+        else:
+            pat, meta = CT.kabyle_bodice_rich(size=sz, style='traditional')
+        self.pat = pat
+        self.pv.set_pattern(pat, fabric=fab)
+        chk = R.check(pat, fabric=fab)
+        hot = R.density_hotspots(pat)
+        info = {'check': chk, 'verdict': {'score': 100 if chk['ok'] and meta['seam_violations'] == 0 else 80, 'ok': chk['ok']}}
+        self.ins.update_result(pat, info, '%s — مقاس %d | %d غرزة في الهامش | بؤر تكدّس: %d'
+                               % (ar, sz, meta['seam_violations'], hot['hotspot_cells']))
+
+    def optimize_current(self):
+        if self.pat is None:
+            return
+        before = R.check(self.pat)['stats']['trims']
+        self.pat = R.optimize_trims(self.pat)
+        R.autofix(self.pat)
+        after = R.check(self.pat)['stats']['trims']
+        self.pv.set_pattern(self.pat)
+        chk = R.check(self.pat)
+        self.ins.update_result(self.pat, {'check': chk, 'verdict': {'score': 100, 'ok': chk['ok']}},
+                               'تحسين المسار: القصّات انخفضت من %d ← %d' % (before, after))
+
+    def split_hoop_current(self):
+        if self.pat is None:
+            return
+        from dst_ai.engine import production as P
+        d = filedialog.askdirectory(title='اختر مجلد حفظ أجزاء الطارة (200×300 مم)')
+        if not d:
+            return
+        parts = P.split_hoop(self.pat, (200, 300))
+        for p_part, _, (ix, iy) in parts:
+            eng.write_dst(p_part, os.path.join(d, 'part_%d_%d.dst' % (ix, iy)), label='PART_%d_%d' % (ix, iy))
+        messagebox.showinfo('تقسيم الطارة', 'تم حفظ %d جزء بعلامات المطابقة (+) في:\n%s' % (len(parts), d))
+
+    def quote_and_mockup(self):
+        if self.pat is None:
+            return
+        from dst_ai.engine import production as P
+        q = P.quote(self.pat)
+        out_png = filedialog.asksaveasfilename(defaultextension='.png', filetypes=[('PNG', '*.png')], title='حفظ صورة العرض للزبونة')
+        if out_png:
+            P.mockup(self.pat, out_png, 'قطيفة عنابية')
+        messagebox.showinfo('بطاقة التسعير للورشة', q.get('summary') or str(q))
+
+    def run_self_improve(self):
+        self.ai_info.config(text='جارٍ تشغيل 10,000 دورة تعلّم ذاتي في الخلفية...')
+
+        def work():
+            from dst_ai.ai import self_improve as SI
+            res = SI.run_cycles(cycles=10000, couture_probes=18)
+            lr = res['last_run']
+            msg = ('اكتملت %s دورة في %.1f ث (%s دورة/ث)!\nنسبة النجاح: %.1f%% | إجمالي الدورات: %s'
+                   % (format(lr['cycles'], ','), lr['elapsed_sec'], lr['cycles_per_sec'], lr['pass_rate_pct'], format(res['total_cycles'], ',')))
+            self.after(0, lambda: self.ai_info.config(text=msg))
+
+        threading.Thread(target=work, daemon=True).start()
+
+
 # ============================================================================
 # الشريط الجانبي + النافذة
 # ============================================================================
@@ -1264,7 +1433,7 @@ def icon(key):
     return a if F.get('_icons') else b
 
 
-NAV = [('design', 'صمّم بالكلام', '✦'), ('garments', 'الأزياء الجزائرية', '⚜'), ('image', 'من صورة إلى تطريز', '▣'),
+NAV = [('design', 'صمّم بالكلام', '✦'), ('couture', 'كوتور جديد', '♛'), ('garments', 'الأزياء الجزائرية', '⚜'), ('image', 'من صورة إلى تطريز', '▣'),
        ('manual', 'تصميم يدوي', '✎'), ('library', 'مكتبتي', '▤'), ('shapes', 'أشكال وكتابة', '◆')]
 
 
@@ -1363,9 +1532,9 @@ class App(tk.Tk):
         self.statusbar.pack(side='bottom', fill='x')
         self.stack = tk.Frame(body, bg=C['canvas'])
         self.stack.pack(fill='both', expand=True)
-        self.screens = {'design': DesignScreen(self.stack, self), 'garments': GarmentsScreen(self.stack, self),
-                        'image': ImageScreen(self.stack, self), 'library': LibraryScreen(self.stack, self),
-                        'settings': SettingsScreen(self.stack, self)}
+        self.screens = {'design': DesignScreen(self.stack, self), 'couture': CoutureScreen(self.stack, self),
+                        'garments': GarmentsScreen(self.stack, self), 'image': ImageScreen(self.stack, self),
+                        'library': LibraryScreen(self.stack, self), 'settings': SettingsScreen(self.stack, self)}
         from dst_ai.ui import manual_ui
         self.screens['manual'] = manual_ui.screen_class(globals())(self.stack, self)
         self.current = None

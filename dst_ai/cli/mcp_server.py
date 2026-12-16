@@ -115,7 +115,15 @@ def check_dict(chk):
 def t_design(a):
     from dst_ai.ai import brain
     u = brain.understand(a['text'], use_llm=a.get('use_local_llm', True))
-    lib = get_lib() if u and u['mode'] in ('karakou', 'garment') else None
+    need_lib = False
+    if u and u['mode'] == 'karakou':
+        need_lib = u['req'].get('engine') not in ('new', 'classic')
+    elif u and u['mode'] == 'garment':
+        from dst_ai.design import garments as _G
+        _g = _G.G[u['garment']]
+        _pk = u['piece'] or next(iter(_g['pieces']))
+        need_lib = _g['pieces'][_pk].get('how') in ('library', 'classic')
+    lib = get_lib() if need_lib else None
     pat, summary, name, info = brain.make(a['text'], lib, a.get('seed'), fabric=a.get('fabric'),
                                           guides=a.get('guides', True), use_llm=a.get('use_local_llm', True),
                                           size_cm=a.get('width_cm'), density=a.get('density', 'normal'))
@@ -131,13 +139,15 @@ def t_image(a):
     from dst_ai.design import digitize as DG
     from dst_ai.engine import rules as R
     rgb = DG.load_image(a['image_path'])
-    pat = DG.image_to_pattern(rgb, float(a.get('width_cm', 8)) * 10, int(a.get('colors', 0)),
-                              fabric=a.get('fabric', 'woven'), density=a.get('density', 'normal'), outline=a.get('outline', True))
+    pat, fid = DG.image_to_pattern_exact(rgb, float(a.get('width_cm', 8)) * 10, int(a.get('colors', 0)),
+                                         fabric=a.get('fabric', 'woven'), density=a.get('density', 'normal'),
+                                         outline=a.get('outline', True))
     fixed = R.autofix(pat)
     chk = R.check(pat, fabric=a.get('fabric', 'woven'))
     name = os.path.splitext(os.path.basename(a['image_path']))[0]
     path = save(pat, a.get('output_path'), name)
-    return {'ok': True, 'file': path, 'autofixed_stitches': fixed, 'check': check_dict(chk), 'precision': PRECISION.get(path), **stats(pat)}, pat
+    return {'ok': True, 'file': path, 'shape_fidelity': fid, 'autofixed_stitches': fixed,
+            'check': check_dict(chk), 'precision': PRECISION.get(path), **stats(pat)}, pat
 
 
 def t_search(a):
@@ -213,6 +223,98 @@ def t_fabrics(a):
             for k, v in R.FABRICS.items()}, None
 
 
+def t_couture(a):
+    """Brand-new collision-free Algerian couture design (0 seam violations, 0 overlap)."""
+    from dst_ai.design import couture as CT
+    from dst_ai.engine import rules as R
+    kind = a.get('kind', 'karakou')
+    size = int(a.get('size', 42))
+    seed = a.get('seed')
+    density = a.get('density', 'normal')
+    if kind == 'karakou':
+        pat, meta = CT.karakou_jacket_new(size=size, seed=seed, density=density)
+        fab = 'velvet'
+    elif kind == 'karakou_sleeve':
+        pat, meta = CT.karakou_sleeve_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'karakou_back':
+        pat, meta = CT.karakou_back_new(size=size, seed=seed, zipper=bool(a.get('zipper')))
+        fab = 'velvet'
+    elif kind == 'caftan':
+        pat, meta = CT.caftan_front_new(size=size, seed=seed, density=density)
+        fab = 'velvet'
+    elif kind == 'fergani':
+        pat, meta = CT.fergani_bodice_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'blouza':
+        pat, meta = CT.blouza_yoke_new(size=size, seed=seed)
+        fab = 'light'
+    elif kind == 'chedda':
+        pat, meta = CT.chedda_front_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'karakou_sarouel':
+        pat, meta = CT.karakou_sarouel_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'annabi':
+        pat, meta = CT.annabi_bodice_new(size=size, seed=seed)
+        fab = 'velvet'
+    elif kind == 'chaoui':
+        pat, meta = CT.chaoui_melhfa_new(size=size, seed=seed)
+        fab = 'light'
+    elif kind == 'nailia':
+        pat, meta = CT.nailia_dress_new(size=size, seed=seed)
+        fab = 'light'
+    elif kind == 'tuareg':
+        pat, meta = CT.tuareg_chest_new(size=size, seed=seed)
+        fab = 'light'
+    elif kind in ('qachabiya', 'burnous'):
+        pat, meta = CT.qachabiya_burnous_new(size=size, seed=seed, kind=kind)
+        fab = 'heavy'
+    elif kind == 'kabyle_modern':
+        pat, meta = CT.kabyle_bodice_rich(size=size, seed=seed, style='modern')
+        fab = 'velvet'
+    else:
+        pat, meta = CT.kabyle_bodice_rich(size=size, seed=seed, style='traditional')
+        fab = 'woven'
+    chk = R.check(pat, fabric=fab)
+    hot = R.density_hotspots(pat)
+    path = save(pat, a.get('output_path'), 'couture_%s_%d' % (kind, size))
+    return {'ok': True, 'file': path, 'kind': kind, 'meta': meta, 'check': check_dict(chk),
+            'density_hotspots': hot, 'precision': PRECISION.get(path), **stats(pat)}, pat
+
+
+def t_optimize(a):
+    """Optimize trims/jumps and detect needle-break density hotspots on an existing DST file."""
+    from dst_ai.engine import rules as R
+    pat = _load_any(a['file'])
+    before = R.check(pat)['stats']
+    opt = R.optimize_trims(pat)
+    fixed = R.autofix(opt)
+    after = R.check(opt)['stats']
+    hot = R.density_hotspots(opt)
+    dst_out = a.get('output_path') or (os.path.splitext(a['file'])[0] + '_opt.dst')
+    path = save(opt, dst_out, os.path.splitext(os.path.basename(dst_out))[0])
+    return {'ok': True, 'file': path, 'before': before, 'after': after, 'autofixed': fixed,
+            'density_hotspots': hot, 'precision': PRECISION.get(path)}, opt
+
+
+def t_compare_garments(a):
+    """Compare two Algerian garments (parts, exclusive techniques, fabrics, differences) or describe one."""
+    from dst_ai.patterns import compatibility_matrix as CM
+    g1, g2 = a['garment1'], a.get('garment2')
+    if g2:
+        return {'ok': True, 'comparison': CM.compare_garments(g1, g2)}, None
+    return {'ok': True, 'garment': CM.describe_garment(g1)}, None
+
+
+def t_self_improve(a):
+    """Run autonomous self-improvement cycles (default 10000) so the AI learns best seeds and motifs automatically."""
+    from dst_ai.ai import self_improve as SI
+    res = SI.run_cycles(cycles=int(a.get('cycles', 10000)), couture_probes=int(a.get('probes', 18)))
+    return {'ok': True, 'total_cycles': res['total_cycles'], 'last_run': res['last_run'],
+            'champions': {k: v[0]['seed'] for k, v in res['champions'].items() if v}}, None
+
+
 FABRIC_ENUM = ['woven', 'velvet', 'knit', 'light', 'heavy', 'towel']
 _F = {'type': 'string', 'enum': FABRIC_ENUM}
 _PV = {'type': 'boolean', 'description': 'attach PNG image (costs tokens); default: path only'}
@@ -232,6 +334,16 @@ TOOLS = {
                        {'part': {'type': 'string'}, 'search': {'type': 'string'}, 'limit': {'type': 'integer'}}, []),
     'preview': (t_preview, 'PNG preview of an embroidery file.', {'file': {'type': 'string'}, 'preview': _PV}, ['file']),
     'check_design': (t_check, 'Machine-safety check + judge score of an existing embroidery file.', {'file': {'type': 'string'}, 'fabric': _F, 'metallic': {'type': 'boolean'}}, ['file']),
+    'couture': (t_couture, 'Generate a 100% brand-new collision-free Algerian couture piece across all 15 national garments with 0 seam violations.',
+                {'kind': {'type': 'string', 'enum': ['karakou', 'karakou_sleeve', 'karakou_back', 'karakou_sarouel', 'caftan', 'fergani', 'annabi', 'blouza', 'chedda', 'kabyle_traditional', 'kabyle_modern', 'chaoui', 'nailia', 'tuareg', 'qachabiya', 'burnous']},
+                 'size': {'type': 'integer'}, 'density': {'type': 'string', 'enum': ['normal', 'dense']},
+                 'zipper': {'type': 'boolean'}, 'seed': {'type': 'integer'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['kind']),
+    'optimize_design': (t_optimize, 'Reorder stitch paths to reduce trims/jumps and check needle-break density hotspots.',
+                        {'file': {'type': 'string'}, 'output_path': {'type': 'string'}, 'preview': _PV}, ['file']),
+    'self_improve': (t_self_improve, 'Run N autonomous self-improvement cycles (default 10000) to learn better couture seeds and motif priors.',
+                     {'cycles': {'type': 'integer'}, 'probes': {'type': 'integer'}}, []),
+    'compare_garments': (t_compare_garments, 'Show parts, techniques, fabrics, and differences between two Algerian garments.',
+                         {'garment1': {'type': 'string'}, 'garment2': {'type': 'string'}}, ['garment1']),
 }
 
 

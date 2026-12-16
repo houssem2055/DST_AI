@@ -100,7 +100,15 @@ def cmd_design(a):
     lib = None
     if not a.simple:
         u = brain.understand(a.text, use_llm=not a.no_llm)
-        if u and u['mode'] in ('karakou', 'garment'):
+        need_lib = False
+        if u and u['mode'] == 'karakou':
+            need_lib = u['req'].get('engine') not in ('new', 'classic')
+        elif u and u['mode'] == 'garment':
+            from dst_ai.design import garments as _G
+            _g = _G.G[u['garment']]
+            _pk = u['piece'] or next(iter(_g['pieces']))
+            need_lib = _g['pieces'][_pk].get('how') in ('library', 'classic')
+        if need_lib:
             lib = L.Library(lib_root(a)).build()
     text = a.text
     pat, summary, name, info = brain.make(text, lib, a.seed, font=a.font, density=a.density, fabric=a.fabric,
@@ -136,10 +144,12 @@ def cmd_design(a):
 
 def cmd_image(a):
     rgb = DG.load_image(a.file)
-    pat = DG.image_to_pattern(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven', density=a.density, outline=a.outline)
+    pat, fid = DG.image_to_pattern_exact(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven',
+                                         density=a.density, outline=a.outline)
     chk = verify(pat, fabric=a.fabric or 'woven')
     path = save(pat, a.output)
-    info = {'ok': True, 'mode': 'image', 'file': path, 'check': chk, 'precision': PRECISION.get(path), **stats(pat)}
+    info = {'ok': True, 'mode': 'image', 'file': path, 'shape_fidelity': fid,
+            'check': chk, 'precision': PRECISION.get(path), **stats(pat)}
     if a.png:
         png(pat, a.png)
         info['preview'] = os.path.abspath(a.png)
@@ -288,6 +298,103 @@ def cmd_index(a):
     return 0
 
 
+def cmd_couture(a):
+    """تصميم كوتور جزائري جديد كلياً 100% (بلا تداخل، 0 غرزة في هامش الخياطة 12 مم)."""
+    from dst_ai.design import couture as CT
+    if a.kind == 'karakou':
+        pat, meta = CT.karakou_jacket_new(size=a.size, seed=a.seed, density=a.density)
+        fab = 'velvet'
+    elif a.kind == 'karakou_sleeve':
+        pat, meta = CT.karakou_sleeve_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'karakou_back':
+        pat, meta = CT.karakou_back_new(size=a.size, seed=a.seed, zipper=a.zipper)
+        fab = 'velvet'
+    elif a.kind == 'caftan':
+        pat, meta = CT.caftan_front_new(size=a.size, seed=a.seed, density=a.density)
+        fab = 'velvet'
+    elif a.kind == 'fergani':
+        pat, meta = CT.fergani_bodice_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'blouza':
+        pat, meta = CT.blouza_yoke_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind == 'chedda':
+        pat, meta = CT.chedda_front_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'karakou_sarouel':
+        pat, meta = CT.karakou_sarouel_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'annabi':
+        pat, meta = CT.annabi_bodice_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'chaoui':
+        pat, meta = CT.chaoui_melhfa_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind == 'nailia':
+        pat, meta = CT.nailia_dress_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind == 'tuareg':
+        pat, meta = CT.tuareg_chest_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind in ('qachabiya', 'burnous'):
+        pat, meta = CT.qachabiya_burnous_new(size=a.size, seed=a.seed, kind=a.kind)
+        fab = 'heavy'
+    elif a.kind == 'kabyle_modern':
+        pat, meta = CT.kabyle_bodice_rich(size=a.size, seed=a.seed, style='modern')
+        fab = 'velvet'
+    else:
+        pat, meta = CT.kabyle_bodice_rich(size=a.size, seed=a.seed, style='traditional')
+        fab = 'woven'
+    if a.optimize_trims:
+        pat = R.optimize_trims(pat)
+    chk = verify(pat, fabric=fab)
+    hot = R.density_hotspots(pat)
+    path = save(pat, a.output)
+    res = {'ok': True, 'mode': 'couture', 'kind': a.kind, 'meta': meta, 'file': path,
+           'precision': PRECISION.get(path), 'check': chk, 'density_hotspots': hot, **stats(pat)}
+    if a.png:
+        png(pat, a.png)
+        res['preview'] = os.path.abspath(a.png)
+    out(res)
+    return 0
+
+
+def cmd_optimize(a):
+    """تحسين ملف تطريز موجود: تقليل القصّات بأقرب جار + إصلاح الغرز + كشف بؤر التكدّس."""
+    from dst_ai.ui.app import pattern_from_dst
+    pat = pattern_from_dst(a.file)
+    before = R.check(pat)['stats']
+    opt = R.optimize_trims(pat)
+    fixed = R.autofix(opt)
+    after = R.check(opt)['stats']
+    hot = R.density_hotspots(opt)
+    dst_out = a.output or (os.path.splitext(a.file)[0] + '_opt.dst')
+    path = save(opt, dst_out)
+    out({'ok': True, 'file': path, 'before': before, 'after': after, 'autofixed': fixed,
+         'density_hotspots': hot, 'precision': PRECISION.get(path)})
+    return 0
+
+
+def cmd_compare(a):
+    """مقارنة دقيقة بين لباسين جزائريين: الفروق في الأجزاء، التقنيات، الأقمشة، والكثافة."""
+    from dst_ai.patterns import compatibility_matrix as CM
+    if a.garment2:
+        out({'ok': True, 'comparison': CM.compare_garments(a.garment1, a.garment2)})
+    else:
+        out({'ok': True, 'garment': CM.describe_garment(a.garment1)})
+    return 0
+
+
+def cmd_self_improve(a):
+    """تشغيل دورات التعلّم الذاتي المستمر (10,000 دورة افتراضياً) لتطوير الأداء وتعلّم أفضل البذور تلقائياً."""
+    from dst_ai.ai import self_improve as SI
+    res = SI.run_cycles(cycles=a.cycles, couture_probes=a.probes, seed=a.seed)
+    out({'ok': True, 'total_cycles': res['total_cycles'], 'last_run': res['last_run'],
+         'champions': {k: v[0] for k, v in res['champions'].items() if v}})
+    return 0
+
+
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -382,6 +489,29 @@ def main():
     cp.set_defaults(fn=cmd_compat)
     ix = sub.add_parser('index', help='إعادة فهرسة المكتبة')
     ix.set_defaults(fn=cmd_index)
+    ct = sub.add_parser('couture', help='تصميم كوتور جزائري جديد كلياً (كل الألبسة الوطنية)')
+    ct.add_argument('kind', choices=['karakou', 'karakou_sleeve', 'karakou_back', 'karakou_sarouel', 'caftan', 'fergani', 'annabi', 'blouza', 'chedda', 'kabyle_traditional', 'kabyle_modern', 'chaoui', 'nailia', 'tuareg', 'qachabiya', 'burnous'])
+    ct.add_argument('--size', type=int, default=42, help='المقاس النسائي 36–54')
+    ct.add_argument('--density', default='normal', choices=['normal', 'dense'])
+    ct.add_argument('--zipper', action='store_true', help='ترك فراغ سحاب 20 مم في ظهر الكاراكو')
+    ct.add_argument('--seed', type=int)
+    ct.add_argument('--optimize-trims', action='store_true')
+    ct.add_argument('-o', '--output', required=True)
+    ct.add_argument('--png')
+    ct.set_defaults(fn=cmd_couture)
+    op = sub.add_parser('optimize', help='تحسين مسار الغرز وتقليل القصّات في ملف DST موجود')
+    op.add_argument('file')
+    op.add_argument('-o', '--output')
+    op.set_defaults(fn=cmd_optimize)
+    si = sub.add_parser('self-improve', help='تعلّم ذاتي وتحسين تلقائي مستمر للذكاء الاصطناعي (10,000 دورة)')
+    si.add_argument('--cycles', type=int, default=10000)
+    si.add_argument('--probes', type=int, default=18)
+    si.add_argument('--seed', type=int, default=2026)
+    si.set_defaults(fn=cmd_self_improve)
+    cm_p = sub.add_parser('compare', help='مقارنة الفروق والأجزاء بين الألبسة الجزائرية (أو عرض تفاصيل لباس)')
+    cm_p.add_argument('garment1')
+    cm_p.add_argument('garment2', nargs='?')
+    cm_p.set_defaults(fn=cmd_compare)
     a = p.parse_args()
     f = getattr(a, 'file', None)
     if f and not os.path.exists(f):
