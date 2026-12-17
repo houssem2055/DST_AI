@@ -292,31 +292,36 @@ def main():
             }
             vision_pairs.append(pair)
 
-            # Build planner SFT examples from real paired posts
+            # Build planner SFT examples aligned with DST_AI Planner JSON schema
             for d in dst_infos[:4]:
+                w_cm = d["width_mm"] / 10.0
+                if not (5.0 <= w_cm <= 120.0):
+                    continue
+                w_int = max(5, round(w_cm))
                 plan = {
                     "mode": "karakou",
                     "part": d["part"],
-                    "family": fam,
                     "technique": d["technique"],
-                    "width_cm": round(d["width_mm"] / 10.0, 1),
-                    "height_cm": round(d["height_mm"] / 10.0, 1),
+                    "width_cm": w_int,
                 }
+                if fam != "karakou":
+                    plan["family"] = fam
                 fam_ar = FAMILY_AR.get(fam, "كراكو")
                 part_ar = PART_AR.get(d["part"], "رقبة")
                 tech_ar = TECH_AR.get(d["technique"], "طرز")
                 prompts = [
-                    f"صمم لي {part_ar} {fam_ar} {tech_ar} مقاس {plan['width_cm']}×{plan['height_cm']} سم",
-                    f"نحب {part_ar} تاع {fam_ar} ب{tech_ar} عرض {plan['width_cm']} سم وطول {plan['height_cm']} سم",
-                    f"design {fam} {d['part']} {d['technique']} {plan['width_cm']}x{plan['height_cm']} cm",
+                    ("msa", f"صمم لي {part_ar} {fam_ar} ب{tech_ar} عرض {w_int} سم"),
+                    ("dz", f"نحب {part_ar} تاع {fam_ar} ب{tech_ar} عرض {w_int} سم"),
+                    ("en", f"design {fam} {d['part']} {d['technique']} {w_int} cm"),
                 ]
-                for pr in prompts:
+                for lang_code, pr in prompts:
                     planner_examples.append({
                         "messages": [
                             {"role": "system", "content": "Convert the embroidery request into a DST_AI plan. Reply with JSON only."},
                             {"role": "user", "content": pr},
-                            {"role": "assistant", "content": json.dumps(plan, ensure_ascii=False)},
-                        ]
+                            {"role": "assistant", "content": json.dumps(plan, ensure_ascii=False, separators=(",", ":"))},
+                        ],
+                        "lang": lang_code,
                     })
 
     # Write vision_pairs.jsonl

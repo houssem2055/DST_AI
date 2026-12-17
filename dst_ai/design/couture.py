@@ -832,6 +832,125 @@ def couture_full_karakou_set(size=42, seed=None, out_dir=None, density='normal',
     return {'garment': 'karakou', 'size': size, 'seed': sd, 'pieces': pieces}
 
 
+def _kabyle_cut_band(cut_name, size, sd, fabric='woven'):
+    gp = PM.build(cut_name, size, garment='kabyle')
+    safe_in = gp.safe.buffer(-1.2, join_style=2)
+    x0, y0, x1, y1 = safe_in.bounds
+    objs = []
+    for rings, col in G.band_objects(max(20.0, x1 - x0 - 4), min(80.0, max(18.0, (y1 - y0) * 0.45)),
+                                     style='kabyle', seed=sd, y0=y0 + min(38.0, (y1 - y0) * 0.3)):
+        cr = _clip_rings(rings, safe_in)
+        if cr:
+            objs.append((cr, col))
+    pat = G.build(objs, fabric=fabric, density='normal')
+    R.autofix(pat)
+    pts = [(c[1], c[2]) for c in pat.cmds if c[0] == 'S']
+    bx0, by0, bx1, by1 = pat.bounds()
+    return pat, {'seed': sd, 'engine': 'couture_kabyle_' + cut_name, 'size': size,
+                 'W': bx1 - bx0, 'H': by1 - by0, 'seam_violations': gp.violations(pts), 'symmetry': 1.0}
+
+
+def couture_full_garment_set(garment, size=42, seed=None, density='normal', out_dir=None,
+                             zipper=True, basting=False, worksheet=True):
+    """يولّد طقماً كاملاً متناسقاً لأي لباس وطني (0 هامش خياطة في كل قطعة + معاينة + ورقة ورشة)."""
+    import json
+    import os
+    from dst_ai.engine import production as P
+
+    gkey = str(garment).strip().lower()
+    sd = seed if seed is not None else random.randrange(10 ** 6)
+    if gkey == 'karakou':
+        fab = 'velvet'
+        jobs = [
+            ('jacket_front', lambda: karakou_jacket_new(size=size, seed=sd, density=density)),
+            ('sleeve_right', lambda: karakou_sleeve_new(size=size, seed=sd)),
+            ('sleeve_left', lambda: karakou_sleeve_new(size=size, seed=sd)),
+            ('back', lambda: karakou_back_new(size=size, seed=sd, zipper=zipper)),
+            ('sarouel', lambda: karakou_sarouel_new(size=size, seed=sd)),
+        ]
+    elif gkey == 'caftan':
+        fab = 'velvet'
+        jobs = [
+            ('front_placket', lambda: caftan_front_new(size=size, seed=sd, density=density)),
+            ('sleeve_right', lambda: karakou_sleeve_new(size=size, seed=sd)),
+            ('sleeve_left', lambda: karakou_sleeve_new(size=size, seed=sd)),
+        ]
+    elif gkey == 'fergani':
+        fab = 'velvet'
+        jobs = [
+            ('bodice', lambda: fergani_bodice_new(size=size, seed=sd)),
+            ('sleeve_right', lambda: karakou_sleeve_new(size=size, seed=sd)),
+            ('sleeve_left', lambda: karakou_sleeve_new(size=size, seed=sd)),
+        ]
+    elif gkey in ('kabyle', 'kabyle_traditional', 'kabyle_modern'):
+        style = 'modern' if gkey == 'kabyle_modern' else 'traditional'
+        fab = 'velvet' if style == 'modern' else 'woven'
+        jobs = [
+            ('bodice', lambda: kabyle_bodice_rich(size=size, seed=sd, style=style)),
+            ('cuff_band', lambda: _kabyle_cut_band('trapezoid_sleeve', size, sd, fabric=fab)),
+            ('hem_border', lambda: _kabyle_cut_band('straight_border', size, sd + 1, fabric=fab)),
+        ]
+    elif gkey == 'chedda':
+        fab = 'velvet'
+        jobs = [
+            ('plastron_front', lambda: chedda_front_new(size=size, seed=sd)),
+            ('sleeve_right', lambda: karakou_sleeve_new(size=size, seed=sd, color='#d4af37', accent='#f8f8f0')),
+            ('sleeve_left', lambda: karakou_sleeve_new(size=size, seed=sd, color='#d4af37', accent='#f8f8f0')),
+        ]
+    elif gkey == 'blouza':
+        fab = 'light'
+        jobs = [
+            ('chest_yoke', lambda: blouza_yoke_new(size=size, seed=sd)),
+            ('sleeve_right', lambda: karakou_sleeve_new(size=size, seed=sd, color='#d9dce0', accent='#ec4899')),
+            ('sleeve_left', lambda: karakou_sleeve_new(size=size, seed=sd, color='#d9dce0', accent='#ec4899')),
+        ]
+    elif gkey == 'annabi':
+        fab = 'velvet'
+        jobs = [
+            ('bodice', lambda: annabi_bodice_new(size=size, seed=sd)),
+            ('sleeve_right', lambda: karakou_sleeve_new(size=size, seed=sd, color='#d4af37', accent='#f8f8ff')),
+            ('sleeve_left', lambda: karakou_sleeve_new(size=size, seed=sd, color='#d4af37', accent='#f8f8ff')),
+        ]
+    else:
+        raise ValueError('طقم غير مدعوم بعد: %s (المتاح: karakou, caftan, fergani, kabyle, kabyle_modern, chedda, blouza, annabi)' % garment)
+
+    pieces = []
+    manifest_pieces = []
+    for pname, fn in jobs:
+        pat, meta = fn()
+        R.autofix(pat)
+        if basting:
+            pat = P.add_basting(pat)
+        chk = R.check(pat, fabric=fab)
+        info = {'piece': pname, 'pattern': pat, 'stitches': pat.stitch_count(),
+                'seam_violations': meta['seam_violations'], 'machine_ok': chk['ok'], 'meta': meta}
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+            stem = '%s_%s_%d' % (gkey, pname, size)
+            p_dst = os.path.join(out_dir, stem + '.dst')
+            p_png = os.path.join(out_dir, stem + '.png')
+            eng.write_dst(pat, p_dst, label=stem[:16])
+            x0, y0, x1, y1 = pat.bounds()
+            eng.render_png(pat, p_png, px_per_mm=min(4, 1200 / max(x1 - x0, y1 - y0, 1)))
+            info['path'] = p_dst
+            info['png'] = p_png
+            if worksheet:
+                ws_path = os.path.join(out_dir, 'worksheet_%s.html' % pname)
+                P.production_worksheet(pat, ws_path, title='%s — %s (%d)' % (gkey, pname, size), fabric=fab)
+                info['worksheet'] = ws_path
+        manifest_pieces.append({k: v for k, v in info.items() if k != 'pattern'})
+        pieces.append(info)
+
+    result = {'garment': gkey, 'fabric': fab, 'size': size, 'seed': sd, 'out_dir': out_dir, 'pieces': pieces}
+    if out_dir:
+        mpath = os.path.join(out_dir, 'set_manifest.json')
+        with open(mpath, 'w', encoding='utf-8') as f:
+            json.dump({'garment': gkey, 'fabric': fab, 'size': size, 'seed': sd, 'pieces': manifest_pieces},
+                      f, ensure_ascii=False, indent=2)
+        result['manifest'] = mpath
+    return result
+
+
 # ============================================================================
 # 10) تصاميم صعبة وطويلة حتى 3 ملايين غرزة (Mega Heritage Panel — 3M Stitches)
 # ============================================================================

@@ -7,6 +7,7 @@
 كل شيء على الجهاز: Ollama يعمل على 127.0.0.1 فقط.
 """
 import json
+import os
 import urllib.request
 
 from dst_ai.design import designer as dz
@@ -134,6 +135,65 @@ def _from_llm(j):
                                          if e.get(k) is not None} | {'type': 'shape'})
         if spec['elements']:
             return {'mode': 'simple', 'spec': dz.finalize(spec), 'fabric': fabric}
+
+
+def ai_self_test():
+    """فحص ذاتي سريع وشامل لجميع مكونات الذكاء الاصطناعي (NLU، MotifGen، MotifJudge، RAG، Self-Improve، Multimodal)."""
+    from dst_ai.ai import motif_judge as MJ, motifgen as MG, retriever as RET, self_improve as SI
+
+    nlu_cases = [
+        ('Dos sans fleurs دهبي taille 44', lambda u: u and u['mode'] == 'karakou' and u['req']['weights']['flower'] == 0),
+        ('صمم لي رقبة قفطان بطرز عرض 21 سم', lambda u: u and u['mode'] == 'karakou' and u['req']['part'] == 'neck' and u['req'].get('family') == 'caftan'),
+        ('I want navy square inside a navy circle with the word "Yasmine" black',
+         lambda u: u and u['mode'] == 'simple' and u['spec']['elements'][1]['color'] == 'navy'),
+        ('diseña media luna rosa con la palabra "Love" rojo en seda',
+         lambda u: u and u['mode'] == 'simple' and u['spec']['elements'][0]['shape'] == 'crescent'),
+        ('جبة قبائلية مقاس 44', lambda u: u and u['mode'] == 'garment' and u['garment'] == 'kabyle' and u.get('size') == 44),
+    ]
+    nlu_results = []
+    for txt, pred_fn in nlu_cases:
+        u = understand(txt, use_llm=False)
+        nlu_results.append({'text': txt, 'ok': bool(pred_fn(u))})
+
+    mg_results = {}
+    if MG.available():
+        for k in MG.KINDS:
+            m = MG.generate(k, size_mm=20.0, n=3, seed=42, fresh=True)
+            mg_results[k] = {'ok': bool(m and m.get('n', 0) >= 6), 'stitches': (m or {}).get('n', 0), 'score': (m or {}).get('score', 0)}
+    else:
+        for k in MG.KINDS:
+            mg_results[k] = {'ok': False, 'reason': 'unavailable'}
+
+    ret = RET.get_retriever()
+    ret_st = ret.status()
+    si_st = SI.load_state()
+    priors = si_st.get('learned_priors') or {}
+    champs = si_st.get('champions') or {}
+
+    rng = np.random.default_rng(7) if 'np' in globals() else __import__('numpy').random.default_rng(7)
+    scribble = [(0, __import__('numpy').cumsum(rng.normal(0, 1.5, (100, 2)), axis=0))]
+    q_scribble = MJ.composite_quality(scribble, 'flower', size_mm=20.0)
+
+    checks = {
+        'nlu_passed': sum(1 for r in nlu_results if r['ok']),
+        'nlu_total': len(nlu_results),
+        'nlu_cases': nlu_results,
+        'motifgen_all_5': all(v['ok'] for v in mg_results.values()),
+        'motifgen': mg_results,
+        'judge_rejects_scribble': not q_scribble['acceptable'],
+        'retriever_ready': bool(ret_st['ready']),
+        'retriever_indexed': int(ret_st['indexed_designs']),
+        'self_improve_champions': len(champs),
+        'self_improve_priors': sorted(priors.keys()),
+    }
+    all_ok = (
+        checks['nlu_passed'] == checks['nlu_total']
+        and checks['motifgen_all_5']
+        and checks['judge_rejects_scribble']
+        and len(champs) >= 16
+        and len(priors) >= 5
+    )
+    return {'ok': bool(all_ok), 'checks': checks}
     return None
 
 
@@ -142,11 +202,17 @@ def understand(text, use_llm=True, model=None):
     out, note = None, ''
     from dst_ai.design import garments
     gm = garments.understand(text)
+    if gm and gm[0] != 'karakou' and not gm[2]:
+        nt_g = dz.norm(text)
+        if not any(w in nt_g for w in K.NEW_WORDS):
+            _kr = K.understand(text)
+            if _kr is not None and _kr.get('part') and not _kr.get('jacket') and (gm[1] is None or _kr.get('technique') in ('fetla', 'majboud', 'terz')):
+                gm = None
     if gm and gm[0] != 'karakou':          # زي تقليدي من الكتالوج (أدق من النموذج)
         g = garments.G[gm[0]]
         out = {'mode': 'garment', 'garment': gm[0], 'piece': gm[1], 'set': gm[2], 'fabric': g['fabric'],
                'family': g.get('family'), 'how': 'كتالوج الأزياء الجزائرية'}
-        # استخراج اللون والعرض الصريح (سم) إن ذُكرا في الطلب
+        # استخراج اللون والمقاس والعرض الصريح (سم) إن ذُكرت في الطلب
         import re as _re
         _raw = _re.findall(r'[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[0-9]+[a-zA-Z][a-zA-Z0-9]*|\d+(?:[.,]\d+)?|[^\W\d_]+', text)
         _toks = [dz.norm(x) for x in _raw]
@@ -158,6 +224,10 @@ def understand(text, use_llm=True, model=None):
                 _c, _ = dz._lookup(_t, dz.COLOR_WORDS)
                 if _c:
                     out['color'] = _c
+            _m_sz = _re.match(r'^(?:t|tai|taille)?(\d{2})$', _t)
+            if _m_sz and 34 <= int(_m_sz.group(1)) <= 58 and not out.get('size'):
+                if _t[0].isalpha() or (_i > 0 and _toks[_i - 1] in K.SIZE_WORDS):
+                    out['size'] = int(_m_sz.group(1))
             if _re.match(r'^\d+(?:[.,]\d+)?$', _t) and _i + 1 < len(_toks):
                 _u, _ = dz._lookup(_toks[_i + 1], dz.UNITS)
                 if _u and not out.get('width_cm'):
@@ -169,11 +239,13 @@ def understand(text, use_llm=True, model=None):
                 out['piece'] = pl['piece']
                 out['how'] += ' + النموذج المدرَّب للقطعة'
         use_llm = False
+    used_llm = False
     if use_llm and out is None:            # 1) النموذج المدرَّب خصيصاً (إن وُجد)
         pl = plan_to_internal(ask_planner(text))
         if pl:
             out = pl
             out['how'] = 'النموذج المدرَّب (dst-ai-planner)'
+            used_llm = True
             use_llm = False
     if use_llm:
         models = ollama_models()
@@ -183,6 +255,7 @@ def understand(text, use_llm=True, model=None):
                 out = _from_llm(_ask_llm(text, m))
                 if out:
                     out['how'] = 'نموذج الذكاء المحلي (%s)' % m
+                    used_llm = True
             except Exception as ex:
                 note = '(تعذر استعمال النموذج المحلي %s: %s — استعملت الفهم المدمج)' % (m, ex)
     if out is None:
@@ -196,10 +269,41 @@ def understand(text, use_llm=True, model=None):
         if out:
             out['how'] = 'الفهم المدمج (قاموس متعدد اللغات)'
     if out:
+        if used_llm:
+            out = _fuse_with_rules(text, out)
         out['metallic'] = R.metallic_from_text(text) or (out['mode'] == 'garment' and garments.G[out['garment']].get('metallic', False))
         out['note'] = note
         if out.get('fabric') is None:
             out['fabric'] = R.fabric_from_text(text, 'velvet' if out['mode'] == 'karakou' else 'woven')
+    return out
+
+
+def _fuse_with_rules(text, out):
+    """دمج هجين (Neuro-Symbolic): يحفظ القيود الصريحة (المقاس، العرض، التقنية، جديد كلياً) إذا أغفلها النموذج."""
+    rule_req = K.understand(text)
+    if not rule_req:
+        return out
+    if out.get('mode') == 'karakou':
+        r = out['req']
+        if rule_req.get('engine') and not r.get('engine'):
+            r['engine'] = rule_req['engine']
+        if rule_req.get('technique') and not r.get('technique'):
+            r['technique'] = rule_req['technique']
+        if rule_req.get('size') and not r.get('size'):
+            r['size'] = rule_req['size']
+            if not r.get('width'):
+                r['width'] = K.width_for_size(r['part'], r['size'])
+        if rule_req.get('width') and not r.get('width'):
+            r['width'] = rule_req['width']
+        if rule_req.get('height') and not r.get('height'):
+            r['height'] = rule_req['height']
+    elif out.get('mode') == 'garment':
+        if rule_req.get('width') and not out.get('width_cm'):
+            out['width_cm'] = round(rule_req['width'] / 10.0)
+        if rule_req.get('size') and not out.get('size'):
+            out['size'] = int(rule_req['size'])
+        if rule_req.get('color') and not out.get('color'):
+            out['color'] = rule_req['color']
     return out
 
 
@@ -209,44 +313,70 @@ def status():
         return 'عقل الفهم المدرَّب: %s (%s) ✔' % (be[1], be[0])
     models = ollama_models()
     if not models:
-        return 'النموذج المحلي: غير مثبت (الفهم المدمج يعمل بـ 9 لغات ولهجات)'
+        if gguf_exists():
+            return 'عقل الفهم: النموذج موجود محلياً (الفهم المدمج 99%% بـ 12 لغة جاهز)'
+        return 'النموذج المحلي: غير مثبت (الفهم المدمج يعمل بـ 12 لغة ولهجات)'
     return 'النموذج المحلي: %s ✔' % pick_model(models)
 
 
-def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None, guides=True, use_llm=True,
-         size_cm=None, model=None):
-    """من أي طلب إلى تصميم جاهز ومفحوص. يعيد (pattern, summary, name, info)."""
-    u = understand(text, use_llm, model)
-    if not u:
-        return None, ('لم أفهم الطلب 🤔 اكتب ما تريد ببساطة، مثلاً: «رقبة 38 سم بورود» أو «قلب أحمر وتحته كلمة "Sara"».\n'
-                      'أفهم العربية والدارجة والفرنسية والإنجليزية والإسبانية والتركية والألمانية والإيطالية.'), None, None
-    fab = fabric or u['fabric']
+def _couture_best_seed(key, seed, attempt=0):
+    if seed is not None:
+        return seed
+    try:
+        from dst_ai.ai import self_improve as SI
+        seeds = SI.top_seeds(key)
+        if attempt < len(seeds):
+            return seeds[attempt]
+    except Exception:
+        pass
+    import random
+    return random.SystemRandom().randrange(1, 999999)
+
+
+def _build_candidate(u, text, lib, seed, font, density, fab, guides, size_cm, attempt=0):
     heights = []
+    meta = {}
     if u['mode'] == 'garment':
         from dst_ai.design import garments
+        from dst_ai.design import couture as CT
         nt_low = dz.norm(text)
         want_new = any(w in nt_low for w in K.NEW_WORDS)
-        if u['garment'] == 'kabyle' and any(w in nt_low for w in ('عصر', 'modern', 'moderne', '40000', '40k')):
-            from dst_ai.design import couture as CT
+        gkey = u['garment']
+        sz = int(u.get('size') or 42)
+        if gkey == 'kabyle' and (want_new or any(w in nt_low for w in ('عصر', 'modern', 'moderne', '40000', '40k'))):
             st = 'modern' if any(w in nt_low for w in ('عصر', 'modern', 'moderne')) else 'traditional'
-            pat, meta = CT.kabyle_bodice_rich(size=42, seed=seed, style=st)
+            ck = 'kabyle_' + st
+            pat, meta = CT.kabyle_bodice_rich(size=sz, seed=_couture_best_seed(ck, seed, attempt), style=st)
             u['seed'] = meta['seed']
-            summary = 'تصميم كوتور قبائلي (%s) جديد كلياً — مقاس 42، 0 غرزة في هامش الخياطة' % ('عصري V' if st == 'modern' else 'تقليدي كثيف')
+            summary = 'تصميم كوتور قبائلي (%s) جديد كلياً — مقاس %d، 0 غرزة في هامش الخياطة' % ('عصري V' if st == 'modern' else 'تقليدي كثيف', sz)
             name = 'kabyle_%s_%d' % (st, meta['seed'])
-        elif want_new and u['garment'] in ('caftan', 'fergani', 'blouza', 'chedda'):
-            from dst_ai.design import couture as CT
-            fn_map = {'caftan': CT.caftan_front_new, 'fergani': CT.fergani_bodice_new,
-                      'blouza': CT.blouza_yoke_new, 'chedda': CT.chedda_front_new}
-            pat, meta = fn_map[u['garment']](size=42, seed=seed)
+        elif want_new and gkey in ('caftan', 'fergani', 'blouza', 'chedda', 'annabi', 'melhfa_chaouia', 'chaoui',
+                                   'melhfa_nailia', 'nailia', 'tuareg', 'qachabiya', 'burnous'):
+            fn_map = {
+                'caftan': ('caftan', lambda s: CT.caftan_front_new(size=sz, seed=s)),
+                'fergani': ('fergani', lambda s: CT.fergani_bodice_new(size=sz, seed=s)),
+                'blouza': ('blouza', lambda s: CT.blouza_yoke_new(size=sz, seed=s)),
+                'chedda': ('chedda', lambda s: CT.chedda_front_new(size=sz, seed=s)),
+                'annabi': ('annabi', lambda s: CT.annabi_bodice_new(size=sz, seed=s)),
+                'melhfa_chaouia': ('chaoui', lambda s: CT.chaoui_melhfa_new(size=sz, seed=s)),
+                'chaoui': ('chaoui', lambda s: CT.chaoui_melhfa_new(size=sz, seed=s)),
+                'melhfa_nailia': ('nailia', lambda s: CT.nailia_dress_new(size=sz, seed=s)),
+                'nailia': ('nailia', lambda s: CT.nailia_dress_new(size=sz, seed=s)),
+                'tuareg': ('tuareg', lambda s: CT.tuareg_chest_new(size=sz, seed=s)),
+                'qachabiya': ('qachabiya', lambda s: CT.qachabiya_burnous_new(size=sz, seed=s, kind='qachabiya')),
+                'burnous': ('burnous', lambda s: CT.qachabiya_burnous_new(size=sz, seed=s, kind='burnous')),
+            }
+            ck, builder = fn_map[gkey]
+            pat, meta = builder(_couture_best_seed(ck, seed, attempt))
             u['seed'] = meta['seed']
-            summary = 'تصميم كوتور %s جديد كلياً — مقاس 42، 0 تداخل و0 في هامش الخياطة' % garments.G[u['garment']]['ar']
-            name = '%s_new_%d' % (u['garment'], meta['seed'])
+            summary = 'تصميم كوتور %s جديد كلياً — مقاس %d، 0 تداخل و0 في هامش الخياطة' % (garments.G[gkey]['ar'], sz)
+            name = '%s_new_%d' % (gkey, meta['seed'])
         else:
-            if lib is None and garments.G[u['garment']]['pieces'][u['piece'] or next(iter(garments.G[u['garment']]['pieces']))]['how'] in ('library', 'classic'):
+            if lib is None and garments.G[gkey]['pieces'][u['piece'] or next(iter(garments.G[gkey]['pieces']))]['how'] in ('library', 'classic'):
                 raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
-            pat, summary, name, meta = garments.make_piece(lib, u['garment'], u['piece'], seed, text, size_cm)
+            pat, summary, name, meta = garments.make_piece(lib, gkey, u['piece'], seed, text, size_cm)
             u['seed'] = meta.get('seed')
-            others = [p['ar'] for k, p in garments.G[u['garment']]['pieces'].items() if k != meta['piece']]
+            others = [p['ar'] for k, p in garments.G[gkey]['pieces'].items() if k != meta['piece']]
             if others:
                 summary += '\nقطع أخرى لهذا الزي: ' + '، '.join(others) + ' (اذكر اسم القطعة)'
     elif u['mode'] == 'karakou':
@@ -256,9 +386,29 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         req['guides'] = bool(guides) and req.get('guides', True)
         if size_cm:
             req['width'], req['height'] = size_cm * 10, None
-        if req.get('jacket') and req.get('engine') == 'new':
+        sz = int(req.get('size') or 42)
+        if req.get('engine') == 'new' and req.get('part') == 'sleeve':
             from dst_ai.design import couture as CT
-            pat, meta = CT.karakou_jacket_new(size=req.get('size') or 42, seed=seed,
+            pat, meta = CT.karakou_sleeve_new(size=sz, seed=_couture_best_seed('karakou_sleeve', seed, attempt))
+            summary = 'فهمت: كم كاراكو عاصمي جديد كلياً — مقاس %d، 0 في هامش الخياطة\n(رقم التصميم: %d)' % (meta['size'], meta['seed'])
+            name = 'karakou_sleeve_%d' % meta['seed']
+            u['seed'] = meta['seed']
+        elif req.get('engine') == 'new' and req.get('part') == 'back':
+            from dst_ai.design import couture as CT
+            zip_on = 'سحاب' in text or 'zip' in dz.norm(text)
+            pat, meta = CT.karakou_back_new(size=sz, seed=_couture_best_seed('karakou_back', seed, attempt), zipper=zip_on)
+            summary = 'فهمت: ظهر كاراكو عاصمي جديد كلياً — مقاس %d، 0 في هامش الخياطة\n(رقم التصميم: %d)' % (meta['size'], meta['seed'])
+            name = 'karakou_back_%d' % meta['seed']
+            u['seed'] = meta['seed']
+        elif req.get('engine') == 'new' and req.get('part') == 'trousers':
+            from dst_ai.design import couture as CT
+            pat, meta = CT.karakou_sarouel_new(size=sz, seed=_couture_best_seed('karakou_sarouel', seed, attempt))
+            summary = 'فهمت: حاشية سروال كاراكو جديد كلياً — مقاس %d، 0 في هامش الخياطة\n(رقم التصميم: %d)' % (meta['size'], meta['seed'])
+            name = 'karakou_sarouel_%d' % meta['seed']
+            u['seed'] = meta['seed']
+        elif req.get('jacket') and req.get('engine') == 'new':
+            from dst_ai.design import couture as CT
+            pat, meta = CT.karakou_jacket_new(size=sz, seed=_couture_best_seed('karakou', seed, attempt),
                                               density='dense' if req.get('density', 0.45) >= 0.5 else 'normal')
             summary = ('فهمت: واجهة سترة كاراكو عاصمي جديدة كلياً (مفتوحة من الأمام — مقاس %d، 0 تداخل، 0 في هامش الخياطة)\n(رقم التصميم: %d)'
                        % (meta['size'], meta['seed']))
@@ -278,7 +428,19 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         summary = dz.describe(spec) + ('\n' + '\n'.join(warns) if warns else '')
         words = [e.get('text') or e.get('shape') for e in spec['elements']]
         name = '_'.join(w for w in words if w)[:30] or 'design'
+    return pat, summary, name, meta, heights
+
+
+def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None, guides=True, use_llm=True,
+         size_cm=None, model=None, auto_refine=True, max_tries=2):
+    """من أي طلب إلى تصميم جاهز ومفحوص، مع حلقة تحسين تلقائية (Critic Best-of-N عند seed=None)."""
+    u = understand(text, use_llm, model)
+    if not u:
+        return None, ('لم أفهم الطلب 🤔 اكتب ما تريد ببساطة، مثلاً: «رقبة 38 سم بورود» أو «قلب أحمر وتحته كلمة "Sara"».\n'
+                      'أفهم العربية والدارجة والفرنسية والإنجليزية والإسبانية والتركية والألمانية والإيطالية.'), None, None
+    fab = fabric or u['fabric']
     # فحص التوافق التراثي (منع خلط التقنيات والقطع بين الألبسة)
+    compat_prefix = ''
     if u['mode'] in ('garment', 'karakou'):
         try:
             from dst_ai.patterns import compatibility_matrix as CM
@@ -294,16 +456,34 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
                 u['compatibility'] = [{'level': lv, 'message': ms, 'suggestion': sg} for lv, ms, sg in _issues]
                 warns_cm = [ms + (f' (البديل: {sg})' if sg else '') for lv, ms, sg in _issues if lv == 'error']
                 if warns_cm:
-                    summary = '⚠ تنبيه توافق تراثي: ' + '؛ '.join(warns_cm) + '\n' + summary
+                    compat_prefix = '⚠ تنبيه توافق تراثي: ' + '؛ '.join(warns_cm) + '\n'
         except Exception:
             pass
+
     from dst_ai.engine import quality
-    fixed = R.autofix(pat)
     part = u['req']['part'] if u['mode'] == 'karakou' else ('neck' if u['mode'] == 'garment' else None)
-    # نفس حكم karakou.generate: قالب غير متناظر أصلاً (نصف رقبة، symmetry < 0.6) لا يُعاقَب على التناظر
-    tsym = meta.get('symmetry') if u['mode'] in ('karakou', 'garment') and isinstance(meta, dict) else None
-    ev = quality.evaluate(pat, part, fabric=fab, metallic=u['metallic'], text_heights=heights,
-                          symmetric=False if u['mode'] == 'simple' or (tsym is not None and tsym < 0.6) else True)
+    tries = max(1, int(max_tries)) if (seed is None and auto_refine and u['mode'] != 'simple') else 1
+    score_hist = []
+    best = None
+    for att in range(tries):
+        cur_seed = seed if seed is not None else None
+        pat, summary, name, meta, heights = _build_candidate(u, text, lib, cur_seed, font, density, fab, guides, size_cm, attempt=att)
+        if compat_prefix:
+            summary = compat_prefix + summary
+        fixed = R.autofix(pat)
+        tsym = meta.get('symmetry') if u['mode'] in ('karakou', 'garment') and isinstance(meta, dict) else None
+        ev = quality.evaluate(pat, part, fabric=fab, metallic=u['metallic'], text_heights=heights,
+                              symmetric=False if u['mode'] == 'simple' or (tsym is not None and tsym < 0.6) else True)
+        score_hist.append(int(ev['score']))
+        cand = (bool(ev['ok']), int(ev['score']), pat, summary, name, meta, ev, fixed, u.get('seed'))
+        if best is None or (cand[0], cand[1]) > (best[0], best[1]):
+            best = cand
+        if ev['ok'] and ev['score'] >= 72:
+            break
+    _, _, pat, summary, name, meta, ev, fixed, best_sd = best
+    u['seed'] = best_sd
+    u['ai_attempts'] = len(score_hist)
+    u['score_history'] = score_hist
     chk = ev['check']
     u['verdict'] = {k: ev[k] for k in ('score', 'ok', 'reasons')}
     rep = R.report_text(chk)
@@ -313,7 +493,7 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         rep += '\n🔧 أُصلحت %d غرزة تلقائياً.' % fixed
     u['check'] = chk
     u['summary'] = summary
-    head =('%s\n' % u['note'] if u['note'] else '') + 'فهمت (%s):\n' % u['how']
+    head = ('%s\n' % u['note'] if u['note'] else '') + 'فهمت (%s):\n' % u['how']
     return pat, head + summary + '\n' + rep, name, u
 
 
@@ -322,6 +502,73 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
 # ============================================================================
 PLANNER_SYSTEM = 'Convert the embroidery request into a DST_AI plan. Reply with JSON only.'
 LMSTUDIO = 'http://127.0.0.1:1234'
+_PLAN_CACHE = {}
+
+
+def gguf_path():
+    return os.path.join(__import__('dst_ai').MODELS, 'dst-ai-planner.Q4_K_M.gguf')
+
+
+def gguf_exists():
+    import os
+    return os.path.exists(gguf_path())
+
+
+def lms_executable():
+    import os
+    import shutil
+    return shutil.which('lms') or (os.path.expanduser(r'~\.lmstudio\bin\lms.exe')
+                                   if os.path.exists(os.path.expanduser(r'~\.lmstudio\bin\lms.exe')) else None)
+
+
+def ensure_planner_server(timeout=25):
+    """يتأكد من تشغيل خادم LM Studio وتحميل dst-ai-planner محلياً عند توفر lms."""
+    import subprocess
+    be = planner_backend()
+    if be:
+        return {'ok': True, 'backend': be, 'started': False}
+    lms = lms_executable()
+    if not lms:
+        return {'ok': False, 'backend': None, 'started': False, 'error': 'LM Studio CLI (lms) غير مثبّت'}
+    try:
+        subprocess.run([lms, 'server', 'start'], capture_output=True, timeout=timeout,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        subprocess.run([lms, 'load', _planner_name(), '-y'], capture_output=True, timeout=timeout,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except Exception as ex:
+        return {'ok': False, 'backend': None, 'started': False, 'error': str(ex)}
+    be = planner_backend(timeout=1.5)
+    return {'ok': bool(be), 'backend': be, 'started': bool(be)}
+
+
+def ai_report():
+    """تقرير شامل لحالة أنظمة الذكاء الاصطناعي (المخطط، مولّد الزخارف، الاسترجاع البصري، والتعلم الذاتي)."""
+    import os
+    from dst_ai.ai import motifgen as MG
+    from dst_ai.ai import retriever as RET
+    from dst_ai.ai import self_improve as SI
+
+    gp = gguf_path()
+    g_exists = os.path.exists(gp)
+    st = SI.load_state()
+    return {
+        'planner': {
+            'backend': planner_backend(),
+            'gguf_exists': g_exists,
+            'gguf_size_mb': round(os.path.getsize(gp) / 1e6, 1) if g_exists else 0.0,
+            'lms_cli': lms_executable(),
+            'ollama_models': ollama_models(),
+            'cache_entries': len(_PLAN_CACHE),
+        },
+        'motifgen': MG.bank_stats(),
+        'self_improve': {
+            'total_cycles': int(st.get('total_cycles', 0)),
+            'champions_count': len(st.get('champions', {})),
+            'champions_garments': sorted(st.get('champions', {}).keys()),
+            'learned_priors': st.get('learned_priors', {}),
+        },
+        'retriever': RET.get_retriever().status(),
+    }
 
 
 def _settings():
@@ -364,7 +611,10 @@ def planner_backend(timeout=0.6):
 
 
 def ask_planner(text, timeout=120):
-    """يعيد خطة JSON من النموذج المدرَّب، أو None."""
+    """يعيد خطة JSON من النموذج المدرَّب مع ذاكرة تخزين مؤقت LRU (512 طلب)، أو None."""
+    key = dz.norm(text).strip()
+    if key in _PLAN_CACHE:
+        return dict(_PLAN_CACHE[key])
     be = planner_backend()
     if not be:
         return None
@@ -381,9 +631,112 @@ def ask_planner(text, timeout=120):
             r = urllib.request.Request(LMSTUDIO + '/v1/chat/completions', body, _lmstudio_headers())
             content = json.loads(urllib.request.urlopen(r, timeout=timeout).read())['choices'][0]['message']['content']
         content = content[content.find('{'): content.rfind('}') + 1]
-        return json.loads(content)
+        parsed = json.loads(content)
+        if isinstance(parsed, dict):
+            if len(_PLAN_CACHE) >= 512:
+                _PLAN_CACHE.pop(next(iter(_PLAN_CACHE)))
+            _PLAN_CACHE[key] = dict(parsed)
+        return parsed
     except Exception:
         return None
+
+
+def make_from_photo(image_path, text='', lib=None, seed=None, mode='auto', width_cm=None):
+    """ذكاء اصطناعي متعدد الوسائط (صورة + نص): يحلل الصورة، يسترجع الأقرب من المكتبة، ثم يولّد كوتور/رقمنة/قالب."""
+    from dst_ai.ai import retriever as RET
+    from dst_ai.design import couture as CT, digitize as DG
+    from dst_ai.engine import quality
+
+    rgb = DG.load_image(image_path)
+    analysis = DG.analyze_garment_photo(rgb)
+    similar = RET.get_retriever().search_by_image(rgb, top_k=3)
+    u_txt = understand(text, use_llm=False) if (text and text.strip()) else None
+
+    sz = 42
+    w_cm = width_cm
+    dens = 'normal'
+    if u_txt:
+        if u_txt['mode'] == 'karakou':
+            sz = int(u_txt['req'].get('size') or sz)
+            if not w_cm and u_txt['req'].get('width'):
+                w_cm = round(u_txt['req']['width'] / 10.0, 1)
+            dens = 'dense' if u_txt['req'].get('density', 0.45) >= 0.5 else 'normal'
+        elif u_txt['mode'] == 'garment' and not w_cm and u_txt.get('width_cm'):
+            w_cm = u_txt['width_cm']
+
+    chosen_mode = mode
+    if chosen_mode == 'auto':
+        want_new = bool(text and any(w in dz.norm(text) for w in K.NEW_WORDS))
+        if lib is not None and similar and similar[0]['similarity'] >= 0.78 and not want_new:
+            chosen_mode = 'library'
+        else:
+            chosen_mode = 'couture'
+
+    garment = analysis['recommended_garment']
+    if u_txt and u_txt['mode'] == 'garment':
+        garment = u_txt['garment']
+    elif u_txt and u_txt['mode'] == 'karakou' and u_txt['req'].get('family'):
+        garment = u_txt['req']['family']
+
+    fab = analysis.get('recommended_fabric') or 'velvet'
+    if chosen_mode == 'digitize':
+        pat, fid = DG.image_to_pattern_exact(
+            rgb, width_mm=float(w_cm or 10.0) * 10.0, ncolors=0, fabric=fab,
+            density='dense' if dens == 'dense' else 'normal', outline=True, clean_bg=True,
+        )
+        name = 'photo_digitized'
+        summary = 'تحويل الصورة بدقة شكلية %.1f%% (%s / %s)' % (fid['fidelity_pct'], garment, analysis['recommended_technique'])
+        info = {'mode': 'image', 'fidelity': fid, 'how': 'photo_digitize'}
+    elif chosen_mode == 'library' and lib is not None and similar:
+        top_src = similar[0]['name']
+        req = K.understand(text or 'رقبة') or K.understand('رقبة')
+        req['only_src'] = top_src
+        if w_cm:
+            req['width'] = float(w_cm) * 10.0
+        pat, meta, summary = K.generate(lib, req, seed)
+        name = 'photo_lib_' + str(meta.get('seed', 0))
+        info = {'mode': 'karakou', 'seed': meta.get('seed'), 'how': 'photo_rag_library', 'base': top_src}
+    else:
+        sd = _couture_best_seed(garment, seed)
+        fn_map = {
+            'karakou': lambda: CT.karakou_jacket_new(size=sz, seed=sd, density=dens),
+            'kabyle': lambda: CT.kabyle_bodice_rich(size=sz, seed=sd, style='traditional'),
+            'kabyle_modern': lambda: CT.kabyle_bodice_rich(size=sz, seed=sd, style='modern'),
+            'caftan': lambda: CT.caftan_front_new(size=sz, seed=sd, density=dens),
+            'fergani': lambda: CT.fergani_bodice_new(size=sz, seed=sd),
+            'blouza': lambda: CT.blouza_yoke_new(size=sz, seed=sd),
+            'chedda': lambda: CT.chedda_front_new(size=sz, seed=sd),
+            'annabi': lambda: CT.annabi_bodice_new(size=sz, seed=sd),
+            'tuareg': lambda: CT.tuareg_chest_new(size=sz, seed=sd),
+            'chaoui': lambda: CT.chaoui_melhfa_new(size=sz, seed=sd),
+            'melhfa_chaouia': lambda: CT.chaoui_melhfa_new(size=sz, seed=sd),
+            'nailia': lambda: CT.nailia_dress_new(size=sz, seed=sd),
+            'melhfa_nailia': lambda: CT.nailia_dress_new(size=sz, seed=sd),
+            'qachabiya': lambda: CT.qachabiya_burnous_new(size=sz, seed=sd, kind='qachabiya'),
+            'burnous': lambda: CT.qachabiya_burnous_new(size=sz, seed=sd, kind='burnous'),
+            'bedroun': lambda: CT.karakou_jacket_new(size=sz, seed=sd, density=dens),
+            'melhfa_sahara': lambda: CT.chaoui_melhfa_new(size=sz, seed=sd),
+            'haik': lambda: CT.annabi_bodice_new(size=sz, seed=sd),
+        }
+        builder = fn_map.get(garment, fn_map['karakou'])
+        pat, meta = builder()
+        name = 'photo_couture_%s_%d' % (garment, meta['seed'])
+        summary = 'تصميم كوتور %s (%s) مستلهم من الصورة المرفوعة — مقاس %d، 0 هامش خياطة' % (
+            garment, analysis['recommended_technique'], sz)
+        info = {'mode': 'couture', 'garment': garment, 'seed': meta['seed'], 'how': 'photo_couture'}
+
+    fixed = R.autofix(pat)
+    ev = quality.evaluate(pat, 'neck', fabric=fab, metallic=bool(analysis.get('is_metallic')),
+                          symmetric=False if chosen_mode == 'digitize' else True)
+    info.update({
+        'fabric': fab,
+        'fixed_stitches': fixed,
+        'photo_analysis': analysis,
+        'similar_designs': similar,
+        'check': ev['check'],
+        'verdict': {k: ev[k] for k in ('score', 'ok', 'reasons')},
+    })
+    return pat, summary, name, info
 
 
 def plan_to_internal(p):

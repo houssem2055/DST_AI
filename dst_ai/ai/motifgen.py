@@ -10,6 +10,11 @@
 """
 import math
 import os
+import sys
+
+_cand_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if os.path.exists(os.path.join(_cand_root, 'dst_ai', '__init__.py')) and _cand_root not in sys.path:
+    sys.path.insert(0, _cand_root)
 
 import numpy as np
 
@@ -23,7 +28,10 @@ KIND0 = N_DELTA + 5
 SIZE_EDGES = [6, 10, 15, 20, 28, 38, 50]          # مم (أكبر بُعد)
 SIZE0 = KIND0 + len(KINDS)
 VOCAB = SIZE0 + len(SIZE_EDGES) + 1               # 3739
-MODEL_DIR = __import__('dst_ai').MODELS
+try:
+    MODEL_DIR = __import__('dst_ai').MODELS
+except ImportError:
+    MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models')
 MODEL_PATH = os.path.join(MODEL_DIR, 'motifgen.npz')
 BANK_PATH = os.path.join(MODEL_DIR, 'motif_bank.npz')
 
@@ -154,13 +162,20 @@ class MotifModel:
         self.head = np.ascontiguousarray(self.w['wte'].T)
 
     def sample(self, prompt, n=4, temperature=0.9, top_k=40, top_p=0.92, max_new=2000, rng=None,
-               safe_zone=None, origin=(0.0, 0.0)):
-        """يولّد n تسلسلات معاً (دفعة واحدة) مع ذاكرة K/V + حماية القفزات المتتالية + قيد الفصالة (safe_zone)."""
+               safe_zone=None, origin=(0.0, 0.0), min_new=None):
+        """يولّد n تسلسلات معاً (دفعة واحدة) مع ذاكرة K/V + حماية القفزات + أخذ عينات متجهي سريع + قيد الفصالة."""
         rng = rng or np.random.default_rng()
         w, H, d = self.w, self.n_head, self.d
         hd = d // H
         L = self.n_layer
         T = min(len(prompt) + max_new, self.n_ctx)
+        if min_new is None:
+            if max_new >= 40 and temperature > 1e-2 and top_k != 1 and len(prompt) >= 2 and KIND0 <= prompt[1] < SIZE0:
+                kind_name = KINDS[int(prompt[1]) - KIND0]
+                min_new = {'dot': 6, 'flower': 24, 'leaf': 24, 'swirl': 24, 'cluster': 32}.get(kind_name, 16)
+            else:
+                min_new = 0
+        ZERO_TOK = R * SIDE + R
         K = np.zeros((L, n, H, T, hd), np.float32)
         V = np.zeros((L, n, H, T, hd), np.float32)
         seqs = [list(prompt) for _ in range(n)]
@@ -169,6 +184,7 @@ class MotifModel:
         prev_tok = np.full(n, -1, np.int32)
         zone_fn = getattr(safe_zone, 'contains_points', safe_zone) if safe_zone is not None else None
         pos = 0
+        steps_gen = 0
         feed = np.array([prompt] * n)                 # (n, t)
         while pos < T:
             t = feed.shape[1]
@@ -194,35 +210,44 @@ class MotifModel:
                 x = x + _gelu(h @ w[p + 'fc.w'] + w[p + 'fc.b']) @ w[p + 'out.w'] + w[p + 'out.b']
             x = _ln(x[:, -1], w['lnf.g'], w['lnf.b'])
             logits = x @ self.head / max(temperature, 1e-3)
-            logits[:, BOS] = logits[:, PAD] = -1e9
+            logits[:, BOS] = -1e9
+            logits[:, PAD] = -1e9
             logits[:, KIND0:] = -1e9
-            # منع تكرار JUMP مرتين متتاليتين (قفزات فارغة)
-            for i in range(n):
-                if prev_tok[i] == JUMP:
-                    logits[i, JUMP] = -1e9
-                if zone_fn is not None and not done[i]:
-                    inside = zone_fn(cur_xy[i] + _DELTA_XY)
-                    if inside.any():
-                        logits[i, :N_DELTA] = np.where(inside, logits[i, :N_DELTA], -1e9)
-                    else:
-                        logits[i, :N_DELTA] = -1e9
-                        logits[i, EOS] = 0.0
+            logits[prev_tok == JUMP, JUMP] = -1e9
+            logits[prev_tok != JUMP, ZERO_TOK] = -1e9
+            forced_eos = np.zeros(n, dtype=bool)
+            if zone_fn is not None:
+                for i in range(n):
+                    if not done[i]:
+                        inside = zone_fn(cur_xy[i] + _DELTA_XY)
+                        if inside.any():
+                            logits[i, :N_DELTA] = np.where(inside, logits[i, :N_DELTA], -1e9)
+                        else:
+                            logits[i, :N_DELTA] = -1e9
+                            logits[i, EOS] = 0.0
+                            forced_eos[i] = True
+            if steps_gen < min_new:
+                logits[~forced_eos, EOS] = -1e9
             pos += t
+            steps_gen += 1
             if top_k:
                 kth = np.partition(logits, -top_k, axis=-1)[:, -top_k][:, None]
                 logits = np.where(logits < kth, -1e9, logits)
             pr = np.exp(logits - logits.max(-1, keepdims=True))
-            pr /= pr.sum(-1, keepdims=True)
+            pr /= np.maximum(pr.sum(-1, keepdims=True), 1e-12)
             if top_p and 0.0 < top_p < 1.0:
-                for i in range(n):
-                    order = np.argsort(pr[i])[::-1]
-                    csum = np.cumsum(pr[i, order])
-                    cut = int(np.searchsorted(csum, top_p)) + 1
-                    pr[i, order[cut:]] = 0.0
-                    s = pr[i].sum()
-                    if s > 0:
-                        pr[i] /= s
-            nxt = np.array([rng.choice(VOCAB, p=pr[i]) for i in range(n)])
+                order = np.argsort(-pr, axis=-1)
+                sorted_pr = np.take_along_axis(pr, order, axis=-1)
+                csum = np.cumsum(sorted_pr, axis=-1)
+                keep = (csum - sorted_pr) < top_p
+                keep[:, 0] = True
+                sorted_pr = np.where(keep, sorted_pr, 0.0)
+                pr = np.zeros_like(pr)
+                np.put_along_axis(pr, order, sorted_pr, axis=-1)
+                s = pr.sum(axis=-1, keepdims=True)
+                pr = np.divide(pr, np.maximum(s, 1e-12))
+            u = rng.random((n, 1))
+            nxt = (np.cumsum(pr, axis=-1) < u).sum(axis=-1).clip(0, VOCAB - 1)
             for i in range(n):
                 if not done[i]:
                     tok = int(nxt[i])
@@ -237,19 +262,21 @@ class MotifModel:
         return seqs
 
 
-def score_motif(pieces, size_mm):
+def score_motif(pieces, size_mm, kind=None):
     """فحص زخرفة مولَّدة: صلاحية للماكينة + حجم قريب من المطلوب + شكل متماسك. يعيد (score, reason)."""
     if not pieces:
         return 0, 'empty'
     pts = np.vstack([p for _, p in pieces])
     n = len(pts)
-    if n < 20:
+    min_pts = 6 if kind == 'dot' else 20
+    if n < min_pts:
         return 0, 'too few stitches'
     seg = np.concatenate([np.hypot(*np.diff(p, axis=0).T) for _, p in pieces])
     short = float((seg < 0.3).mean())
     longs = float((seg > 7.5).mean())
     span = float(max(np.ptp(pts[:, 0]), np.ptp(pts[:, 1])))
-    if span < 2:
+    min_span = 1.2 if kind == 'dot' else 2.0
+    if span < min_span:
         return 0, 'collapsed'
     ratio = span / max(size_mm, 1)
     s = 100.0
@@ -289,7 +316,10 @@ def _load_bank():
         if os.path.exists(BANK_PATH):
             z = np.load(BANK_PATH)
             co, po, pc, mo = z['coords'], z['piece_off'], z['piece_col'], z['motif_off']
-            from dst_ai.ai import motif_judge as MJ
+            try:
+                from dst_ai.ai import motif_judge as MJ
+            except ImportError:
+                import motif_judge as MJ
             dropped = 0
             for i, k in enumerate(z['kind']):
                 pcs = [(int(pc[j]), co[po[j]:po[j + 1]].astype(np.float64)) for j in range(mo[i], mo[i + 1])]
@@ -321,28 +351,103 @@ def _as_motif(pcs, kind, score):
             'clean': True, 'fill': 0.5, 'cx': 0.0, 'cy': 0.0, 'generated': True, 'score': round(score)}
 
 
+def bank_stats():
+    """إحصاءات بنك الزخارف وحالة النموذج العصبي للعرض والتشخيص."""
+    b = _load_bank()
+    return {
+        'available': available(),
+        'model_exists': os.path.exists(MODEL_PATH),
+        'bank_exists': os.path.exists(BANK_PATH),
+        'counts': {k: len(b.get(k, [])) for k in KINDS},
+        'dropped': int(b.get('_dropped', 0)),
+    }
+
+
+NATIVE_SIZE_RANGE = {
+    'dot': (3.5, 9.5),
+    'flower': (12.0, 32.0),
+    'leaf': (10.0, 34.0),
+    'swirl': (12.0, 42.0),
+    'cluster': (58.0, 95.0),
+}
+MAX_NEW_BY_KIND = {
+    'dot': 120,
+    'leaf': 280,
+    'swirl': 280,
+    'flower': 400,
+    'cluster': 650,
+}
+
+
+def _scale_pieces_to_size(pieces, target_mm, max_step=6.5):
+    """تغيير حجم الزخرفة للمقاس المطلوب مع تقسيم الغرز الطويلة وحذف المجهرية لحماية الماكينة."""
+    if not pieces or not target_mm or target_mm <= 0:
+        return pieces
+    pts = np.vstack([p for _, p in pieces])
+    c = (pts.min(0) + pts.max(0)) / 2.0
+    span = float(max(np.ptp(pts[:, 0]), np.ptp(pts[:, 1]), 1e-3))
+    if 0.65 * target_mm <= span <= 1.55 * target_mm:
+        return pieces
+    scale = float(target_mm) / span
+    out = []
+    for col, arr in pieces:
+        p = (np.asarray(arr, float) - c) * scale
+        sub = [p[0]]
+        for q in p[1:]:
+            d = float(math.hypot(q[0] - sub[-1][0], q[1] - sub[-1][1]))
+            if d > max_step:
+                k = int(math.ceil(d / max_step))
+                prev = sub[-1]
+                for step_i in range(1, k):
+                    sub.append(prev + (q - prev) * (step_i / k))
+            sub.append(q)
+        out.append((col, np.asarray(sub, float)))
+    return clean_pieces(out, min_step=0.22)
+
+
 def generate(kind='flower', size_mm=20, n=4, seed=None, temperature=0.75, fresh=False,
              safe_zone=None, origin=(0.0, 0.0)):
-    """زخرفة جديدة بصيغة زخارف المكتبة: من البنك (فوري) أو من النموذج (بطيء على المعالج). None إن لم يتوفر."""
+    """زخرفة جديدة بصيغة زخارف المكتبة: من البنك (فوري) أو من النموذج بترتيب الحَكَم الإدراكي."""
     rng = np.random.default_rng(seed)
     bank = _load_bank().get(kind) or []
     if bank and not fresh and safe_zone is None:
         fit = [m for m in bank if 0.6 * size_mm <= max(m['w'], m['h']) <= 1.6 * size_mm] or bank
         m = fit[int(rng.integers(len(fit)))]
-        return dict(m, pieces=[(c, p.copy()) for c, p in m['pieces']])
+        pcs = _scale_pieces_to_size([(c, p.copy()) for c, p in m['pieces']], size_mm)
+        return _as_motif(pcs, kind, m.get('score', 80))
     model = _load_model()
-    if model is None:
-        return None
-    prompt = [BOS, KIND0 + KINDS.index(kind), size_token(size_mm)]
+    try:
+        from dst_ai.ai import motif_judge as MJ
+    except ImportError:
+        import motif_judge as MJ
+    lo, hi = NATIVE_SIZE_RANGE.get(kind, (10.0, 35.0))
+    gen_mm = float(size_mm) if safe_zone is not None else float(np.clip(size_mm, lo, hi))
     best = None
-    from dst_ai.ai import motif_judge as MJ
-    for toks in model.sample(prompt, n=n, temperature=temperature, rng=rng, safe_zone=safe_zone, origin=origin):
-        pcs = detokenize(toks, clean=True)
-        sc, _ = score_motif(pcs, size_mm)
-        if sc >= 60 and not MJ.acceptable(pcs, kind):
-            sc = 0                                   # صالحة للماكينة لكن شكلها غريب عن زخارفك
-        if best is None or sc > best[0]:
-            best = (sc, pcs)
-    if not best or best[0] < 60:
+    if model is not None:
+        prompt = [BOS, KIND0 + KINDS.index(kind), size_token(gen_mm)]
+        rounds = [
+            (float(temperature), max(int(n), 6)),
+            (max(0.55, float(temperature) * 0.85), max(int(n), 8)),
+            (min(0.95, float(temperature) * 1.12), max(int(n), 8)),
+        ]
+        max_toks = MAX_NEW_BY_KIND.get(kind, 450)
+        for temp_r, batch_r in rounds:
+            for toks in model.sample(prompt, n=batch_r, temperature=temp_r, max_new=max_toks,
+                                     rng=rng, safe_zone=safe_zone, origin=origin):
+                pcs = detokenize(toks, clean=True)
+                q = MJ.composite_quality(pcs, kind, gen_mm)
+                sc = q['total'] if q['acceptable'] else 0.0
+                if sc > 0 and (best is None or sc > best[0]):
+                    best = (sc, pcs)
+            if best is not None:
+                break
+    if (best is None or best[0] <= 0) and safe_zone is None and bank:
+        m = bank[int(rng.integers(len(bank)))]
+        aug_pcs = augment(m['pieces'], rng)
+        best = (float(m.get('score', 75.0)), aug_pcs)
+    if not best or best[0] <= 0:
         return None
-    return _as_motif(best[1], kind, best[0])
+    best_pcs = best[1]
+    if safe_zone is None and size_mm:
+        best_pcs = _scale_pieces_to_size(best_pcs, float(size_mm))
+    return _as_motif(best_pcs, kind, best[0])

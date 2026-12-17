@@ -36,8 +36,10 @@ PIECE_CUTS = {
     'melhfa_nailia': [('border', 'straight_border', 'border')],
     'tuareg': [('chest', 'kabyle_round', 'chest'), ('border', 'straight_border', 'border')],
     'haik': [('ajar', 'straight_border', 'ajar')],
+    'qachabiya': [('front', 'straight_placket', 'front_placket'), ('border', 'straight_border', 'border')],
+    'burnous': [('front', 'straight_placket', 'front_placket'), ('shoulder', 'straight_border', 'shoulder')],
 }
-GEOMETRIC = {'kabyle', 'melhfa_chaouia', 'melhfa_sahara', 'melhfa_nailia', 'tuareg'}
+GEOMETRIC = {'kabyle', 'melhfa_chaouia', 'melhfa_sahara', 'melhfa_nailia', 'tuareg', 'qachabiya', 'burnous'}
 FLORAL_KINDS = ['flower', 'tulip', 'pomegranate', 'carnation', 'bud', 'boteh']
 GEO_KINDS = ['diamond', 'star', 'cross', 'hexagon', 'triangle']
 TECH_SPACING = {'majboud': 0.36, 'fetla': 0.40, 'chaara': 0.42, 'tell': 0.44}
@@ -383,8 +385,8 @@ def generate_full_set(garment, size=40, fabric=None, technique=None, seed=None, 
         if kit is not None:
             kind = 'library:%s' % kit.names.get('main')
     fab = fabric if fabric in R.FABRICS else ('velvet' if (fabric or '').startswith('velvet') else None)
-    from dst_ai import OUTPUT
-    out_dir = out_dir or os.path.join(OUTPUT,
+    from dst_ai import output_dir
+    out_dir = out_dir or os.path.join(output_dir(),
                                       'طقم_%s_%d_%d' % (garment, size, seed))
     out_dir = os.path.abspath(out_dir)
     os.makedirs(out_dir, exist_ok=True)

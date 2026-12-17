@@ -696,6 +696,100 @@ def rasterize(pat, W, H, scale, ox, oy, upto=None, bg=(232, 226, 214), width=1):
     return img
 
 
+def jump_arrays(pat):
+    """مصفوفات القفزات (A→B) بالمليمتر للعرض البصري."""
+    K, X, Y = cmd_arrays(pat)
+    mv = np.where(K <= 1)[0]
+    if len(mv) < 2:
+        empty = np.zeros((0, 2), float)
+        return empty, empty
+    a, b = mv[:-1], mv[1:]
+    jmp = K[b] == 1
+    if not jmp.any():
+        empty = np.zeros((0, 2), float)
+        return empty, empty
+    a, b = a[jmp], b[jmp]
+    return np.column_stack([X[a], Y[a]]), np.column_stack([X[b], Y[b]])
+
+
+def rasterize_trueview(pat, W, H, scale, ox, oy, upto=None, bg=(43, 21, 32), show_jumps=False, hoop_mm=None):
+    """معاينة ثلاثية الأبعاد (TrueView): نسيج قماش + ظل خيط + لمعان الحرير + قفزات وإطار الطارة اختيارياً."""
+    img = np.empty((H, W, 3), np.uint8)
+    yy = np.arange(H, dtype=np.int16)[:, None]
+    xx = np.arange(W, dtype=np.int16)[None, :]
+    weave = ((((xx ^ yy) & 1) * 4 - 2) + ((yy % 3 == 0).astype(np.int16) * 2 - 1))[:, :, None]
+    img[:] = np.clip(np.asarray(bg, np.int16)[None, None, :] + weave, 0, 255).astype(np.uint8)
+
+    if show_jumps:
+        JA, JB = jump_arrays(pat)
+        if len(JA):
+            jax, jay = ox + JA[:, 0] * scale, oy - JA[:, 1] * scale
+            jbx, jby = ox + JB[:, 0] * scale, oy - JB[:, 1] * scale
+            jL = np.hypot(jbx - jax, jby - jay)
+            jn = np.clip(np.ceil(jL), 2, 1200).astype(np.int64)
+            jidx = np.repeat(np.arange(len(jn)), jn)
+            jt = (np.arange(int(jn.sum())) - np.repeat(np.cumsum(jn) - jn, jn)) / np.repeat(jn, jn)
+            keep = (np.arange(len(jidx)) % 5) < 2
+            jxs = (jax[jidx[keep]] + (jbx[jidx[keep]] - jax[jidx[keep]]) * jt[keep]).astype(np.int64)
+            jys = (jay[jidx[keep]] + (jby[jidx[keep]] - jay[jidx[keep]]) * jt[keep]).astype(np.int64)
+            jok = (jxs >= 0) & (jxs < W) & (jys >= 0) & (jys < H)
+            img[jys[jok], jxs[jok]] = (180, 190, 205)
+
+    A, B, C = segment_arrays(pat)
+    if upto is not None:
+        A, B, C = A[:upto], B[:upto], C[:upto]
+    if len(A):
+        pal = np.array([_hex(c) for c in (pat.colors or ['#000000'])] + [(0, 0, 0)], np.uint8)
+        C = np.minimum(C, len(pal) - 2)
+        ax, ay = ox + A[:, 0] * scale, oy - A[:, 1] * scale
+        bx, by = ox + B[:, 0] * scale, oy - B[:, 1] * scale
+        L = np.hypot(bx - ax, by - ay)
+        n = np.clip(np.ceil(L * 1.6), 1, 2000).astype(np.int64)
+        budget = 45_000_000
+        if n.sum() > budget:
+            n = np.maximum(1, (n * budget / n.sum()).astype(np.int64))
+        w = max(1, min(3, int(round(scale * 0.42))))
+        for lo in range(0, len(n), 1_500_000):
+            sl = slice(lo, lo + 1_500_000)
+            nn = n[sl]
+            idx = np.repeat(np.arange(len(nn)), nn) + lo
+            t = (np.arange(int(nn.sum())) - np.repeat(np.cumsum(nn) - nn, nn)) / np.repeat(nn, nn)
+            xs = (ax[idx] + (bx[idx] - ax[idx]) * t).astype(np.int64)
+            ys = (ay[idx] + (by[idx] - ay[idx]) * t).astype(np.int64)
+            ok = (xs >= 1) & (xs < W - 2) & (ys >= 1) & (ys < H - 3)
+            xs, ys, cc = xs[ok], ys[ok], C[idx[ok]]
+            col = pal[cc]
+            sh = (col * 0.30).astype(np.uint8)
+            hi = np.minimum(255, col.astype(np.int16) * 5 // 4 + 38).astype(np.uint8)
+            img[ys + 2, xs + 1] = sh
+            img[ys + 1, xs + 1] = sh
+            img[ys, xs] = col
+            if w >= 2:
+                img[ys + 1, xs] = col
+                img[ys, xs + 1] = col
+            if w >= 3:
+                img[ys - 1, xs] = col
+                img[ys, xs - 1] = col
+            img[ys, xs] = hi
+
+    if hoop_mm is not None:
+        hw, hh = hoop_mm
+        x0, y0, x1, y1 = pat.bounds()
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        fits = (x1 - x0 <= hw + 0.5 and y1 - y0 <= hh + 0.5) or (x1 - x0 <= hh + 0.5 and y1 - y0 <= hw + 0.5)
+        hcol = np.array([220, 185, 65] if fits else [225, 55, 65], np.uint8)
+        rx0 = max(0, min(W - 1, int(round(ox + (cx - hw / 2.0) * scale))))
+        rx1 = max(0, min(W - 1, int(round(ox + (cx + hw / 2.0) * scale))))
+        ry0 = max(0, min(H - 1, int(round(oy - (cy + hh / 2.0) * scale))))
+        ry1 = max(0, min(H - 1, int(round(oy - (cy - hh / 2.0) * scale))))
+        if rx1 > rx0 + 2 and ry1 > ry0 + 2:
+            img[ry0:ry0 + 2, rx0:rx1 + 1] = hcol
+            img[ry1 - 1:ry1 + 1, rx0:rx1 + 1] = hcol
+            img[ry0:ry1 + 1, rx0:rx0 + 2] = hcol
+            img[ry0:ry1 + 1, rx1 - 1:rx1 + 1] = hcol
+    return img
+
+
 def png_bytes(img):
     H, W = img.shape[:2]
     raw = np.concatenate([np.zeros((H, 1), np.uint8), img.reshape(H, -1)], axis=1).tobytes()

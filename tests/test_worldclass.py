@@ -134,7 +134,18 @@ def test_couture_sleeve_back_blouza_chedda_and_set():
           'stitches=%d' % (pat_r.stitch_count() if pat_r else 0))
 
     from dst_ai.ai import self_improve as SI
-    st = SI.run_cycles(cycles=200, couture_probes=2, seed=99)
+    from dst_ai.engine import production as P_
+    import shutil
+    # نسخة مؤقتة من الحالة وتقييم الورشة: الاختبار لا يغيّر الجينات الحقيقية ولا سجل الدورات
+    real_state, real_fb = SI.STATE_PATH, P_.FEEDBACK_PATH
+    SI.STATE_PATH = os.path.join(TMP, 'self_improve_state.json')
+    P_.FEEDBACK_PATH = os.path.join(TMP, 'workshop_feedback.jsonl')
+    if os.path.exists(real_state):
+        shutil.copyfile(real_state, SI.STATE_PATH)
+    try:
+        st = SI.run_cycles(cycles=200, couture_probes=2, seed=99)
+    finally:
+        SI.STATE_PATH, P_.FEEDBACK_PATH = real_state, real_fb
     check('محرّك التعلّم الذاتي (self_improve) يحفظ البذور الأبطال تلقائياً',
           st['last_run']['cycles'] == 200 and len(st['champions']) >= 1,
           'total_cycles=%d champions=%d' % (st['total_cycles'], len(st['champions'])))

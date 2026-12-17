@@ -149,6 +149,26 @@ G = {
             'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve'},
             'border': {'ar': 'حافة الأمام (تُطرَّز مرتين: يمين ويسار الفتحة)', 'how': 'library', 'part': 'strip'},
         }},
+    'qachabiya': {
+        'family': 'caftan',
+        'ar': 'القشابية الجزائرية', 'region': 'الأوراس',
+        'words': ['قشابية', 'القشابية', 'ڨشابية', 'qachabiya', 'kachabia', 'gachabiya', 'djellaba'],
+        'fabric': 'heavy', 'color': 'gold', 'bg': '#4A3728',
+        'note': 'صوف ووبر الجمل — سفية وعقاد وتطريز متين حول الفتحة والرقبة',
+        'pieces': {
+            'front': {'ar': 'فتحة الصدر والسفية', 'how': 'band', 'style': 'chaoui', 'size': (380, 75)},
+            'border': {'ar': 'حاشية الكم والطرف', 'how': 'band', 'style': 'chaoui', 'size': (300, 50)},
+        }},
+    'burnous': {
+        'family': 'caftan',
+        'ar': 'البرنوس الجزائري', 'region': 'كل المناطق',
+        'words': ['برنوس', 'البرنوس', 'برنس', 'burnous', 'bornous', 'barnous'],
+        'fabric': 'heavy', 'color': 'gold', 'bg': '#3B2F2F',
+        'note': 'صوف خالص أبيض أو وبري — حاشية وسفية تقليدية متينة على الواجهة والقبعة',
+        'pieces': {
+            'front': {'ar': 'واجهة البرنوس والسفية', 'how': 'band', 'style': 'kabyle', 'size': (450, 65)},
+            'shoulder': {'ar': 'حاشية الكتف والقبعة', 'how': 'band', 'style': 'kabyle', 'size': (340, 50)},
+        }},
 }
 
 PIECE_WORDS = {
@@ -163,9 +183,9 @@ PIECE_WORDS = {
     'ajar': ['عجار', 'العجار', 'adjar', 'ajar'],
     'fouta': ['فوطة', 'الفوطة', 'fouta'],
     'trousers': ['سروال', 'السروال', 'sirwal', 'serwal', 'pantalon', 'pantalón', 'pants', 'trousers', 'hose', 'pantolon'],
-    'front': ['واجهة', 'الواجهة', 'wajha', 'devant', 'front', 'vorderteil'],
+    'front': ['واجهة', 'الواجهة', 'wajha', 'devant', 'front', 'vorderteil', 'سفية', 'السفية', 'عقاد', 'sfifa', 'placket'],
     'caftan_front': ['واجهة', 'الواجهة', 'wajha', 'devant', 'front', 'قفطان'],
-    'shoulder': ['كتف', 'الكتف', 'خلال', 'epaule', 'épaule', 'shoulder'],
+    'shoulder': ['كتف', 'الكتف', 'خلال', 'قبعة', 'epaule', 'épaule', 'shoulder'],
     'dfara': ['ضفيرة', 'الضفيرة', 'dfara', 'dhfira'],
 }
 SET_WORDS = ['طقم', 'كامل', 'كاملة', 'kamel', 'كل القطع', 'جميع القطع', 'complet', 'ensemble', 'conjunto', 'komplettes', 'set', 'full']

@@ -549,13 +549,124 @@ def shape_fidelity(rgb, pat, bg_tol=60):
     }
 
 
-def image_to_pattern_exact(rgb, width_mm=80.0, ncolors=0, fabric='woven', density='dense', outline=True):
-    """تحويل عالي الدقة للصورة المرفوعة مع فحص تطابق الشكل وإعادة الضبط التلقائي (95–100%)."""
-    pat = image_to_pattern(rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
+def isolate_foreground(rgb, bg_tol=42):
+    """عزل خلفية القماش/الصورة عن التطريز تلقائياً (أشرطة الحواف الأربع + إزالة النقاط المعزولة + توضيح التباين)."""
+    img = np.asarray(rgb, dtype=np.float32)
+    H, W = img.shape[:2]
+    m = max(3, min(8, min(H, W) // 16))
+    borders = np.concatenate([
+        img[:m, :, :].reshape(-1, 3),
+        img[-m:, :, :].reshape(-1, 3),
+        img[:, :m, :].reshape(-1, 3),
+        img[:, -m:, :].reshape(-1, 3),
+    ])
+    bg = np.median(borders, axis=0)
+    mad = np.median(np.linalg.norm(borders - bg, axis=1))
+    tol = max(float(bg_tol), min(85.0, float(bg_tol) + 1.8 * float(mad)))
+    dist = np.linalg.norm(img - bg, axis=2)
+    fg = dist > tol
+    min_pixels = max(8, int(round(H * W * 0.0005)))
+    lab, n = ndimage.label(fg, structure=np.ones((3, 3)))
+    if n > 0:
+        sizes = np.bincount(lab.ravel())
+        keep = sizes >= min_pixels
+        keep[0] = False
+        fg = keep[lab]
+    if not fg.any():
+        return np.asarray(rgb, dtype=np.uint8)
+    out = np.full_like(img, 255.0)
+    fg_vals = img[fg]
+    lo = np.percentile(fg_vals, 2, axis=0)
+    hi = np.percentile(fg_vals, 98, axis=0)
+    span = np.maximum(hi - lo, 25.0)
+    stretched = np.clip((fg_vals - lo) / span * 235.0 + 10.0, 0.0, 245.0)
+    out[fg] = stretched
+    return out.clip(0, 255).astype(np.uint8)
+
+
+def analyze_garment_photo(rgb):
+    """محلّل بصري فوري لصورة لباس أو تطريز (أوفلاين): يقدّر اللباس والتقنية والقماش والألوان والتناظر."""
+    img = np.asarray(rgb, dtype=np.float32)
+    H, W = img.shape[:2]
+    m = max(3, min(8, min(H, W) // 16))
+    borders = np.concatenate([
+        img[:m, :, :].reshape(-1, 3),
+        img[-m:, :, :].reshape(-1, 3),
+        img[:, :m, :].reshape(-1, 3),
+        img[:, -m:, :].reshape(-1, 3),
+    ])
+    bg = np.median(borders, axis=0)
+    bg_luma = float(0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2])
+    bg_is_dark = bg_luma < 95.0
+    bg_is_indigo = (bg[2] > bg[0] + 20) and (bg[2] > bg[1] + 15)
+
+    fg_mask = np.linalg.norm(img - bg, axis=2) > 40.0
+    fg_ratio = float(fg_mask.mean()) if fg_mask.size else 0.0
+    symmetry = 0.0
+    if fg_mask.any():
+        left = fg_mask[:, :W // 2]
+        right = np.fliplr(fg_mask[:, W - (W // 2):])
+        inter = float((left & right).sum())
+        union = float((left | right).sum())
+        symmetry = round(inter / max(union, 1.0), 3)
+
+    fg_px = img[fg_mask] if fg_mask.sum() >= 20 else img.reshape(-1, 3)
+    # قياس النسبة الذهبية/المعدنية والألوان المشبعة المتعددة
+    r, g, b = fg_px[:, 0], fg_px[:, 1], fg_px[:, 2]
+    warm_gold = ((r > 130) & (g > 95) & (b < 110) & (r >= g * 0.95)).mean()
+    cool_silver = ((np.abs(r - g) < 18) & (np.abs(g - b) < 18) & (r > 155)).mean()
+    chroma = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    colorful = (chroma > 65).mean()
+    is_metallic = bool((warm_gold + cool_silver) > 0.35)
+
+    # تقدير النمط والتقنية
+    ys, xs = np.nonzero(fg_mask) if fg_mask.any() else (np.array([0, H - 1]), np.array([0, W - 1]))
+    aspect = float(max(1, ys.max() - ys.min())) / float(max(1, xs.max() - xs.min()))
+    if bg_is_indigo and cool_silver > 0.25:
+        garment, tech, fab = 'tuareg', 'geometric', 'light'
+    elif colorful > 0.45 and not bg_is_dark:
+        garment, tech, fab = 'kabyle', 'geometric', 'woven'
+    elif aspect > 1.45 and bg_is_dark:
+        garment, tech, fab = 'caftan', ('majboud' if is_metallic else 'terz'), 'velvet'
+    elif fg_ratio < 0.14 and bg_is_dark:
+        garment, tech, fab = 'karakou', 'fetla', 'velvet'
+    elif bg_is_dark:
+        garment, tech, fab = ('karakou' if symmetry >= 0.35 else 'fergani'), ('majboud' if is_metallic else 'terz'), 'velvet'
+    else:
+        garment, tech, fab = 'blouza', 'terz', 'light'
+
+    # استخراج أبرز الألوان
+    dom_cols = []
+    try:
+        _, C = auto_colors(img.clip(0, 255).astype(np.uint8))
+        dom_cols = ['#%02x%02x%02x' % tuple(int(np.clip(v, 0, 255)) for v in c) for c in C[:6]]
+    except Exception:
+        med = np.median(fg_px, axis=0)
+        dom_cols = ['#%02x%02x%02x' % tuple(int(np.clip(v, 0, 255)) for v in med)]
+
+    return {
+        'recommended_garment': garment,
+        'recommended_technique': tech,
+        'recommended_fabric': fab,
+        'dominant_colors': dom_cols,
+        'symmetry': symmetry,
+        'is_metallic': is_metallic,
+        'foreground_ratio': round(fg_ratio, 3),
+    }
+
+
+def image_to_pattern_exact(rgb, width_mm=80.0, ncolors=0, fabric='woven', density='dense', outline=True, clean_bg=False):
+    """تحويل عالي الدقة للصورة المرفوعة مع عزل اختياري للخلفية وفحص تطابق الشكل وإعادة الضبط التلقائي (95–100%)."""
+    from dst_ai.engine import rules as R
+    work_rgb = isolate_foreground(rgb) if clean_bg else rgb
+    pat = image_to_pattern(work_rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
                            density=density, outline=outline, min_area=1.0)
-    fid = shape_fidelity(rgb, pat)
+    fid = shape_fidelity(work_rgb, pat)
     if fid['fidelity_pct'] < 92.0 and not outline:
-        pat = image_to_pattern(rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
-                               density='dense', outline=True, min_area=0.8)
-        fid = shape_fidelity(rgb, pat)
+        p2 = image_to_pattern(work_rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
+                              density='dense', outline=True, min_area=0.8)
+        f2 = shape_fidelity(work_rgb, p2)
+        if f2['fidelity_pct'] >= fid['fidelity_pct']:
+            pat, fid = p2, f2
+    R.autofix(pat)
     return pat, fid

@@ -26,7 +26,7 @@ KIND_WORDS = {
     'swirl': ['لفات', 'لفّات', 'لفة', 'لولبي', 'حلزون', 'حلزوني', 'تعريجات', 'swirls', 'curls', 'scroll'],
 }
 KIND_LOOKUP = {dz.norm(w): k for k, ws in KIND_WORDS.items() for w in ws}
-NO_WORDS = {dz.norm(w) for w in ['بدون', 'بلا', 'دون', 'without', 'no']}
+NO_WORDS = {dz.norm(w) for w in ['بدون', 'بلا', 'دون', 'without', 'no', 'sans', 'ohne', 'sin', 'senza', 'olmadan', 'zonder']}
 DENSE = {dz.norm(w): v for v, ws in ((0.30, ['بسيط', 'بسيطة', 'خفيف', 'خفيفة', 'قليل', 'simple', 'light']),
                                       (0.42, ['متوسط', 'متوسطة', 'عادي', 'medium']),
                                       (0.55, ['كثيف', 'كثيفة', 'مزخرف', 'مزخرفة', 'معمر', 'معمرة', 'غني', 'غنية', 'مليان',
@@ -65,7 +65,12 @@ def _merge_lexicon():
         for w in langs.values():
             if ' ' not in w:
                 KIND_LOOKUP.setdefault(dz.norm(w), k)
-    NO_WORDS.update(dz.norm(w) for w in V.WITHOUT.values() if ' ' not in w)
+    for item in V.WITHOUT.values():
+        ws = item if isinstance(item, (list, tuple, set)) else [item]
+        for w in ws:
+            w = str(w).strip()
+            if w and ' ' not in w:
+                NO_WORDS.add(dz.norm(w))
     for d, langs in V.DENS.items():
         for w in langs.values():
             if ' ' not in w:
@@ -75,17 +80,17 @@ def _merge_lexicon():
 _merge_lexicon()
 
 TECH_WORDS = {
-    'fetla': ['فتلة', 'الفتلة', 'فتله', 'بالفتلة', 'ftla', 'fetla', 'fatla', 'fetfla', 'cordonnet'],
-    'majboud': ['مجبود', 'المجبود', 'بالمجبود', 'مجبد', 'medjboud', 'majboud', 'mejboud', 'mjboud', 'madjboud'],
-    'terz': ['طرز', 'الطرز', 'بالطرز', 'طرزة', 'ساتان', 'terz', 'tarz', 'satin', 'satén', 'saten', 'remplissage'],
-    'geometric': ['قبائلي', 'قبائلية', 'هندسي', 'هندسية', 'بربري', 'امازيغي', 'kbayli', 'kabyle', 'berbere', 'amazigh',
+    'fetla': ['فتلة', 'الفتلة', 'فتله', 'بفتلة', 'بفتله', 'بالفتلة', 'ftla', 'fetla', 'fatla', 'fetfla', 'cordonnet'],
+    'majboud': ['مجبود', 'المجبود', 'بمجبود', 'بالمجبود', 'مجبد', 'medjboud', 'majboud', 'mejboud', 'mjboud', 'madjboud'],
+    'terz': ['طرز', 'الطرز', 'بطرز', 'بالطرز', 'طرزة', 'ساتان', 'terz', 'tarz', 'satin', 'satén', 'saten', 'remplissage'],
+    'geometric': ['قبائلي', 'قبائلية', 'بقبائلي', 'هندسي', 'هندسية', 'بهندسي', 'بربري', 'امازيغي', 'kbayli', 'kabyle', 'berbere', 'amazigh',
                   'géométrique', 'geometrique', 'geometrisch', 'geometric'],
 }
 TECH_LOOKUP = {dz.norm(w): k for k, ws in TECH_WORDS.items() for w in ws}
 FAMILY_WORDS = {
     'gandoura': ['قندورة', 'القندورة', 'قندوره', 'القندوره', 'للقندورة', 'للقندوره', 'gandoura', 'qandoura'],
     'robe': ['روبة', 'الروبة', 'روبه', 'الروبه', 'فستان', 'الفستان', 'robe', 'roba', 'dress', 'abito', 'vestido', 'kleid', 'elbise'],
-    'kabyle': ['قبائلية', 'القبائلية', 'قبايلية', 'kabyle'],
+    'kabyle': ['قبائلية', 'القبائلية', 'قبايلية', 'قبائلي', 'القبائلي', 'قبايلي', 'kabyle'],
     'caftan': ['قفطان', 'القفطان', 'caftan', 'kaftan'],
     'chaoui': ['شاوية', 'الشاوية', 'ملحفة', 'chaoui', 'chaouia'],
 }
@@ -128,6 +133,7 @@ NEW_WORDS = {dz.norm(w) for w in ['من الصفر', 'جديد كليا', 'جد�
 def understand(text):
     """يعيد dict للطلب، أو None إن لم يكن طلب قطعة كاراكو."""
     text = dz._DIAC.sub('', text)
+    text = re.sub(r'(\d+(?:[.,]\d+)?)\s*[xX×*]\s*(\d+(?:[.,]\d+)?)', r'\1 × \2', text)
     # كلمات العربيزي بأرقام (ta9، bwra9، 3la، m3amer) كلمة واحدة وليست رقماً
     raw = re.findall(r'[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+|[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[0-9]+[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[379](?!cm|mm|m|cm)[a-zA-Z]{2,}[a-zA-Z0-9]*|\d+(?:[.,]\d+)?|[^\W\d_]+', text)
     toks = [dz.norm(t) for t in raw]
@@ -151,8 +157,6 @@ def understand(text):
         # عائلة اللباس (قندورة / روبة / فستان / قفطان...)
         if t in FAMILY_LOOKUP and not req.get('family'):
             req['family'] = FAMILY_LOOKUP[t]
-            if t in TECH_LOOKUP and req['family'] == 'kabyle':
-                req['technique'] = 'geometric'
             continue
         part, _ = dz._lookup(t, PART_LOOKUP)
         if part and req['part'] is None:
@@ -165,7 +169,7 @@ def understand(text):
         if t in LOT_WORDS:
             lot_pending = True
             continue
-        if not lot_pending and t in (dz.norm('والورود'), dz.norm('والنوار'), 'flowers', 'fleurs') and i + 1 < len(toks) and dz._lookup(toks[i + 1], dz.COLOR_WORDS)[0]:
+        if not negate and not lot_pending and t in (dz.norm('والورود'), dz.norm('والنوار'), 'flowers', 'fleurs') and i + 1 < len(toks) and dz._lookup(toks[i + 1], dz.COLOR_WORDS)[0]:
             accent_colors.append(dz._lookup(toks[i + 1], dz.COLOR_WORDS)[0])
             skip.add(i + 1)
             continue
@@ -192,8 +196,9 @@ def understand(text):
         if t in DENSE:
             req['density'] = DENSE[t]
             continue
-        if t in TECH_LOOKUP:
-            req['technique'] = TECH_LOOKUP[t]
+        tech_hit = TECH_LOOKUP.get(t) or (TECH_LOOKUP.get(t[1:]) if len(t) > 3 and t[0] in 'بbwل' else None)
+        if tech_hit:
+            req['technique'] = tech_hit
             continue
         bi = (t + ' ' + toks[i + 1]) if i + 1 < len(toks) else ''
         if bi in dz.COLOR_WORDS:
@@ -220,6 +225,9 @@ def understand(text):
             v = float(t.replace(',', '.'))
             nxt = toks[i + 1] if i + 1 < len(toks) else ''
             unit, _ = dz._lookup(nxt, dz.UNITS)
+            if unit is None and i + 2 < len(toks) and toks[i + 1] in ('×', 'x', '*'):
+                nxt3 = toks[i + 3] if i + 3 < len(toks) else ''
+                unit, _ = dz._lookup(nxt3, dz.UNITS)
             nums.append(v * (unit or (10.0 if v <= 150 else 1.0)))
     if req['part'] is None:
         if not any(t in JACKET_WORDS for t in toks):
@@ -227,6 +235,8 @@ def understand(text):
         req['part'] = 'neck'
         req['jacket'] = True
         req['family'] = 'karakou'           # قوالب الكاراكو فقط (واجهة السترة كما في أمر الزي)
+    if req.get('family') == 'kabyle' and not req.get('technique'):
+        req['technique'] = 'geometric'
     if nums:
         req['width'] = nums[0]
         if len(nums) > 1:

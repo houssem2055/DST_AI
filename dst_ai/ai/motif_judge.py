@@ -13,9 +13,16 @@ import math
 import os
 import sys
 
+_cand_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if os.path.exists(os.path.join(_cand_root, 'dst_ai', '__init__.py')) and _cand_root not in sys.path:
+    sys.path.insert(0, _cand_root)
+
 import numpy as np
 
-from dst_ai import ROOT as HERE  # noqa: E402
+try:
+    from dst_ai import ROOT as HERE  # noqa: E402
+except ImportError:
+    HERE = os.path.dirname(os.path.abspath(__file__))
 REF_PATH = os.path.join(HERE, 'cache', 'motif_ref.npz')
 KINDS = ['flower', 'leaf', 'swirl', 'dot', 'cluster']
 K_NN = 10
@@ -198,10 +205,14 @@ def workshop_bias(pieces, kind):
     if _fb is None:
         _fb = {}
         try:
-            from dst_ai.engine import production as P
-            for r in P.feedback():
-                for m in r.get('motifs', []):
-                    _fb.setdefault(m['kind'], []).append((1.0 if r['verdict'] == 'approve' else -1.0, np.array(m['f'])))
+            try:
+                from dst_ai.engine import production as P
+            except ImportError:
+                P = None
+            if P is not None:
+                for r in P.feedback():
+                    for m in r.get('motifs', []):
+                        _fb.setdefault(m['kind'], []).append((1.0 if r['verdict'] == 'approve' else -1.0, np.array(m['f'])))
         except Exception:
             _fb = {}
     items = _fb.get(kind)
@@ -224,6 +235,112 @@ def reload_feedback():
 
 def acceptable(pieces, kind):
     return realism(pieces, kind) + workshop_bias(pieces, kind) >= min_real_for(kind)
+
+
+def smoothness(pieces):
+    """0–1: نعومة انتظام الغرز وتدفّق المنحنيات (يميز الزخرفة النظيفة عن الخربشة العشوائية)."""
+    ps = [np.asarray(p, float) for _, p in pieces if len(p) >= 2]
+    if not ps:
+        return 0.0
+    Ds = [np.diff(p, axis=0) for p in ps]
+    D = np.vstack([d for d in Ds if len(d)])
+    L = np.hypot(D[:, 0], D[:, 1])
+    ok = L > 1e-6
+    D, L = D[ok], L[ok]
+    if len(L) < 3:
+        return 0.5
+    step_cv = float(np.std(L) / max(float(np.mean(L)), 1e-6))
+    step_reg = float(np.clip(1.0 - step_cv * 0.6, 0.0, 1.0))
+    u = D / L[:, None]
+    cosn = (u[1:] * u[:-1]).sum(1)
+    # الساتان المتناوب (cos < -0.5) مقبول بشرط انتظامه؛ نكافئ الانسيابية في الخطوط الجارية ونعاقب الفوضى العشوائية
+    non_satin = cosn[cosn >= -0.5]
+    if len(non_satin) >= 2:
+        flow_reg = float(np.clip(np.mean((non_satin + 1.0) * 0.5), 0.0, 1.0))
+    else:
+        flow_reg = 0.85
+    return round(float(np.clip(0.5 * step_reg + 0.5 * flow_reg, 0.0, 1.0)), 4)
+
+
+def composite_quality(pieces, kind, size_mm=20.0):
+    """تقييم إدراكي شامل للزخرفة: الماكينة + الواقعية + ذوق الورشة + التناظر + النعومة."""
+    try:
+        from dst_ai.ai import motifgen as MG
+    except ImportError:
+        import motifgen as MG
+    sc, reason = MG.score_motif(pieces, size_mm, kind=kind)
+    if sc <= 0:
+        return {
+            'total': 0.0, 'machine': 0.0, 'realism': 0.0, 'workshop_bias': 0.0,
+            'symmetry': 0.0, 'smoothness': 0.0, 'acceptable': False, 'reason': reason,
+        }
+    alt_ref = os.path.join(HERE, 'motif_ref.npz')
+    has_ref = os.path.exists(REF_PATH) or os.path.exists(alt_ref) or (_ref is not None)
+    r = float(realism(pieces, kind)) if has_ref else 50.0
+    wb = float(workshop_bias(pieces, kind)) if has_ref else 0.0
+    bs = float(bilateral_symmetry(pieces))
+    rs = float(radial_symmetry(pieces))
+    sm = float(smoothness(pieces))
+    if kind in ('flower', 'dot'):
+        sym_q = 0.65 * rs + 0.35 * bs
+    elif kind in ('leaf', 'cluster'):
+        sym_q = 0.75 * bs + 0.25 * rs
+    else:
+        sym_q = 0.5 * sm + 0.5 * max(bs, rs)
+    ok = (sc >= 60) and ((r + wb) >= min_real_for(kind))
+    adj_real = min(100.0, max(0.0, r + wb))
+    total = round((0.38 * float(sc) + 0.37 * adj_real + 15.0 * sym_q + 10.0 * sm) * (1.0 if ok else 0.5), 2)
+    return {
+        'total': total,
+        'machine': round(float(sc), 1),
+        'realism': round(r, 1),
+        'workshop_bias': round(wb, 2),
+        'symmetry': round(sym_q, 3),
+        'smoothness': round(sm, 3),
+        'acceptable': bool(ok),
+        'reason': reason,
+    }
+
+
+def _motif_grid12(pieces, bins=12):
+    ps = [np.asarray(p, float) for _, p in pieces if len(p) >= 2]
+    g = np.zeros((bins, bins), dtype=bool)
+    if not ps:
+        return g
+    P = np.vstack(ps)
+    c = P - P.mean(0)
+    span = max(float(np.ptp(c[:, 0])), float(np.ptp(c[:, 1])), 1e-3)
+    qx = np.clip(np.floor((c[:, 0] / span + 0.5) * (bins - 1e-6)).astype(int), 0, bins - 1)
+    qy = np.clip(np.floor((c[:, 1] / span + 0.5) * (bins - 1e-6)).astype(int), 0, bins - 1)
+    g[qx, qy] = True
+    return g
+
+
+def select_diverse_top(candidates, kind, k=10, size_mm=20.0, max_iou=0.85):
+    """ينتقي أفضل K زخرفة متقبلة ومتنوعة شكلياً مع استبعاد المتشابهات (IoU > max_iou)."""
+    scored = []
+    for pcs in candidates:
+        q = composite_quality(pcs, kind, size_mm=size_mm)
+        if q['acceptable']:
+            scored.append((q['total'], pcs, q))
+    scored.sort(key=lambda t: -t[0])
+    chosen = []
+    grids = []
+    for _, pcs, q in scored:
+        g = _motif_grid12(pcs)
+        dup = False
+        for pg in grids:
+            inter = float((g & pg).sum())
+            union = float((g | pg).sum())
+            if union > 0 and (inter / union) > max_iou:
+                dup = True
+                break
+        if not dup:
+            chosen.append((pcs, q))
+            grids.append(g)
+            if len(chosen) >= int(k):
+                break
+    return chosen
 
 
 # ----------------------------------------------------------------------------
@@ -264,7 +381,10 @@ def selftest():
 
 
 def filter_bank(src, dst=None):
-    from dst_ai.ai import motifgen as MG
+    try:
+        from dst_ai.ai import motifgen as MG
+    except ImportError:
+        import motifgen as MG
     z = np.load(src)
     co, po, pc, mo = z['coords'], z['piece_off'], z['piece_col'], z['motif_off']
     keep, stats = [], {k: [0, 0] for k in KINDS}

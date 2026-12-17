@@ -545,10 +545,14 @@ class Library:
         return {'count': len(ds), 'w': float(np.median([d['w'] for d in ds])), 'h': float(np.median([d['h'] for d in ds])),
                 'n': int(np.median([d['n'] for d in ds]))}
 
-    def search(self, part=None, min_w=None, max_w=None, text=None):
+    def search(self, part=None, min_w=None, max_w=None, text=None, family=None, technique=None):
         out = []
         for d in self.designs:
             if part and d['part'] != part:
+                continue
+            if family and d.get('family') != family:
+                continue
+            if technique and d.get('technique') != technique:
                 continue
             if min_w and d['w'] < min_w:
                 continue

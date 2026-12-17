@@ -36,7 +36,7 @@ def main():
     assert 'save_pretrained_gguf' in src(P[9]) and 'files.upload' in src(Mo[2]) and 'MJ.acceptable' in src(Mo[6]) and 'motifgen.npz' in src(Mo[7])
     planner_settings = src(P[2]).split('\n', 1)[1]
     motif_settings = src(Mo[1]).split('\n', 1)[1].replace('MAX_ITERS, EVAL_EVERY = 24, 8e-4, 8000, 500',
-                                                          'MAX_ITERS, EVAL_EVERY = 24, 8e-4, 15000, 500')
+                                                          'MAX_ITERS, EVAL_EVERY = 24, 8e-4, 22000, 500')
     motif_load = src(Mo[2])
     motif_load = motif_load[motif_load.index('import numpy as np, motifgen as M'):]
     cells = [cell('markdown', '''

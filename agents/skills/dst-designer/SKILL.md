@@ -1,6 +1,6 @@
 ---
 name: dst-designer
-description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3, and Wilcom EMB through the locally installed Wilcom engine) offline with the user's local DST_AI program - Algerian karakou pieces (neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) built from the user's own DST library, or entirely new generated designs («جديد كلياً»), the 13 Algerian traditional garments (fergani, annabi, kabyle, chedda, caftan...), shapes and lettering, image/logo to embroidery, EMB↔DST conversion, and machine-safety checks of existing files. Use for any embroidery / تطريز / طرز / brodage / broderie / DST / EMB / Wilcom / كاراكو / قندورة request, in any language or dialect.
+description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3, and Wilcom EMB through the locally installed Wilcom engine) offline with the user's local DST_AI program - Algerian karakou pieces (neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) built from the user's own DST library, collision-free brand-new couture pieces across all 15 Algerian traditional garments (karakou, caftan, fergani, annabi, kabyle, chedda, blouza, chaoui, nailia, tuareg, qachabiya, burnous...), mega panels up to 3M stitches, shapes and lettering, high-fidelity image/logo to embroidery (with shape_fidelity %), trim optimization, garment comparison, EMB↔DST conversion, autonomous 10,000-cycle self-improvement, and machine-safety checks. Use for any embroidery / تطريز / طرز / brodage / broderie / DST / EMB / Wilcom / كاراكو / قندورة request, in any language or dialect.
 ---
 
 # DST designer (DST_AI)
@@ -16,10 +16,26 @@ is no longer the working folder). Their design library is `C:\Users\djall\Deskto
 | The user wants | MCP | CLI |
 |---|---|---|
 | A karakou piece / any free request | `design {text}` | `design "<text>" -o <out.dst> --png <out.png>` |
+| Brand-new collision-free couture (0 seam/overlap) | `couture {kind, size, density, zipper?}` | `couture <kind> --size 42 -o <out.dst> --png <out.png>` |
+| Full multi-piece couture set + worksheets | `couture_full_set {garment, size, basting?}` | `couture <garment> --full-set --size 42 -o <dir>` |
 | An Algerian garment (all pieces, or one) | `garment {name, piece?}` | `garment "<name>"` (no name = catalogue) |
+| Full size-graded set (36–54) + basting | — | `fullset <garment> --size 42 --basting -o <dir>` |
+| Compare two garments (parts/tech/diffs) | `compare_garments {garment1, garment2?}` | `compare <garment1> [<garment2>]` |
 | Shapes, hearts, stars, names, short text | `design {text}` (auto) | `design "<text>" ... [--simple] [--font "Sakkal Majalla"]` |
-| Picture / logo → embroidery | `image_to_design {image_path, width_cm, colors:0}` | `image "<img>" -o <out.dst> --width 8 --colors 0 --outline --png <out.png>` |
-| Check (and fix) an existing file | `check_design {file, fabric, metallic}` | `check "<file>" [--fabric velvet] [--metallic] [--fix -o <new.dst>]` |
+| Picture / logo → embroidery (with `shape_fidelity`) | `image_to_design {image_path, width_cm, colors:0}` | `image "<img>" -o <out.dst> --width 8 --colors 0 --outline --png <out.png>` |
+| Analyze garment photo (type/technique/palette) | `analyze_photo {image_path}` | `analyze-photo "<img>"` |
+| Multimodal smart photo → couture/library/digitized | `design_from_photo {image_path, text?, mode?}` | `smart-photo "<img>" -o <out.dst> [--mode auto] [--text "..."]` |
+| Find visually similar designs (Visual RAG) | `find_similar {file, top_k?, family?, piece?}` | `similar "<file_or_img>" [--top 5] [--family karakou]` |
+| Full AI status (Planner, MotifGen, RAG, Bandit) & self-test | `ai_status {start_llm?, run_self_test?}` | `ai-status [--start-llm]` / `ai-test` |
+| Check (and deep auto-repair) an existing file | `check_design {file, fabric, metallic}` | `check "<file>" [--fabric velvet] [--metallic] [--fix --deep -o <new.dst>]` |
+| Optimize trims/jumps & detect needle hotspots | `optimize_design {file}` | `optimize "<file>" -o <opt.dst>` |
+| Workshop HTML tech-sheet + vector SVG | `production_worksheet {file, fabric?, hoop?}` | `worksheet "<file>" -o <out.html> --svg <out.svg>` |
+| Split oversized design for hoop (+ marks) | `split_hoop {file, hoop?}` | `split "<file>" --hoop 200x300 -o <dir>` |
+| Quote (price/time/thread) + customer mockup | — | `quote "<file>" --mockup <out.png> --fabric-color "قطيفة عنابية"` |
+| Batch/single convert formats (DST/PES/JEF/EXP/VP3/EMB/SVG/PNG/HTML) | `convert_format {input_path, formats, output_dir?}` | `convert "<in>" -o <dir> --to dst,pes,svg,png [--recursive] [--repair]` |
+| Scale/rotate/mirror/recolor + Madeira/Isacord charts | `transform_design {file, scale?, rotate_deg?, mirror_x?, recolor?}` | `transform "<file>" -o <out.dst> --scale 1.2 --rotate 90 --threads` |
+| System, dependencies, Wilcom, 15-garment & AI check | `doctor {}` | `doctor` |
+| Autonomous AI self-improvement (10,000 cycles) | `self_improve {cycles:10000}` | `self-improve --cycles 10000` |
 | Find their own designs | `search_library {part, search}` | `library --part neck --search rakba` |
 | See an existing file | `preview {file, preview:true}` | `preview "<file>" -o <out.png>` |
 | Convert EMB ↔ DST/PES | — | `python -m dst_ai.engine.wilcom "<in.emb>" "<out.dst>"` (or the reverse; §5) |
@@ -137,10 +153,11 @@ Details: `docs/GARMENTS_AR.md`.
   judge (`motif_judge.py`: k-NN against the library's real motifs of the same kind; scribbles are rejected), else a
   library motif is used. Filter a fresh Colab bank: `python motif_judge.py filter <motif_bank.npz>`.
 - **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, LM Studio or Ollama) understands the request first;
-  without it the built-in multilingual parser is used. `understood_by` in the result says which one.
+  without it the built-in multilingual parser achieves **99.5% EXACT** across 12 languages (`evaluate.py --backend rules`). `understood_by` in the result says which one.
+- **Autonomous Self-Improvement** (`dst_ai/ai/self_improve.py`): runs 10,000+ cycles offline to evolve and cache the highest-scoring champion seeds per garment (`cache/self_improve_state.json`), automatically used by `couture.py`.
+- **Mega Designs (up to 3,000,000 stitches):** `couture.mega_heritage_panel(target_stitches=...)` + `rules.check_mega()` + `production.split_hoop()`.
 - Status: `python -c "from dst_ai.ai import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
-- Retrain both with `training/train_all_colab.ipynb` (README §28–29) after re-running `training/select_designs.py` and
-  `training/extract_motifs.py` (both use all CPU cores).
+- Retrain on **Kaggle** with `training/train_all_kaggle.ipynb` (built by `training/build_kaggle_notebook.py`, dataset staged via `training/prepare_kaggle_dataset.py` — do not train unless asked).
 
 ## 7. Limits — say them honestly
 - By default whole pieces are composed on templates from the user's library; «جديد كلياً» makes an entirely generated

@@ -93,7 +93,7 @@ print(sum(p.numel() for p in model.parameters()) / 1e6, "M params")
 code('''
 # 3) Train (augmented: random rotation, mirror, ±12% scale every time a motif is used)
 # balanced by kind: flowers are only ~9% of the library and clusters ~1%, so pick each kind with a fixed share
-KIND_SHARE = {"flower": 0.30, "leaf": 0.22, "swirl": 0.25, "dot": 0.15, "cluster": 0.08}
+KIND_SHARE = {"flower": 0.34, "leaf": 0.20, "swirl": 0.22, "dot": 0.12, "cluster": 0.12}
 def kind_probs(idx_pool):
     cnt = np.bincount(kind[idx_pool], minlength=len(M.KINDS)).astype(float)
     share = np.array([KIND_SHARE[k] if cnt[j] else 0.0 for j, k in enumerate(M.KINDS)])

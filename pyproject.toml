@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dst-ai"
-version = "1.0.0"
+version = "2.0.0"
 description = "Offline Algerian traditional embroidery (DST/PES/JEF/EXP/VP3/EMB) designer with AI motif generation and pattern-aware grading."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,9 +16,27 @@ dependencies = [
     "scipy>=1.13.0",
 ]
 
+[project.scripts]
+dst-ai-cli = "dst_ai.cli.dst_cli:main"
+dst-ai-mcp = "dst_ai.cli.mcp_server:main"
+
+[project.gui-scripts]
+dst-ai = "dst_ai.ui.app:main"
+
 [project.optional-dependencies]
+ai = [
+    "onnxruntime>=1.18.0",
+]
 training = [
     "torch>=2.2.0",
     "datasets>=2.18.0",
     "transformers>=4.40.0",
+    "peft>=0.11.0",
+    "accelerate>=0.30.0",
 ]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["dst_ai*"]

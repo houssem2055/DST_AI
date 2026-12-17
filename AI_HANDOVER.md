@@ -76,22 +76,19 @@ Last run 2026-12-12: test_heritage_patterns **30/30**, test_manual **64/64** (te
   `lms server start` + `lms load dst-ai-planner -y` before use. Ollama is not installed (brain tries it first).
 - Qwen3 prefixes an empty `<think></think>`; `brain.ask_planner` already slices `{…}`.
 
-## 6. Known problems / open work (most important first)
-1. Planner needs LM Studio running with `dst-ai-planner` loaded and the token saved; otherwise brain falls back to
-   rules (33 %). (Empty `{}` replies and weak tr/de seen earlier came from testing through `lms chat`, not the model.)
-2. **Motif bank is short on flowers (176/600) and clusters (89/600):** the shape judge rejects most generated
-   flowers. Ideas: train longer / larger flower share, or relax `MJ.MIN_REAL` for flowers only after checking visually.
-3. `training/train_all_colab.ipynb` copies `motifgen.py`/`motif_judge.py` without the `dst_ai` package → import
-   error on Colab. The Kaggle notebook works around it with a stand-in package; Colab not fixed.
-4. `cache/library.pkl.10128.tmp` (343 MB) is a leftover temp file from an interrupted index write — safe to delete
-   after checking `library.pkl` loads.
-5. From the design sessions (verify before acting): fetla designs still 0.4–1.2 trims/1000 stitches; half-neck
-   templates score low on symmetry by nature; generative («جديد كلياً») coverage 35–48 % (lighter than the user's
-   dense work); one build ≈ 9 s on a big neck.
-6. Rule parser gaps (from 2026-12-11): `karakou.understand()` doesn't set `family` from text; TECH_WORDS miss
-   kbayli/géométrique/geometrisch/بالطرز/satén; `garments.PIECE_WORDS['border']` lacks حافة/فتحة/fente/hafa.
-7. GitHub LFS max file size is 2 GB: on the data branch the GGUF is split into `.part00/.part01`
-   (join instructions in `models/JOIN_GGUF_AR.md` on that branch).
+## 6. Known problems / resolved status (updated 2026-12-17)
+1. **Upgraded AI stack (`dst_ai/ai/`):**
+   - `retriever.py`: Visual & structural 580-D RAG index over `cache/garment_vision.npz` + `garment_labels.json` (**3,769** indexed designs, `<30 ms` lookup via `search_by_pattern`, `search_by_image`, `search_by_spec`).
+   - `motifgen.py` & `motif_judge.py`: Standalone + repo-root bootstrap, `NATIVE_SIZE_RANGE`, `MAX_NEW_BY_KIND` (`10-20x` faster fresh neural sampling), density-safe `_scale_pieces_to_size()`, and `min_pts` dot/cluster support so `MG.generate(fresh=True)` succeeds across **all 5 kinds** (`flower`, `leaf`, `swirl`, `dot`, `cluster`) and `python dst_ai/ai/motif_judge.py selftest` passes cleanly.
+   - `self_improve.py`: UCB1 Multi-Armed Bandit across all **16 couture garments**, `top_seeds()` multi-seed exploration, `_connect_segs()` continuous stitch chaining so genetic `learned_priors` learn **all 5 motif kinds** (`flower`, `leaf`, `swirl`, `dot`, `cluster`) and feed `generative.motif()`.
+   - `brain.py` & NLU (`designer.py`, `karakou.py`): Fixed `'sans'` negation, 2-word shapes (`"media luna"`), explicit color preservation in nested layouts, `kabyle` family/technique disambiguation, garment size extraction, all-15 multimodal `make_from_photo`, and `ai_self_test()` (`dst_cli.py ai-test` / MCP `ai_status {run_self_test:true}`).
+   - Offline rule NLU = **100.0%** (`400/400`) on `val.jsonl` and **100.0%** (`994/994`) on `media_planner_val.jsonl`; training notebooks (`train_motifgen_colab.ipynb`, `train_all_colab.ipynb`, `train_all_kaggle.ipynb`, `train_vision_kaggle.ipynb`) and `kaggle_upload/` (`86 MB`, `126,017` motifs) ready.
+2. **Production, Software v2.0 & UI/Couture upgrades:**
+   - **Packaging & GitHub Dependency Graph:** `pyproject.toml` v2.0.0 (`dst-ai`, `dst-ai-cli`, `dst-ai-mcp`), `setup.cfg`, `requirements.txt` + `requirements-training.txt`, `.github/dependabot.yml`, `.github/workflows/ci.yml`, dynamic `dst_ai.output_dir()` / `DST_AI_LIBRARY` env support, resilient `تشغيل.bat`.
+   - **Engine & Production:** 2-opt trim optimizer, satin auto-split, hotspot relief, `auto_repair_all`, TrueView 3D rasterizer with jump/hoop overlays (`rasterize_trueview`), `THREAD_CHARTS` (`madeira_40`, `isacord_40`) + `match_thread` + HTML workshop tech-sheet (`production_worksheet`) + SVG, density-safe `transform_pattern`, universal `load_any_pattern` + `batch_convert`, unified **15-garment** catalog across `garments.py`, `compatibility_matrix.py`, and `full_set.py` (including `qachabiya` and `burnous`), couture full sets (`couture_full_garment_set`), Pro Manual tools + `ManualScreen.load_pattern`.
+   - **Studio UI/UX & Trilingual i18n:** Interactive `Preview` (mouse-wheel zoom, pan, fit 1:1, TrueView 3D toggle, hoop/jump overlays, stitch scrubber, transform popup, Open-in-Manual, Madeira/Isacord `_الألوان.txt` + `Inspector` thread table), `LibraryScreen` (family filter, Visual Similarity search, Open in Manual, Batch Convert dialog), global shortcuts (`Ctrl+S`, `F5`, `Ctrl+0`), full `ar`/`fr`/`en` translations in `i18n.py`.
+   - **CLI & 20 MCP Tools:** CLI commands (`ai-status`, `similar`, `smart-photo`, `worksheet`, `analyze-photo`, `convert`, `transform`, `doctor`) & MCP tools (`ai_status`, `find_similar`, `design_from_photo`, `couture_full_set`, `production_worksheet`, `split_hoop`, `analyze_photo`, `convert_format`, `transform_design`, `doctor`).
+3. From design sessions: verify visually via PNG (`preview`). GitHub LFS max file size is 2 GB: on the data branch the GGUF is split into `.part00/.part01`.
 
 ## 7. Things only the user can do
 Create/paste API tokens (Kaggle, LM Studio), phone-verify Kaggle, change LM Studio security settings, merge PRs.

@@ -29,15 +29,13 @@ _lib = None
 
 
 def lib_root():
-    try:
-        with open(os.path.join(HERE, 'cache', 'settings.json'), encoding='utf-8') as f:
-            return json.load(f).get('library') or os.path.dirname(HERE)
-    except Exception:
-        return os.path.dirname(HERE)
+    import dst_ai
+    return dst_ai.library_root()
 
 
 def out_dir():
-    d = os.path.join(lib_root(), 'تصاميم_جديدة')
+    import dst_ai
+    d = dst_ai.output_dir()
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -161,8 +159,8 @@ def t_search(a):
 
 
 def _load_any(path):
-    from dst_ai.ui.app import pattern_from_dst
-    return pattern_from_dst(path)
+    from dst_ai.engine import production as P
+    return P.load_any_pattern(path)
 
 
 def t_garment(a):
@@ -315,6 +313,163 @@ def t_self_improve(a):
             'champions': {k: v[0]['seed'] for k, v in res['champions'].items() if v}}, None
 
 
+def t_couture_full_set(a):
+    """Generate a full multi-piece collision-free Algerian couture garment set with HTML worksheets."""
+    from dst_ai.design import couture as CT
+    garment = a.get('garment', 'karakou')
+    size = int(a.get('size', 42))
+    odir = a.get('output_dir') or os.path.join(out_dir(), 'set_%s_%d' % (garment, size))
+    r = CT.couture_full_garment_set(
+        garment, size=size, seed=a.get('seed'), density=a.get('density', 'normal'),
+        out_dir=odir, zipper=bool(a.get('zipper', True)), basting=bool(a.get('basting', False)), worksheet=True,
+    )
+    return {'ok': all(p['seam_violations'] == 0 and p['machine_ok'] for p in r['pieces']),
+            'garment': r['garment'], 'fabric': r['fabric'], 'size': r['size'], 'seed': r['seed'],
+            'out_dir': r['out_dir'], 'manifest': r.get('manifest'),
+            'pieces': [{k: v for k, v in p.items() if k != 'pattern'} for p in r['pieces']]}, None
+
+
+def t_production_worksheet(a):
+    """Generate HTML workshop production worksheet + SVG vector file + quote + multi-hoop info."""
+    from dst_ai.engine import production as P
+    pat = _load_any(a['file'])
+    hoop_str = str(a.get('hoop', '200x300')).lower().replace('×', 'x')
+    hw, hh = (float(v) for v in hoop_str.split('x'))
+    base = os.path.splitext(a['file'])[0]
+    html_out = a.get('output_path') or (base + '_worksheet.html')
+    svg_out = a.get('svg_path') or (base + '.svg')
+    title = os.path.splitext(os.path.basename(a['file']))[0]
+    res = P.production_worksheet(pat, html_out, title=title, fabric=a.get('fabric', 'velvet'), hoop=(hw, hh))
+    P.export_svg(pat, svg_out)
+    return {'ok': True, 'svg': os.path.abspath(svg_out), **res}, None
+
+
+def t_split_hoop(a):
+    """Split an oversized embroidery file into multi-hoop parts with + alignment marks."""
+    from dst_ai.engine import production as P
+    pat = _load_any(a['file'])
+    hoop_str = str(a.get('hoop', '200x300')).lower().replace('×', 'x')
+    hw, hh = (float(v) for v in hoop_str.split('x'))
+    parts = P.split_hoop(pat, (hw, hh))
+    odir = a.get('output_dir') or (os.path.splitext(a['file'])[0] + '_parts')
+    paths = P.save_parts(parts, odir, stem='part')
+    return {'ok': True, 'dir': os.path.abspath(odir), 'count': len(paths),
+            'parts': [{'file': p, 'stitches': pp.stitch_count()} for p, (pp, _, _) in zip(paths, parts)]}, None
+
+
+def t_analyze_photo(a):
+    """Analyze a garment/embroidery image offline and recommend garment, technique, fabric, and palette."""
+    from dst_ai.design import digitize as DG
+    rgb = DG.load_image(a['image_path'])
+    return {'ok': True, 'image_path': os.path.abspath(a['image_path']), **DG.analyze_garment_photo(rgb)}, None
+
+
+def t_ai_status(a):
+    """Return full AI status (Planner GGUF/LM Studio, MotifGen neural bank, Visual RAG retriever, Self-Improve)."""
+    from dst_ai.ai import brain
+    srv = brain.ensure_planner_server() if a.get('start_llm') else None
+    rep = brain.ai_report()
+    res = {'ok': True, **rep}
+    if srv is not None:
+        res['server_action'] = srv
+    if a.get('run_self_test'):
+        st = brain.ai_self_test()
+        res['self_test'] = st
+        res['ok'] = bool(st['ok'])
+    return res, None
+
+
+def t_find_similar(a):
+    """Find top-K visually and structurally similar designs from the user's 3,769+ indexed library designs."""
+    from dst_ai.ai import retriever as RET
+    from dst_ai.design import digitize as DG
+    fp = a['file']
+    ext = os.path.splitext(fp)[1].lower()
+    ret = RET.get_retriever()
+    top_k = int(a.get('top_k', 5))
+    if ext in ('.png', '.jpg', '.jpeg', '.bmp', '.webp', '.gif', '.tif', '.tiff'):
+        hits = ret.search_by_image(DG.load_image(fp), top_k=top_k, family=a.get('family'), piece=a.get('piece'))
+    else:
+        pat = _load_any(fp)
+        hits = ret.search_by_pattern(pat, top_k=top_k, family=a.get('family'), piece=a.get('piece'),
+                                     exclude_name=os.path.splitext(os.path.basename(fp))[0])
+    return {'ok': True, 'file': os.path.abspath(fp), 'count': len(hits), 'matches': hits}, None
+
+
+def t_design_from_photo(a):
+    """Multimodal photo + text AI: analyze photo, retrieve library inspirations, generate couture/digitized DST."""
+    from dst_ai.ai import brain
+    mode = a.get('mode', 'auto')
+    lib = get_lib() if (mode == 'library' or a.get('use_library')) else None
+    pat, summary, name, info = brain.make_from_photo(
+        a['image_path'], text=a.get('text', ''), lib=lib, seed=a.get('seed'),
+        mode=mode, width_cm=a.get('width_cm'),
+    )
+    path = save(pat, a.get('output_path'), name)
+    return {'ok': True, 'file': path, 'how': info.get('how'), 'summary': summary,
+            'photo_analysis': info.get('photo_analysis'), 'similar_designs': info.get('similar_designs'),
+            'verdict': info.get('verdict'), 'check': check_dict(info['check']),
+            'precision': PRECISION.get(path), **stats(pat)}, pat
+
+
+def t_convert_format(a):
+    """Batch or single convert embroidery files to DST/PES/JEF/EXP/VP3/EMB/SVG/PNG/HTML."""
+    from dst_ai.engine import production as P
+    fmts = a.get('formats') or ['dst']
+    if isinstance(fmts, str):
+        fmts = [x.strip() for x in fmts.split(',') if x.strip()]
+    odir = a.get('output_dir') or os.path.join(out_dir(), 'converted')
+    res = P.batch_convert(
+        a['input_path'], odir, formats=fmts,
+        recursive=bool(a.get('recursive', False)),
+        auto_repair=bool(a.get('auto_repair', False)),
+        overwrite=bool(a.get('overwrite', False)),
+    )
+    return res, None
+
+
+def t_transform_design(a):
+    """Density-safe scale/rotate/mirror/recolor and match Madeira 40 / Isacord 40 thread chart codes."""
+    from dst_ai.engine import production as P
+    pat = P.load_any_pattern(a['file'])
+    out_pat, rep = P.transform_pattern(
+        pat, scale=float(a.get('scale', 1.0)), rotate_deg=float(a.get('rotate_deg', 0.0)),
+        mirror_x=bool(a.get('mirror_x', False)), mirror_y=bool(a.get('mirror_y', False)),
+        recolor=a.get('recolor'),
+    )
+    stem = os.path.splitext(os.path.basename(a['file']))[0] + '_tr'
+    path = save(out_pat, a.get('output_path'), stem)
+    return {'ok': rep['machine_ok'], 'file': path, 'transform': rep,
+            'threads': P.palette_thread_table(out_pat),
+            'precision': PRECISION.get(path), **stats(out_pat)}, out_pat
+
+
+def t_doctor(a):
+    """Return full software, engine, dependency, 15-garment catalog, and AI health report."""
+    import dst_ai
+    from dst_ai.ai import brain
+    from dst_ai.design import garments as GM
+    from dst_ai.engine import wilcom
+    from dst_ai.patterns import compatibility_matrix as CM, full_set as FS
+    deps = {}
+    for mod in ('numpy', 'PIL', 'shapely', 'scipy', 'pyembroidery', 'onnxruntime'):
+        try:
+            m = __import__(mod)
+            deps[mod] = getattr(m, '__version__', 'installed')
+        except Exception:
+            deps[mod] = None
+    return {
+        'ok': all(deps[k] is not None for k in ('numpy', 'PIL', 'shapely', 'scipy', 'pyembroidery')) and len(GM.G) == 15,
+        'version': dst_ai.__version__,
+        'dependencies': deps,
+        'wilcom_available': wilcom.available(),
+        'library_root': lib_root(),
+        'output_dir': out_dir(),
+        'catalog_15': len(GM.G) == 15 and len(CM.MATRIX) == 15 and len(FS.PIECE_CUTS) == 15,
+        'ai': brain.ai_report(),
+    }, None
+
+
 FABRIC_ENUM = ['woven', 'velvet', 'knit', 'light', 'heavy', 'towel']
 _F = {'type': 'string', 'enum': FABRIC_ENUM}
 _PV = {'type': 'boolean', 'description': 'attach PNG image (costs tokens); default: path only'}
@@ -344,6 +499,33 @@ TOOLS = {
                      {'cycles': {'type': 'integer'}, 'probes': {'type': 'integer'}}, []),
     'compare_garments': (t_compare_garments, 'Show parts, techniques, fabrics, and differences between two Algerian garments.',
                          {'garment1': {'type': 'string'}, 'garment2': {'type': 'string'}}, ['garment1']),
+    'couture_full_set': (t_couture_full_set, 'Generate a full multi-piece collision-free Algerian couture set (karakou, caftan, fergani, kabyle, chedda, blouza, annabi) with HTML worksheets.',
+                         {'garment': {'type': 'string'}, 'size': {'type': 'integer'}, 'density': {'type': 'string', 'enum': ['normal', 'dense']},
+                          'zipper': {'type': 'boolean'}, 'basting': {'type': 'boolean'}, 'seed': {'type': 'integer'}, 'output_dir': {'type': 'string'}}, ['garment']),
+    'production_worksheet': (t_production_worksheet, 'Generate HTML workshop production tech-sheet, vector SVG, quote, and multi-hoop info.',
+                             {'file': {'type': 'string'}, 'fabric': _F, 'hoop': {'type': 'string'}, 'output_path': {'type': 'string'}, 'svg_path': {'type': 'string'}}, ['file']),
+    'split_hoop': (t_split_hoop, 'Split an oversized embroidery file into multi-hoop parts with + alignment marks.',
+                   {'file': {'type': 'string'}, 'hoop': {'type': 'string'}, 'output_dir': {'type': 'string'}}, ['file']),
+    'analyze_photo': (t_analyze_photo, 'Analyze a garment/embroidery image offline to recommend garment family, technique, fabric, and palette.',
+                      {'image_path': {'type': 'string'}}, ['image_path']),
+    'ai_status': (t_ai_status, 'Inspect status of all DST_AI AI models (Planner, MotifGen, Visual RAG, Self-Improve), optionally start LM Studio or run self-test.',
+                  {'start_llm': {'type': 'boolean'}, 'run_self_test': {'type': 'boolean'}}, []),
+    'find_similar': (t_find_similar, 'Find top-K visually and structurally similar library designs from an embroidery file or photo.',
+                     {'file': {'type': 'string'}, 'top_k': {'type': 'integer'}, 'family': {'type': 'string'}, 'piece': {'type': 'string'}}, ['file']),
+    'design_from_photo': (t_design_from_photo, 'Multimodal photo+text AI: analyze garment photo, retrieve matches, and generate couture or digitized DST.',
+                          {'image_path': {'type': 'string'}, 'text': {'type': 'string'}, 'mode': {'type': 'string', 'enum': ['auto', 'couture', 'digitize', 'library']},
+                           'width_cm': {'type': 'number'}, 'seed': {'type': 'integer'}, 'use_library': {'type': 'boolean'},
+                           'output_path': {'type': 'string'}, 'preview': _PV}, ['image_path']),
+    'convert_format': (t_convert_format, 'Batch/single convert embroidery files (DST/PES/JEF/EXP/VP3/EMB) to DST, PES, JEF, EXP, VP3, EMB, SVG, PNG, or HTML worksheet.',
+                       {'input_path': {'type': 'string'}, 'output_dir': {'type': 'string'},
+                        'formats': {'type': 'array', 'items': {'type': 'string'}},
+                        'recursive': {'type': 'boolean'}, 'auto_repair': {'type': 'boolean'},
+                        'overwrite': {'type': 'boolean'}}, ['input_path']),
+    'transform_design': (t_transform_design, 'Scale (with density/stitch protection), rotate, mirror, recolor an embroidery file and match Madeira 40 / Isacord 40 thread codes.',
+                         {'file': {'type': 'string'}, 'output_path': {'type': 'string'}, 'scale': {'type': 'number'},
+                          'rotate_deg': {'type': 'number'}, 'mirror_x': {'type': 'boolean'}, 'mirror_y': {'type': 'boolean'},
+                          'recolor': {'type': 'array', 'items': {'type': 'string'}}, 'preview': _PV}, ['file']),
+    'doctor': (t_doctor, 'Run full DST_AI software, engine, Wilcom, library, 15-garment catalog, and AI diagnostics.', {}, []),
 }
 
 
@@ -398,8 +580,9 @@ def call(name, args):
 def handle(msg):
     mid, method, params = msg.get('id'), msg.get('method'), msg.get('params') or {}
     if method == 'initialize':
+        import dst_ai
         return {'protocolVersion': params.get('protocolVersion', PROTOCOL), 'capabilities': {'tools': {}},
-                'serverInfo': {'name': 'dst-ai', 'version': '1.0.0'},
+                'serverInfo': {'name': 'dst-ai', 'version': dst_ai.__version__},
                 'instructions': 'Offline embroidery tools. Use design for any request; report verdict and issues.'}
     if method == 'ping':
         return {}

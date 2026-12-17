@@ -76,7 +76,8 @@ FAB_BG = {'velvet': '#2B1520', 'woven': '#ECE6DA', 'knit': '#E3E7EC', 'light': '
           'towel': '#F1F1EC'}
 GARMENT_BG = {'fergani': '#2B1520', 'annabi': '#14213D', 'karakou': '#101010', 'chedda': '#3B0A14', 'blouza': '#F1E7D8',
               'kabyle': '#F7F3EA', 'tuareg': '#1A237E', 'melhfa_chaouia': '#111111', 'bedroun': '#0F2A1D',
-              'haik': '#E9E4DA', 'melhfa_sahara': '#1B4D6B', 'melhfa_nailia': '#5A1A1A', 'caftan': '#1F1035'}
+              'haik': '#E9E4DA', 'melhfa_sahara': '#1B4D6B', 'melhfa_nailia': '#5A1A1A', 'caftan': '#1F1035',
+              'qachabiya': '#4A3728', 'burnous': '#3B2F2F'}
 F = {}            # الخطوط (تُهيأ بعد إنشاء النافذة)
 
 DESIGN_EXAMPLES = ['ديرلي رقبة كاراكو 38 سونتي بالنوار، دهبي على قطيفة', 'كمام ساهل بلا جوهر', 'ضفيرة 90 سم بأوراق كثيرة',
@@ -357,27 +358,58 @@ def step_title(parent, n, title):
 # المعاينة (قماش + محاكاة)
 # ============================================================================
 class Preview(tk.Frame):
-    def __init__(self, master, empty_text='اكتب طلبك ثم اضغط «صمّم»'):
+    def __init__(self, master, empty_text='اكتب طلبك ثم اضغط «صمّم»', fabric='velvet', app=None):
         super().__init__(master, bg=C['velvet'])
-        self.pattern, self.name, self._anim, self.fabric = None, 'design', None, 'velvet'
+        self.pattern, self.name, self._anim, self.fabric = None, 'design', None, fabric
+        self._app = app
         self.empty_text = empty_text
-        tb = tk.Frame(self, bg=C['velvet2'], padx=14, pady=8)
+        self.zoom, self.pan_x, self.pan_y = 1.0, 0.0, 0.0
+        self._drag, self._hoop_mm = None, (200, 300)
+        self.trueview, self.show_overlays = False, False
+        self._scrub_guard = False
+
+        tb = tk.Frame(self, bg=C['velvet2'], padx=10, pady=6)
         tb.pack(fill='x')
-        self.sim_btn = Pill(tb, 'محاكاة التطريز', self.simulate, kind='dark', icon='▶')
+        self.sim_btn = Pill(tb, 'محاكاة التطريز', self.simulate, kind='dark', icon='▶', padx=10, pady=4)
         self.sim_btn.pack(side='right')
+        self.tv_btn = Pill(tb, '3D واقعي', self.toggle_trueview, kind='chip', radius=12, padx=9, pady=4, font=F['small'])
+        self.tv_btn.pack(side='right', padx=(0, 6))
+        self.ov_btn = Pill(tb, 'الطارة والقفزات', self.toggle_overlays, kind='chip', radius=12, padx=9, pady=4, font=F['small'])
+        self.ov_btn.pack(side='right', padx=(0, 4))
+        Pill(tb, 'احتواء 1:1', self.reset_view, kind='chip', radius=12, padx=8, pady=4, font=F['small']).pack(side='right', padx=(0, 4))
+        self.tr_btn = Pill(tb, '↻ تحويل', self.transform_menu, kind='chip', radius=12, padx=8, pady=4, font=F['small'])
+        self.tr_btn.pack(side='right', padx=(0, 4))
+        Pill(tb, '✎ تعديل يدوي', self.open_in_manual, kind='secondary', radius=12, padx=9, pady=4, font=F['small']).pack(side='right', padx=(0, 6))
         self.fab_lbl = tk.Label(tb, text='', font=F['small'], fg=C['on_velvet'], bg=C['velvet2'])
-        self.fab_lbl.pack(side='right', padx=24)
+        self.fab_lbl.pack(side='right', padx=12)
         self.size_lbl = tk.Label(tb, text='', font=F['small'], fg=C['on_velvet'], bg=C['velvet2'])
         self.size_lbl.pack(side='left')
+
         self.cv = tk.Canvas(self, bg=C['velvet'], highlightthickness=0)
         self.cv.pack(fill='both', expand=True)
         self.cv.bind('<Configure>', lambda e: self.draw())
-        bot = tk.Frame(self, bg=C['velvet'], padx=20, pady=10)
+        self.cv.bind('<MouseWheel>', self._on_wheel)
+        self.cv.bind('<ButtonPress-2>', self._on_pan_start)
+        self.cv.bind('<B2-Motion>', self._on_pan_move)
+        self.cv.bind('<ButtonPress-3>', self._on_pan_start)
+        self.cv.bind('<B3-Motion>', self._on_pan_move)
+        self.cv.bind('<Double-Button-1>', lambda e: self.reset_view())
+
+        bot = tk.Frame(self, bg=C['velvet'], padx=20, pady=8)
         bot.pack(fill='x')
+        self.scrub_var = tk.DoubleVar(value=100.0)
+        self.scrub = ttk.Scale(bot, from_=1.0, to=100.0, variable=self.scrub_var, command=self._on_scrub)
+        self.scrub.pack(fill='x', pady=(0, 4))
         self.bar = tk.Canvas(bot, height=4, bg=C['velvet2'], highlightthickness=0)
         self.bar.pack(fill='x')
         self.prog = tk.Label(bot, text='', font=F['small'], fg=C['on_velvet'], bg=C['velvet'], anchor='e')
-        self.prog.pack(fill='x', pady=(6, 0))
+        self.prog.pack(fill='x', pady=(4, 0))
+
+    def _resolve_app(self):
+        if self._app is not None:
+            return self._app
+        top = self.winfo_toplevel()
+        return top if hasattr(top, 'screens') else None
 
     def bg(self):
         return getattr(self.pattern, 'bg', None) or FAB_BG.get(self.fabric, C['velvet'])
@@ -388,8 +420,101 @@ class Preview(tk.Frame):
             self.name = name
         if fabric:
             self.fabric = fabric
+        self.zoom, self.pan_x, self.pan_y = 1.0, 0.0, 0.0
+        self._scrub_guard = True
+        self.scrub_var.set(100.0)
+        self._scrub_guard = False
         self.fab_lbl.config(text='القماش: ' + fabric_short(self.fabric))
         self.draw()
+
+    def set_pattern(self, pattern, name=None, fabric=None):
+        """اسم بديل لـ show تستعمله شاشة الكوتور وغيرها."""
+        self.show(pattern, name=name, fabric=fabric)
+
+    def reset_view(self):
+        self.zoom, self.pan_x, self.pan_y = 1.0, 0.0, 0.0
+        self.draw()
+
+    def toggle_trueview(self):
+        self.trueview = not self.trueview
+        self.tv_btn.set(kind='chip_on' if self.trueview else 'chip')
+        self.draw()
+
+    def toggle_overlays(self):
+        self.show_overlays = not self.show_overlays
+        self.ov_btn.set(kind='chip_on' if self.show_overlays else 'chip')
+        self.draw()
+
+    def _on_wheel(self, e):
+        if not self.pattern:
+            return
+        factor = 1.15 if e.delta > 0 else (1.0 / 1.15)
+        nz = max(0.25, min(12.0, self.zoom * factor))
+        ratio = nz / self.zoom
+        W, H = max(self.cv.winfo_width(), 50), max(self.cv.winfo_height(), 50)
+        dx, dy = e.x - W / 2.0, e.y - H / 2.0
+        self.pan_x = dx - (dx - self.pan_x) * ratio
+        self.pan_y = dy - (dy - self.pan_y) * ratio
+        self.zoom = nz
+        self.draw()
+
+    def _on_pan_start(self, e):
+        self._drag = (e.x, e.y, self.pan_x, self.pan_y)
+
+    def _on_pan_move(self, e):
+        if not self._drag or not self.pattern:
+            return
+        sx, sy, px, py = self._drag
+        self.pan_x = px + (e.x - sx)
+        self.pan_y = py + (e.y - sy)
+        self.draw()
+
+    def _on_scrub(self, val):
+        if self._scrub_guard or not self.pattern:
+            return
+        frac = max(0.01, min(1.0, float(val) / 100.0))
+        if frac >= 0.995:
+            self.draw()
+            return
+        total = len(eng.segment_arrays(self.pattern)[0])
+        upto = max(1, int(total * frac))
+        self.draw(upto=upto)
+        self._bar(frac)
+        self.prog.config(text='المحاكاة: %d%% (%s / %s)' % (round(100 * frac), format(upto, ','), format(total, ',')))
+
+    def open_in_manual(self):
+        if not self.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return
+        app = self._resolve_app()
+        if not app or 'manual' not in app.screens:
+            return
+        app.screens['manual'].load_pattern(self.pattern, name=self.name or 'تصميم')
+        app.show('manual')
+
+    def _apply_transform(self, scale=1.0, rotate_deg=0.0, mirror_x=False, mirror_y=False):
+        if not self.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return
+        from dst_ai.engine import production as P
+        out, rep = P.transform_pattern(self.pattern, scale=scale, rotate_deg=rotate_deg,
+                                       mirror_x=mirror_x, mirror_y=mirror_y, fabric=self.fabric or 'velvet')
+        self.show(out, name=self.name, fabric=self.fabric)
+        app = self._resolve_app()
+        if app:
+            app.set_status('✔ تم التحويل (%s غرزة · %.1f × %.1f مم)' % (format(rep['stitches_after'], ','), rep['size_mm'][0], rep['size_mm'][1]))
+
+    def transform_menu(self):
+        if not self.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label='مرآة أفقية', command=lambda: self._apply_transform(mirror_x=True))
+        m.add_command(label='مرآة عمودية', command=lambda: self._apply_transform(mirror_y=True))
+        m.add_command(label='تدوير 90°', command=lambda: self._apply_transform(rotate_deg=90.0))
+        m.add_command(label='تكبير 120% (مع حماية الغرز)', command=lambda: self._apply_transform(scale=1.20))
+        m.add_command(label='تصغير 80% (مع حماية الغرز)', command=lambda: self._apply_transform(scale=0.80))
+        m.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
 
     def clear(self):
         self.pattern = None
@@ -408,14 +533,22 @@ class Preview(tk.Frame):
             self._bar(0)
             return
         x0, y0, x1, y1 = self.pattern.bounds()
-        s = min((W - 40) / max(x1 - x0, 1), (H - 40) / max(y1 - y0, 1))
-        ox = W / 2 - (x0 + x1) / 2 * s
-        oy = H / 2 + (y0 + y1) / 2 * s
-        img = eng.rasterize(self.pattern, W, H, s, ox, oy, upto=upto, bg=hex_rgb(bg), width=2 if s > 2 else 1)
+        base_s = min((W - 40) / max(x1 - x0, 1), (H - 40) / max(y1 - y0, 1))
+        s = base_s * self.zoom
+        ox = W / 2 - (x0 + x1) / 2 * s + self.pan_x
+        oy = H / 2 + (y0 + y1) / 2 * s + self.pan_y
+        if self.trueview or self.show_overlays:
+            img = eng.rasterize_trueview(
+                self.pattern, W, H, s, ox, oy, upto=upto, bg=hex_rgb(bg),
+                show_jumps=self.show_overlays, hoop_mm=self._hoop_mm if self.show_overlays else None,
+            )
+        else:
+            img = eng.rasterize(self.pattern, W, H, s, ox, oy, upto=upto, bg=hex_rgb(bg), width=2 if s > 2 else 1)
         self._img = tk.PhotoImage(data=base64.b64encode(eng.png_bytes(img)))
         self.cv.create_image(0, 0, image=self._img, anchor='nw')
         n = self.pattern.stitch_count()
-        self.size_lbl.config(text='%.1f × %.1f سم' % ((x1 - x0) / 10, (y1 - y0) / 10))
+        ztxt = (' · %d%%' % round(self.zoom * 100)) if abs(self.zoom - 1.0) > 0.03 else ''
+        self.size_lbl.config(text='%.1f × %.1f سم%s' % ((x1 - x0) / 10, (y1 - y0) / 10, ztxt))
         if upto is None:
             self.prog.config(text='%s غرزة · %d لون' % (format(n, ','), len(self.pattern.colors)))
             self._bar(1)
@@ -473,11 +606,17 @@ class Preview(tk.Frame):
         except Exception as ex:
             messagebox.showerror('خطأ', str(ex))
             return
-        names = {v[0]: v[1] for v in dz.COLORS.values()}
+        names = {v[0].lower(): v[1] for v in dz.COLORS.values()}
+        from dst_ai.engine import production as P
         with open(os.path.splitext(p)[0] + '_الألوان.txt', 'w', encoding='utf-8') as f:
-            f.write('ترتيب ألوان الخيوط لهذا التصميم:\n')
-            for i, c in enumerate(self.pattern.colors, 1):
-                f.write('%d) %s  %s\n' % (i, names.get(c, 'خيط الإرشاد' if c == '#c9a227' else ''), c))
+            f.write('ترتيب ألوان الخيوط لهذا التصميم (Madeira 40 / Isacord 40):\n')
+            for row in P.palette_thread_table(self.pattern):
+                c = row['hex']
+                m40, i40 = row['madeira_40'], row['isacord_40']
+                ar_n = names.get(c.lower(), 'خيط الإرشاد' if c.lower() == '#c9a227' else m40['name_ar'])
+                f.write('%d) %s  %s  (%s غرزة) | Madeira #%s (%s) | Isacord #%s (%s)\n'
+                        % (row['stop'], ar_n, c, format(row['stitches'], ','),
+                           m40['code'], m40['name'], i40['code'], i40['name']))
         messagebox.showinfo('تم الحفظ', 'تم حفظ الملف:\n%s\n\nوحفظت معه ملف ترتيب ألوان الخيوط.\n\n%s' % (p, msg))
 
     def save_other(self):
@@ -501,6 +640,19 @@ class Preview(tk.Frame):
                 self.pattern.bg = self.bg()
             eng.render_png(self.pattern, p, px_per_mm=min(8, 2500 / max(x1 - x0, y1 - y0, 1)))
             messagebox.showinfo('تم الحفظ', 'تم حفظ صورة المعاينة:\n' + p)
+
+    def save_worksheet_svg(self):
+        """حفظ ورقة الإنتاج للورشة (HTML) + ملف SVG متجهي بجانبها."""
+        p = self._ask('.html', [('ورقة الورشة HTML', '*.html')])
+        if not p:
+            return
+        from dst_ai.engine import production as P
+        svg_path = os.path.splitext(p)[0] + '.svg'
+        P.export_svg(self.pattern, svg_path, fabric_bg=self.bg())
+        res = P.production_worksheet(self.pattern, p, title=self.name or 'DST_AI', fabric=self.fabric or 'velvet')
+        messagebox.showinfo('ورقة الورشة و SVG',
+                            'تم حفظ ورقة الإنتاج وملف المتجهات بنجاح:\nHTML: %s\nSVG: %s\nأجزاء الطارة: %d · السعر ≈ %s دج'
+                            % (res['path'], svg_path, res['hoop_parts'], format(res['quote']['price'], ',')))
 
 
 # ============================================================================
@@ -557,6 +709,13 @@ class Inspector(tk.Frame):
         r.pack(fill='x', pady=(8, 0))
         Pill(r, 'PES · JEF · EXP', pv.save_other, kind='ghost', padx=8).pack(side='left')
         Pill(r, 'صورة PNG', pv.save_png, kind='ghost', padx=8).pack(side='right')
+        r2 = tk.Frame(save, bg=C['surface'])
+        r2.pack(fill='x', pady=(6, 0))
+        Pill(r2, 'ورقة الورشة · SVG', pv.save_worksheet_svg, kind='ghost', padx=8).pack(side='right')
+        Pill(r2, 'إصلاح شامل', self.auto_repair, kind='ghost', padx=8).pack(side='left')
+        r3 = tk.Frame(save, bg=C['surface'])
+        r3.pack(fill='x', pady=(4, 0))
+        Pill(r3, 'جدول الخيوط (Madeira / Isacord)', self.show_threads, kind='ghost', padx=8).pack(fill='x')
         self.check = None
         self._row('info', 'سيظهر هنا فحص الماكينة بعد التصميم')
 
@@ -609,6 +768,31 @@ class Inspector(tk.Frame):
         if len(warns) > 5:
             self._row('info', 'و %d تحذيرات أخرى' % (len(warns) - 5))
         self.m_txt.configure(text=method or '—')
+
+    def auto_repair(self):
+        if not self.pv.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return
+        rep = R.auto_repair_all(self.pv.pattern, fabric=self.pv.fabric or 'velvet')
+        self.pv.show(self.pv.pattern)
+        chk = R.check(self.pv.pattern, fabric=self.pv.fabric or 'velvet')
+        self.update_result(self.pv.pattern, {'check': chk, 'verdict': {'score': 100 if chk['ok'] else 75, 'ok': chk['ok']}},
+                           'إصلاح شامل: قصّات موفّرة=%d · بؤر التكدّس=%d' % (rep['trims_saved'], rep['hotspots_after']))
+
+    def show_threads(self):
+        if not self.pv.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return
+        from dst_ai.engine import production as P
+        rows = P.palette_thread_table(self.pv.pattern)
+        txt = '\n'.join(
+            '%d) %s (%s غرزة)\n   Madeira 40: #%s — %s\n   Isacord 40: #%s — %s'
+            % (r['stop'], r['hex'], format(r['stitches'], ','),
+               r['madeira_40']['code'], r['madeira_40']['name_ar'],
+               r['isacord_40']['code'], r['isacord_40']['name'])
+            for r in rows
+        )
+        messagebox.showinfo('جدول خيوط الماكينة', txt or '—')
 
     def save(self):
         if self.check and any(lv == 'error' for lv, _ in self.check['issues']):
@@ -824,7 +1008,7 @@ class GarmentsScreen(tk.Frame):
         t = tk.Frame(head, bg=C['canvas'])
         t.pack(side='right')
         label(t, 'الأزياء التقليدية الجزائرية', 'title').pack(fill='x')
-        sub = label(t, '13 زيّاً من كل الجهات — اختر زيّاً ثم قطعة، أو ولّد الطقم كاملاً (DST + معاينة لكل قطعة)', 'body',
+        sub = label(t, '%d زيّاً من كل الجهات — اختر زيّاً ثم قطعة، أو ولّد الطقم كاملاً (DST + معاينة لكل قطعة)' % len(GM.G), 'body',
                     'text2')
         sub.configure(wraplength=620, justify='right' if i18n.rtl() else 'left')     # لا يُقص بجانب الأزرار
         sub.pack(fill='x')
@@ -1028,14 +1212,18 @@ class ImageScreen(tk.Frame):
         self.nc = tk.StringVar(value='تلقائي')
         self.fab = tk.StringVar(value=FABRIC_AR[0])
         self.ol = tk.BooleanVar(value=True)
+        self.clean_bg = tk.BooleanVar(value=True)
         field(s2, 'العرض (سم)', lambda p: ttk.Entry(p, textvariable=self.w, width=8, justify='center'))
         field(s2, 'عدد الألوان', lambda p: ttk.Combobox(p, textvariable=self.nc, values=['تلقائي'] + [str(i) for i in range(1, 13)],
                                                         width=8, state='readonly', justify='center'))
         field(s2, 'القماش', lambda p: ttk.Combobox(p, textvariable=self.fab, values=FABRIC_AR, width=22, state='readonly',
                                                    justify='right'))
         field(s2, 'إطار ساتان حول المناطق', lambda p: ttk.Checkbutton(p, variable=self.ol, style='Sunken.TCheckbutton'))
+        field(s2, 'عزل خلفية الصورة تلقائياً', lambda p: ttk.Checkbutton(p, variable=self.clean_bg, style='Sunken.TCheckbutton'))
         self.conv = Pill(s2, 'حوّل إلى تطريز', self.convert, kind='primary', icon='✦', pady=9)
         self.conv.pack(fill='x', pady=(10, 0))
+        self.smart_btn = Pill(s2, 'صمّم كوتور مشابه بالذكاء', self.smart_design_from_photo, kind='secondary', icon='♛', pady=8)
+        self.smart_btn.pack(fill='x', pady=(6, 0))
         left = card(cols, pad=18)
         left.pack(side='left', fill='both', expand=True, padx=(0, 18))
         step_title(left, 3, 'المعاينة والحفظ')
@@ -1095,21 +1283,23 @@ class ImageScreen(tk.Frame):
         nc = 0 if self.nc.get() == 'تلقائي' else int(self.nc.get())
         fab = fabric_key(self.fab.get()) or 'woven'
         self.conv.set(text='أحوّل...', enabled=False)
-        rgb, outline = self.rgb, self.ol.get()
+        rgb, outline, clean_bg = self.rgb, self.ol.get(), self.clean_bg.get()
 
         def work():
             try:
-                pat = DG.image_to_pattern(rgb, width, nc, fabric=fab, density='normal', outline=outline)
+                analysis = DG.analyze_garment_photo(rgb)
+                pat, fid = DG.image_to_pattern_exact(rgb, width, nc, fabric=fab, density='normal',
+                                                     outline=outline, clean_bg=clean_bg)
                 R.autofix(pat)
                 chk = R.check(pat, fabric=fab)
-                res = (pat, chk, None)
+                res = (pat, chk, fid, analysis, None)
             except Exception as ex:
-                res = (None, None, ex)
+                res = (None, None, None, None, ex)
             self.after(0, done, res)
 
         def done(res):
             self.conv.set(text='حوّل إلى تطريز', enabled=True)
-            pat, chk, err = res
+            pat, chk, fid, analysis, err = res
             if err:
                 self.res.config(text='تعذر التحويل: %s' % err, fg=C['err'])
                 return
@@ -1119,10 +1309,48 @@ class ImageScreen(tk.Frame):
                 self.pal.create_oval(4 + i * 24, 2, 22 + i * 24, 20, fill=c, outline=C['border2'])
             errs = sum(1 for lv, _ in chk['issues'] if lv == 'error')
             warns = sum(1 for lv, _ in chk['issues'] if lv == 'warn')
-            self.res.config(text='%d لون · %s غرزة · ≈ %d دقيقة · %s' % (
-                len(set(pat.colors)), format(pat.stitch_count(), ','), round(chk['stats'].get('minutes', 0)),
-                'خطأ ماكينة!' if errs else ('%d تحذير' % warns if warns else 'جاهز للماكينة')),
+            fid_pct = (fid or {}).get('fidelity_pct', 0.0)
+            rec = ''
+            if analysis:
+                rec = ' · أنسب نمط: %s/%s' % (analysis['recommended_garment'], analysis['recommended_technique'])
+            self.res.config(text='%d لون · %s غرزة · مطابقة الشكل %.1f%% · %s%s' % (
+                len(set(pat.colors)), format(pat.stitch_count(), ','), fid_pct,
+                'خطأ ماكينة!' if errs else ('%d تحذير' % warns if warns else 'جاهز للماكينة'), rec),
                 fg=C['err'] if errs else C['text2'])
+        threading.Thread(target=work, daemon=True).start()
+
+    def smart_design_from_photo(self):
+        if self.rgb is None or not self.path:
+            return self.choose()
+        try:
+            width = float(self.w.get().replace(',', '.'))
+        except ValueError:
+            width = None
+        self.smart_btn.set(text='يصمّم بالذكاء...', enabled=False)
+        img_path = self.path
+
+        def work():
+            try:
+                pat, summary, name, info = brain.make_from_photo(img_path, lib=self.app.lib, mode='couture', width_cm=width)
+                res = (pat, summary, name, info, None)
+            except Exception as ex:
+                res = (None, None, None, None, ex)
+            self.after(0, done, res)
+
+        def done(res):
+            self.smart_btn.set(text='صمّم كوتور مشابه بالذكاء', enabled=True)
+            pat, summary, name, info, err = res
+            if err:
+                self.res.config(text='تعذر التصميم الذكي: %s' % err, fg=C['err'])
+                return
+            self.pv.show(pat, name, info.get('fabric') or 'velvet')
+            self.pal.delete('all')
+            for i, c in enumerate(dict.fromkeys(pat.colors)):
+                self.pal.create_oval(4 + i * 24, 2, 22 + i * 24, 20, fill=c, outline=C['border2'])
+            sim = (info.get('similar_designs') or [{}])[0]
+            sim_txt = (' · أقرب تصميم بمكتبتك: %s (%.0f%%)' % (sim['name'], sim['similarity'] * 100)) if sim.get('name') else ''
+            self.res.config(text='%s · %s غرزة%s' % (summary, format(pat.stitch_count(), ','), sim_txt), fg=C['ok'])
+
         threading.Thread(target=work, daemon=True).start()
 
 
@@ -1130,31 +1358,47 @@ class ImageScreen(tk.Frame):
 # 4) مكتبتي
 # ============================================================================
 class LibraryScreen(tk.Frame):
+    FAM_CHOICES = [('الكل', None), ('كاراكو', 'karakou'), ('قفطان', 'caftan'), ('قندورة / فرقاني', 'gandoura'),
+                   ('قبائلي', 'kabyle'), ('شاوي / تراثي', 'chaoui'), ('بلوزة / فستان', 'robe')]
+
     def __init__(self, master, app):
         super().__init__(master, bg=C['canvas'])
         self.app, self.items = app, {}
-        side = tk.Frame(self, bg=C['canvas'], width=430, padx=22, pady=22)
+        side = tk.Frame(self, bg=C['canvas'], width=445, padx=22, pady=22)
         side.pack(side='right', fill='y')
         side.pack_propagate(False)
         label(side, 'مكتبتي', 'title').pack(fill='x')
-        self.info = label(side, '', 'small', 'muted', wraplength=380)
-        self.info.pack(fill='x', pady=(0, 10))
+        self.info = label(side, '', 'small', 'muted', wraplength=400)
+        self.info.pack(fill='x', pady=(0, 8))
         self.part = tk.StringVar(value='الكل')
+        self.fam = tk.StringVar(value='الكل')
         self.q = tk.StringVar()
-        field(side, 'القطعة', lambda p: ttk.Combobox(p, textvariable=self.part, state='readonly', width=12, justify='center',
-                                                     values=['الكل'] + [L.PART_AR[k] for k in ('neck', 'sleeve', 'dfara', 'back', 'trousers', 'other')]))
+        field(side, 'القطعة', lambda p: ttk.Combobox(p, textvariable=self.part, state='readonly', width=14, justify='center',
+                                                     values=['الكل'] + [L.PART_AR[k] for k in ('neck', 'sleeve', 'dfara', 'back', 'trousers', 'strip', 'other')]))
+        field(side, 'العائلة', lambda p: ttk.Combobox(p, textvariable=self.fam, state='readonly', width=16, justify='center',
+                                                      values=[ar for ar, _ in self.FAM_CHOICES]))
         field(side, 'بحث بالاسم', lambda p: ttk.Entry(p, textvariable=self.q, width=20))
         self.part.trace_add('write', lambda *a: self.refresh())
+        self.fam.trace_add('write', lambda *a: self.refresh())
         self.q.trace_add('write', lambda *a: self.refresh())
         cols = ('n', 'size', 'part', 'name')
-        self.tree = ttk.Treeview(side, columns=cols, show='headings', height=20)
-        for c, t, w in zip(cols, ('الغرز', 'المقاس (سم)', 'القطعة', 'الملف'), (70, 90, 60, 160)):
+        self.tree = ttk.Treeview(side, columns=cols, show='headings', height=18)
+        for c, t, w in zip(cols, ('الغرز', 'المقاس (سم)', 'القطعة', 'الملف'), (70, 90, 65, 165)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=w, anchor='center')
         self.tree.pack(fill='both', expand=True, pady=10)
         self.tree.bind('<<TreeviewSelect>>', self.select)
-        Pill(side, 'إظهار الملف في المجلد', self.reveal, kind='secondary', icon='▤').pack(fill='x')
-        self.pv = Preview(self, empty_text='اختر تصميماً من القائمة لمعاينته')
+
+        b1 = tk.Frame(side, bg=C['canvas'])
+        b1.pack(fill='x', pady=(0, 6))
+        Pill(b1, 'بحث عن المشابه بصرياً', self.find_similar_selected, kind='primary', icon='✦', padx=8).pack(side='right', fill='x', expand=True, padx=(4, 0))
+        Pill(b1, 'فتح في التصميم اليدوي', self.edit_selected_manual, kind='secondary', icon='✎', padx=8).pack(side='left', fill='x', expand=True, padx=(0, 4))
+        b2 = tk.Frame(side, bg=C['canvas'])
+        b2.pack(fill='x')
+        Pill(b2, 'تحويل دفعة صيغ...', self.batch_convert_dialog, kind='ghost', icon='⇄', padx=8).pack(side='right', fill='x', expand=True, padx=(4, 0))
+        Pill(b2, 'إظهار الملف في المجلد', self.reveal, kind='secondary', icon='▤', padx=8).pack(side='left', fill='x', expand=True, padx=(0, 4))
+
+        self.pv = Preview(self, empty_text='اختر تصميماً من القائمة لمعاينته', app=app)
         self.pv.pack(side='left', fill='both', expand=True)
 
     def refresh(self):
@@ -1164,10 +1408,11 @@ class LibraryScreen(tk.Frame):
         self.tree.delete(*self.tree.get_children())
         inv = {v: k for k, v in L.PART_AR.items()}
         part = inv.get(self.part.get())
+        fam = dict(self.FAM_CHOICES).get(self.fam.get())
         self.items = {}
-        for d in lib.search(part=part, text=self.q.get().strip() or None):
+        for d in lib.search(part=part, family=fam, text=self.q.get().strip() or None):
             iid = self.tree.insert('', 'end', values=(format(d['n'], ','), '%.0f × %.0f' % (d['w'] / 10, d['h'] / 10),
-                                                      L.PART_AR.get(d['part']), d['name']))
+                                                      L.PART_AR.get(d['part'], d['part']), d['name']))
             self.items[iid] = d
         self.info.config(text='%d تصميم في %s' % (len(self.items), lib.root))
 
@@ -1178,9 +1423,91 @@ class LibraryScreen(tk.Frame):
         d = self.items[sel[0]]
         try:
             self.pv.show(pattern_from_dst(d['path']), d['name'], 'velvet')
-            self.app.set_status('%s — %s — زخارف مستخرجة: %d' % (d['name'], L.PART_AR.get(d['part']), d['n_motifs']))
+            self.app.set_status('%s — %s — زخارف مستخرجة: %d' % (d['name'], L.PART_AR.get(d['part'], d['part']), d['n_motifs']))
         except Exception as ex:
             self.app.set_status('تعذر فتح الملف: %s' % ex)
+
+    def find_similar_selected(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo('تشابه بصري', 'اختر تصميماً من القائمة أولاً.')
+            return
+        d = self.items[sel[0]]
+        self.app.set_status('⏳ يبحث عن التصاميم المشابهة بصرياً لـ %s...' % d['name'])
+
+        def work():
+            try:
+                from dst_ai.ai import retriever as RET
+                pat = pattern_from_dst(d['path'])
+                hits = RET.get_retriever().search_by_pattern(pat, top_k=25, exclude_name=d['name'])
+                self.after(0, lambda: self._show_similar_hits(d['name'], hits, None))
+            except Exception as ex:
+                self.after(0, lambda e=ex: self._show_similar_hits(d['name'], [], e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_similar_hits(self, src_name, hits, err):
+        if err:
+            messagebox.showerror('تشابه بصري', str(err))
+            return
+        if not hits:
+            messagebox.showinfo('تشابه بصري', 'لم يتم العثور على تصاميم مشابهة مفهرسة.')
+            return
+        by_name = {d['name']: d for d in self.app.lib.designs}
+        self.tree.delete(*self.tree.get_children())
+        self.items = {}
+        for h in hits:
+            d = by_name.get(h['name'])
+            if not d:
+                continue
+            iid = self.tree.insert('', 'end', values=(
+                format(d['n'], ','), '%.0f × %.0f' % (d['w'] / 10, d['h'] / 10),
+                '%d%%' % round(h['similarity'] * 100), d['name']))
+            self.items[iid] = d
+        self.app.set_status('✔ أظهر %d تصميماً مشابهاً لـ %s' % (len(self.items), src_name))
+
+    def edit_selected_manual(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo('تحرير يدوي', 'اختر تصميماً من القائمة أولاً.')
+            return
+        d = self.items[sel[0]]
+        pat = pattern_from_dst(d['path'])
+        self.app.screens['manual'].load_pattern(pat, name=d['name'])
+        self.app.show('manual')
+
+    def batch_convert_dialog(self):
+        src_dir = filedialog.askdirectory(title='اختر مجلد التصاميم المراد تحويله')
+        if not src_dir:
+            return
+        out_dir = filedialog.askdirectory(title='اختر مجلد حفظ الملفات المحوّلة')
+        if not out_dir:
+            return
+        fmt = simpledialog.askstring('صيغ التصدير', 'اكتب الصيغ مفصولة بفاصلة (dst, pes, jef, exp, svg, png, html):',
+                                     initialvalue='dst,png')
+        if not fmt:
+            return
+        fmts = [x.strip().lower() for x in fmt.split(',') if x.strip()]
+        self.app.set_status('⏳ جارٍ تحويل الملفات...')
+
+        def work():
+            try:
+                from dst_ai.engine import production as P
+                res = P.batch_convert(src_dir, out_dir, formats=fmts, recursive=True, auto_repair=False)
+                self.after(0, lambda: self._batch_done(res, None))
+            except Exception as ex:
+                self.after(0, lambda e=ex: self._batch_done(None, e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _batch_done(self, res, err):
+        if err:
+            messagebox.showerror('تحويل الصيغ', str(err))
+            return
+        self.app.set_status('✔ تم تحويل %d / %d ملف' % (res['converted_count'], res['total_inputs']))
+        messagebox.showinfo('اكتمل تحويل الدفعة',
+                            'تم تحويل %d من أصل %d ملف إلى:\n%s\nالأخطاء: %d'
+                            % (res['converted_count'], res['total_inputs'], res['out_dir'], res['error_count']))
 
     def reveal(self):
         sel = self.tree.selection()
@@ -1232,6 +1559,10 @@ class SettingsScreen(tk.Frame):
               lambda p: ttk.Checkbutton(p, variable=self.llm, style='Sunken.TCheckbutton', command=self.store))
         e = field(c2, 'اسم النموذج (فارغ = تلقائي)', lambda p: ttk.Entry(p, textvariable=self.model, width=24))
         e.bind('<FocusOut>', lambda ev: self.store())
+        btn_row = tk.Frame(c2, bg=C['surface'])
+        btn_row.pack(fill='x', pady=(8, 0))
+        self.llm_btn = Pill(btn_row, 'تشغيل خادم عقل الفهم (LM Studio)', self.start_llm, kind='secondary', icon='▶', pady=6)
+        self.llm_btn.pack(side='right')
 
     def choose(self):
         d = filedialog.askdirectory(initialdir=self.app.settings.get('library'))
@@ -1245,13 +1576,41 @@ class SettingsScreen(tk.Frame):
         self.app.settings['model'] = self.model.get().strip()
         save_settings(self.app.settings)
 
+    def start_llm(self):
+        self.llm_btn.set(text='جارٍ التشغيل...', enabled=False)
+
+        def work():
+            res = brain.ensure_planner_server()
+            self.after(0, lambda: self._start_llm_done(res))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _start_llm_done(self, res):
+        self.llm_btn.set(text='تشغيل خادم عقل الفهم (LM Studio)', enabled=True)
+        self.refresh()
+        self.app._brain_status()
+        if res.get('ok'):
+            messagebox.showinfo('عقل الفهم', 'تم الاتصال بالخادم بنجاح: %s' % str(res.get('backend')))
+        else:
+            messagebox.showinfo('عقل الفهم', res.get('error') or 'تعذّر تشغيل LM Studio — الفهم المدمج (99% بـ 12 لغة) يعمل تلقائياً.')
+
     def refresh(self):
         lib = self.app.lib
         self.lib_lbl.config(text=('المجلد: %s\n%d تصميم، %d زخرفة مستخرجة' % (lib.root, len(lib.designs), len(lib.motifs)))
                             if lib else 'لم تُفهرس بعد')
-        from dst_ai.ai import motifgen
-        lines = [brain.status(), 'مولّد الزخارف: %s' % ('جاهز' if motifgen.available() else
-                                                        'غير مثبت — درّبه في Colab ثم ضع الملفات في models/')]
+        rep = brain.ai_report()
+        pl, mg, si, rt = rep['planner'], rep['motifgen'], rep['self_improve'], rep['retriever']
+        be_txt = ('متصل: %s (%s)' % (pl['backend'][1], pl['backend'][0])) if pl['backend'] else (
+            'GGUF محلي موجود (%.0f MB) — غير مشغّل' % pl['gguf_size_mb'] if pl['gguf_exists'] else 'غير مثبت')
+        cnts = mg.get('counts', {})
+        mg_txt = 'جاهز (بنك %s)' % ' · '.join('%s:%d' % (k, cnts.get(k, 0)) for k in ('flower', 'leaf', 'swirl', 'dot', 'cluster')) if mg['available'] else 'غير مثبت'
+        lines = [
+            brain.status(),
+            'خادم عقل الفهم: %s | ذاكرة الطلبات: %d' % (be_txt, pl['cache_entries']),
+            'مولّد الزخارف: %s' % mg_txt,
+            'الاسترجاع البصري (RAG): %s تصميم مفهرس' % format(rt['indexed_designs'], ','),
+            'التعلّم الذاتي: %s دورة · %d أزياء بأفضل بذور' % (format(si['total_cycles'], ','), si['champions_count']),
+        ]
         self.ai_lbl.config(text='\n'.join(lines))
 
 
@@ -1315,6 +1674,7 @@ class CoutureScreen(tk.Frame):
         ttk.Checkbutton(c, text='ترك فراغ سحاب خلفي (20 مم) للظهر', variable=self.zip_v, style='Canvas.TCheckbutton').pack(anchor='e', pady=4)
 
         Pill(c, 'توليد تصميم كوتور جديد', self.generate, kind='primary', icon='♛').pack(fill='x', pady=(8, 4))
+        Pill(c, 'توليد الطقم الكامل + ورقة الورشة', self.generate_full_set, kind='secondary', icon='⚜').pack(fill='x', pady=3)
         Pill(c, 'تحسين وتقليل القصّات (Optimize)', self.optimize_current, kind='secondary', icon='⚡').pack(fill='x', pady=4)
         Pill(c, 'تقسيم حسب الطارة (Split Hoop)', self.split_hoop_current, kind='ghost', icon='⊞').pack(fill='x', pady=2)
         Pill(c, 'تسعيرة + صورة عرض للزبونة', self.quote_and_mockup, kind='ghost', icon='◈').pack(fill='x', pady=2)
@@ -1407,8 +1767,48 @@ class CoutureScreen(tk.Frame):
         q = P.quote(self.pat)
         out_png = filedialog.asksaveasfilename(defaultextension='.png', filetypes=[('PNG', '*.png')], title='حفظ صورة العرض للزبونة')
         if out_png:
-            P.mockup(self.pat, out_png, 'قطيفة عنابية')
-        messagebox.showinfo('بطاقة التسعير للورشة', q.get('summary') or str(q))
+            P.mockup(self.pat, out_png, 'قطيفة عنابية', card=P.quote_text(q))
+        messagebox.showinfo('بطاقة التسعير للورشة', P.quote_text(q))
+
+    def generate_full_set(self):
+        from dst_ai.design import couture as CT
+        idx = max(0, self.combo.current())
+        kind = self.ITEMS[idx][0]
+        gmap = {
+            'karakou': 'karakou', 'karakou_sleeve': 'karakou', 'karakou_back': 'karakou', 'karakou_sarouel': 'karakou',
+            'caftan': 'caftan', 'fergani': 'fergani', 'annabi': 'annabi', 'blouza': 'blouza',
+            'chedda': 'chedda', 'kabyle_traditional': 'kabyle_traditional', 'kabyle_modern': 'kabyle_modern',
+        }
+        gkey = gmap.get(kind)
+        if not gkey:
+            messagebox.showinfo('الطقم الكامل', 'هذا العنصر يولّد كقطعة واحدة؛ اختر كاراكو/قفطان/فرقاني/عنابية/بلوزة/شدة/قبائلي لتوليد طقم كامل.')
+            return
+        d = filedialog.askdirectory(title='اختر مجلد حفظ الطقم الكامل وورقات الورشة')
+        if not d:
+            return
+        sz, dens, z = int(self.size_v.get()), self.dens_v.get(), self.zip_v.get()
+        self.app.set_status('⏳ جارٍ توليد الطقم الكامل (%s)...' % gkey)
+
+        def work():
+            try:
+                res = CT.couture_full_garment_set(gkey, size=sz, density=dens, out_dir=d, zipper=z, worksheet=True)
+                self.after(0, lambda: self._full_set_done(res, None))
+            except Exception as ex:
+                self.after(0, lambda e=ex: self._full_set_done(None, e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _full_set_done(self, res, err):
+        if err:
+            messagebox.showerror('الطقم الكامل', str(err))
+            return
+        first = res['pieces'][0]['pattern']
+        self.pat = first
+        self.pv.set_pattern(first, fabric=res['fabric'])
+        lines = '\n'.join('✔ %s: %s غرزة (هامش=%d)' % (p['piece'], format(p['stitches'], ','), p['seam_violations'])
+                          for p in res['pieces'])
+        self.app.set_status('✔ تم حفظ طقم %s في %s' % (res['garment'], res['out_dir']))
+        messagebox.showinfo('الطقم الكامل جاهز', 'المجلد: %s\nالبذرة: %d\n\n%s' % (res['out_dir'], res['seed'], lines))
 
     def run_self_improve(self):
         self.ai_info.config(text='جارٍ تشغيل 10,000 دورة تعلّم ذاتي في الخلفية...')
@@ -1546,7 +1946,38 @@ class App(tk.Tk):
                              motifgen.available())
         threading.Thread(target=self._brain_status, daemon=True).start()
         self.bind('<Control-Return>', lambda e: self.screens['design'].design() if self.current == 'design' else None)
+        self.bind('<Control-s>', self._shortcut_save)
+        self.bind('<F5>', self._shortcut_sim)
+        self.bind('<Control-0>', self._shortcut_reset)
         self.after(100, self.load_library)
+
+    def _active_pv(self):
+        scr = self.screens.get(self.current)
+        return getattr(scr, 'pv', None) if scr else None
+
+    def _shortcut_save(self, _=None):
+        if self.current == 'manual':
+            self.screens['manual'].save()
+            return
+        pv = self._active_pv()
+        if pv and pv.pattern:
+            pv.save_dst()
+
+    def _shortcut_sim(self, _=None):
+        if self.current == 'manual':
+            self.screens['manual'].simulate()
+            return
+        pv = self._active_pv()
+        if pv and pv.pattern:
+            pv.simulate()
+
+    def _shortcut_reset(self, _=None):
+        if self.current == 'manual':
+            self.screens['manual'].fit()
+            return
+        pv = self._active_pv()
+        if pv:
+            pv.reset_view()
 
     def _fonts(self):
         fam = set(tkfont.families(self))
