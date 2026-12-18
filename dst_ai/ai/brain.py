@@ -194,6 +194,78 @@ def ai_self_test():
         and len(priors) >= 5
     )
     return {'ok': bool(all_ok), 'checks': checks}
+
+
+PROMPT_SUGGESTIONS = [
+    'رقبة كاراكو 38 سم بورود ولفات ذهبية على قطيفة',
+    'سترة كاراكو جديد كلياً مقاس 42',
+    'صدرية قندورة قسنطينية فرقاني جديد كلياً',
+    'جبة قبائلية عصرية V جديد كلياً',
+    'فتحة قفطان بالفتلة والمجبود مقاس 44',
+    'كمام كاراكو بسيط بلا جوهر',
+    'ضفيرة 90 سم بأوراق كثيرة',
+    'قلب أحمر وتحته كلمة "Lina" مقاس 10 سم',
+]
+
+
+def suggest_prompts(query=''):
+    """اقتراحات طلبات جاهزة وذكية حسب الكلمة المفتاحية."""
+    q = dz.norm(query or '').strip()
+    if not q:
+        return list(PROMPT_SUGGESTIONS)
+    hits = [s for s in PROMPT_SUGGESTIONS if q in dz.norm(s)]
+    return hits or list(PROMPT_SUGGESTIONS)
+
+
+def make_variations(text, lib=None, count=3, font='Arial', density='normal', fabric=None, guides=True,
+                    use_llm=False, size_cm=None, model=None):
+    """توليد عدة اقتراحات تصميم مختلفة من نفس الطلب ومرتبة حسب جودة الحَكَم وفحص الماكينة."""
+    import random
+    u = understand(text, use_llm=use_llm, model=model)
+    if not u:
+        return []
+    fab = fabric or u['fabric']
+    from dst_ai.engine import quality
+    part = u['req']['part'] if u['mode'] == 'karakou' else (('neck' if u.get('garment') in ('karakou', 'caftan', 'fergani', 'blouza', 'bedroun') else 'bodice') if u['mode'] == 'garment' else None)
+    rng = random.SystemRandom()
+    seen_sigs = set()
+    cands = []
+    max_rounds = max(count * 2, count + 2)
+    for att in range(max_rounds):
+        sd = None if (att == 0 and u['mode'] == 'garment') else rng.randrange(1, 999999)
+        pat, summary, name, meta, heights = _build_candidate(u, text, lib, sd, font, density, fab, guides, size_cm, attempt=att)
+        fixed = R.autofix(pat, min_stitch=0.6 if u['metallic'] else R.MIN_STITCH)
+        sig = (pat.stitch_count(), tuple(round(v, 1) for v in pat.bounds()))
+        if sig in seen_sigs and len(cands) > 0:
+            continue
+        seen_sigs.add(sig)
+        tsym = meta.get('symmetry') if u['mode'] in ('karakou', 'garment') and isinstance(meta, dict) else None
+        ev = quality.evaluate(pat, part, fabric=fab, metallic=u['metallic'], text_heights=heights,
+                              symmetric=False if u['mode'] == 'simple' or (tsym is not None and tsym < 0.6) else True)
+        hot = R.density_hotspots(pat)
+        info_c = dict(u)
+        info_c.update({
+            'seed': meta.get('seed') if isinstance(meta, dict) else sd,
+            'check': ev['check'],
+            'verdict': {k: ev[k] for k in ('score', 'ok', 'reasons')},
+            'summary': summary,
+            'fixed_stitches': fixed,
+        })
+        cands.append({
+            'pattern': pat,
+            'summary': summary,
+            'name': name,
+            'fabric': fab,
+            'info': info_c,
+            'score': int(ev['score']),
+            'ok': bool(ev['ok']),
+            'hotspots': int(hot['hotspot_cells']),
+            'stitches': pat.stitch_count(),
+        })
+        if len(cands) >= count:
+            break
+    cands.sort(key=lambda c: (not c['ok'], -c['score'], c['hotspots']))
+    return cands[:count]
     return None
 
 
@@ -350,8 +422,9 @@ def _build_candidate(u, text, lib, seed, font, density, fab, guides, size_cm, at
             u['seed'] = meta['seed']
             summary = 'تصميم كوتور قبائلي (%s) جديد كلياً — مقاس %d، 0 غرزة في هامش الخياطة' % ('عصري V' if st == 'modern' else 'تقليدي كثيف', sz)
             name = 'kabyle_%s_%d' % (st, meta['seed'])
-        elif want_new and gkey in ('caftan', 'fergani', 'blouza', 'chedda', 'annabi', 'melhfa_chaouia', 'chaoui',
-                                   'melhfa_nailia', 'nailia', 'tuareg', 'qachabiya', 'burnous'):
+        elif (want_new or lib is None) and gkey in ('caftan', 'fergani', 'blouza', 'chedda', 'annabi',
+                                                    'melhfa_chaouia', 'chaoui', 'melhfa_nailia', 'nailia',
+                                                    'tuareg', 'qachabiya', 'burnous', 'bedroun', 'melhfa_sahara', 'haik'):
             fn_map = {
                 'caftan': ('caftan', lambda s: CT.caftan_front_new(size=sz, seed=s)),
                 'fergani': ('fergani', lambda s: CT.fergani_bodice_new(size=sz, seed=s)),
@@ -365,6 +438,9 @@ def _build_candidate(u, text, lib, seed, font, density, fab, guides, size_cm, at
                 'tuareg': ('tuareg', lambda s: CT.tuareg_chest_new(size=sz, seed=s)),
                 'qachabiya': ('qachabiya', lambda s: CT.qachabiya_burnous_new(size=sz, seed=s, kind='qachabiya')),
                 'burnous': ('burnous', lambda s: CT.qachabiya_burnous_new(size=sz, seed=s, kind='burnous')),
+                'bedroun': ('karakou', lambda s: CT.karakou_jacket_new(size=sz, seed=s)),
+                'melhfa_sahara': ('chaoui', lambda s: CT.chaoui_melhfa_new(size=sz, seed=s)),
+                'haik': ('annabi', lambda s: CT.annabi_bodice_new(size=sz, seed=s)),
             }
             ck, builder = fn_map[gkey]
             pat, meta = builder(_couture_best_seed(ck, seed, attempt))
@@ -381,32 +457,31 @@ def _build_candidate(u, text, lib, seed, font, density, fab, guides, size_cm, at
                 summary += '\nقطع أخرى لهذا الزي: ' + '، '.join(others) + ' (اذكر اسم القطعة)'
     elif u['mode'] == 'karakou':
         req = u['req']
-        if lib is None and req.get('engine') not in ('new', 'classic'):
-            raise RuntimeError('المكتبة ما زالت تُفهرس، انتظر قليلاً...')
+        use_new = (req.get('engine') == 'new') or (lib is None and req.get('engine') != 'classic')
         req['guides'] = bool(guides) and req.get('guides', True)
         if size_cm:
             req['width'], req['height'] = size_cm * 10, None
         sz = int(req.get('size') or 42)
-        if req.get('engine') == 'new' and req.get('part') == 'sleeve':
+        if use_new and req.get('part') == 'sleeve':
             from dst_ai.design import couture as CT
             pat, meta = CT.karakou_sleeve_new(size=sz, seed=_couture_best_seed('karakou_sleeve', seed, attempt))
             summary = 'فهمت: كم كاراكو عاصمي جديد كلياً — مقاس %d، 0 في هامش الخياطة\n(رقم التصميم: %d)' % (meta['size'], meta['seed'])
             name = 'karakou_sleeve_%d' % meta['seed']
             u['seed'] = meta['seed']
-        elif req.get('engine') == 'new' and req.get('part') == 'back':
+        elif use_new and req.get('part') == 'back':
             from dst_ai.design import couture as CT
             zip_on = 'سحاب' in text or 'zip' in dz.norm(text)
             pat, meta = CT.karakou_back_new(size=sz, seed=_couture_best_seed('karakou_back', seed, attempt), zipper=zip_on)
             summary = 'فهمت: ظهر كاراكو عاصمي جديد كلياً — مقاس %d، 0 في هامش الخياطة\n(رقم التصميم: %d)' % (meta['size'], meta['seed'])
             name = 'karakou_back_%d' % meta['seed']
             u['seed'] = meta['seed']
-        elif req.get('engine') == 'new' and req.get('part') == 'trousers':
+        elif use_new and req.get('part') == 'trousers':
             from dst_ai.design import couture as CT
             pat, meta = CT.karakou_sarouel_new(size=sz, seed=_couture_best_seed('karakou_sarouel', seed, attempt))
             summary = 'فهمت: حاشية سروال كاراكو جديد كلياً — مقاس %d، 0 في هامش الخياطة\n(رقم التصميم: %d)' % (meta['size'], meta['seed'])
             name = 'karakou_sarouel_%d' % meta['seed']
             u['seed'] = meta['seed']
-        elif req.get('jacket') and req.get('engine') == 'new':
+        elif (req.get('jacket') and req.get('engine') == 'new') or (use_new and lib is None):
             from dst_ai.design import couture as CT
             pat, meta = CT.karakou_jacket_new(size=sz, seed=_couture_best_seed('karakou', seed, attempt),
                                               density='dense' if req.get('density', 0.45) >= 0.5 else 'normal')
@@ -461,7 +536,7 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
             pass
 
     from dst_ai.engine import quality
-    part = u['req']['part'] if u['mode'] == 'karakou' else ('neck' if u['mode'] == 'garment' else None)
+    part = u['req']['part'] if u['mode'] == 'karakou' else (('neck' if u.get('garment') in ('karakou', 'caftan', 'fergani', 'blouza', 'bedroun') else 'bodice') if u['mode'] == 'garment' else None)
     tries = max(1, int(max_tries)) if (seed is None and auto_refine and u['mode'] != 'simple') else 1
     score_hist = []
     best = None
@@ -470,7 +545,7 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         pat, summary, name, meta, heights = _build_candidate(u, text, lib, cur_seed, font, density, fab, guides, size_cm, attempt=att)
         if compat_prefix:
             summary = compat_prefix + summary
-        fixed = R.autofix(pat)
+        fixed = R.autofix(pat, min_stitch=0.6 if u['metallic'] else R.MIN_STITCH)
         tsym = meta.get('symmetry') if u['mode'] in ('karakou', 'garment') and isinstance(meta, dict) else None
         ev = quality.evaluate(pat, part, fabric=fab, metallic=u['metallic'], text_heights=heights,
                               symmetric=False if u['mode'] == 'simple' or (tsym is not None and tsym < 0.6) else True)
@@ -726,6 +801,11 @@ def make_from_photo(image_path, text='', lib=None, seed=None, mode='auto', width
         info = {'mode': 'couture', 'garment': garment, 'seed': meta['seed'], 'how': 'photo_couture'}
 
     fixed = R.autofix(pat)
+    if chosen_mode == 'couture':
+        chk_pre = R.check(pat, fabric=fab)
+        if chk_pre['stats'].get('trims', 0) > 150:
+            pat = R.optimize_trims(pat)
+            fixed += R.autofix(pat)
     ev = quality.evaluate(pat, 'neck', fabric=fab, metallic=bool(analysis.get('is_metallic')),
                           symmetric=False if chosen_mode == 'digitize' else True)
     info.update({
@@ -759,3 +839,12 @@ def plan_to_internal(p):
     if mode == 'simple' and p.get('size_cm'):
         j['size_mm'] = float(p['size_cm']) * 10
     return _from_llm(j)
+
+
+def repair_and_optimize(pat, fabric='velvet', metallic=False):
+    """إصلاح وتحسين صناعي شامل لتصميم قائم: دمج الألوان، تقسيم الساتان، 2-opt، تخفيف الكثافة، ثم تقييم الحَكَم."""
+    from dst_ai.engine import quality
+    rep = R.auto_repair_all(pat, fabric=fabric, metallic=metallic)
+    ev = quality.evaluate(pat, 'neck', fabric=fabric, metallic=metallic)
+    rep['verdict'] = {'score': int(ev['score']), 'ok': bool(ev['ok']), 'reasons': list(ev['reasons'])}
+    return pat, rep

@@ -282,18 +282,22 @@ def t_couture(a):
 
 
 def t_optimize(a):
-    """Optimize trims/jumps and detect needle-break density hotspots on an existing DST file."""
+    """Optimize trims/jumps, relieve needle-break density hotspots, and autofix an existing DST file."""
     from dst_ai.engine import rules as R
     pat = _load_any(a['file'])
     before = R.check(pat)['stats']
     opt = R.optimize_trims(pat)
     fixed = R.autofix(opt)
+    hot_pre = R.density_hotspots(opt)
+    relieved = R.relieve_hotspots(opt) if hot_pre['hotspot_cells'] > 0 else 0
+    if relieved:
+        fixed += R.autofix(opt)
     after = R.check(opt)['stats']
     hot = R.density_hotspots(opt)
     dst_out = a.get('output_path') or (os.path.splitext(a['file'])[0] + '_opt.dst')
     path = save(opt, dst_out, os.path.splitext(os.path.basename(dst_out))[0])
     return {'ok': True, 'file': path, 'before': before, 'after': after, 'autofixed': fixed,
-            'density_hotspots': hot, 'precision': PRECISION.get(path)}, opt
+            'hotspots_relieved': relieved, 'density_hotspots': hot, 'precision': PRECISION.get(path)}, opt
 
 
 def t_compare_garments(a):
@@ -470,6 +474,28 @@ def t_doctor(a):
     }, None
 
 
+def t_generate_variations(a):
+    """Generate K ranked design variations from a single prompt, save DST files, and return scores."""
+    from dst_ai.ai import brain
+    count = max(1, min(6, int(a.get('count', 3))))
+    vars_list = brain.make_variations(
+        a['text'], lib=None, count=count,
+        density=a.get('density', 'normal'), fabric=a.get('fabric'),
+        use_llm=False, size_cm=a.get('width_cm'),
+    )
+    odir = a.get('output_dir') or os.path.join(out_dir(), 'variations')
+    os.makedirs(odir, exist_ok=True)
+    items = []
+    for idx, v in enumerate(vars_list, 1):
+        p = save(v['pattern'], os.path.join(odir, '%s_v%d.dst' % (v.get('name') or 'design', idx)))
+        items.append({
+            'rank': idx, 'file': p, 'score': v['score'], 'ok': v['ok'],
+            'stitches': v['stitches'], 'hotspots': v['hotspots'],
+            'seed': v.get('info', {}).get('seed'), 'summary': v['summary'],
+        })
+    return {'ok': bool(items), 'count': len(items), 'variations': items}, None
+
+
 FABRIC_ENUM = ['woven', 'velvet', 'knit', 'light', 'heavy', 'towel']
 _F = {'type': 'string', 'enum': FABRIC_ENUM}
 _PV = {'type': 'boolean', 'description': 'attach PNG image (costs tokens); default: path only'}
@@ -526,6 +552,10 @@ TOOLS = {
                           'rotate_deg': {'type': 'number'}, 'mirror_x': {'type': 'boolean'}, 'mirror_y': {'type': 'boolean'},
                           'recolor': {'type': 'array', 'items': {'type': 'string'}}, 'preview': _PV}, ['file']),
     'doctor': (t_doctor, 'Run full DST_AI software, engine, Wilcom, library, 15-garment catalog, and AI diagnostics.', {}, []),
+    'generate_variations': (t_generate_variations, 'Generate multiple distinct, quality-ranked embroidery variations from a single prompt.',
+                            {'text': {'type': 'string'}, 'count': {'type': 'integer'}, 'width_cm': {'type': 'number'},
+                             'density': {'type': 'string', 'enum': ['light', 'normal', 'dense']},
+                             'fabric': _F, 'output_dir': {'type': 'string'}}, ['text']),
 }
 
 

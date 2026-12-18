@@ -52,11 +52,13 @@ SHAPES = _d({
     'arrow': ['سهم', 'اسهم', 'arrow', 'arrows'],
     'drop': ['قطرة', 'drop', 'droplet', 'teardrop'],
     'ring': ['حلقة', 'خاتم', 'ring', 'donut'],
+    'crown': ['تاج', 'تيجان', 'crown', 'crowns', 'couronne'],
+    'butterfly': ['فراشة', 'فراشات', 'butterfly', 'butterflies', 'papillon'],
 })
 SHAPE_AR = {'circle': 'دائرة', 'oval': 'بيضاوي', 'square': 'مربع', 'rectangle': 'مستطيل', 'triangle': 'مثلث',
             'star': 'نجمة', 'heart': 'قلب', 'hexagon': 'سداسي', 'pentagon': 'خماسي', 'octagon': 'ثماني',
             'diamond': 'معين', 'flower': 'وردة', 'crescent': 'هلال', 'cross': 'صليب', 'arrow': 'سهم',
-            'drop': 'قطرة', 'ring': 'حلقة'}
+            'drop': 'قطرة', 'ring': 'حلقة', 'crown': 'تاج', 'butterfly': 'فراشة'}
 
 COLORS = {  # key: (hex, arabic name, words)
     'red': ('#d62828', 'أحمر', ['احمر', 'حمراء', 'red']),
@@ -625,6 +627,16 @@ def shape_rings(shape, points=5):
         rings = [pts]
     elif shape == 'ring':
         rings = [_circle(), _circle(rx=0.55, ry=0.55)[::-1]]
+    elif shape == 'crown':
+        rings = [[(-0.85, -0.55), (-1.0, 0.45), (-0.45, -0.05), (0.0, 0.65),
+                  (0.45, -0.05), (1.0, 0.45), (0.85, -0.55)]]
+    elif shape == 'butterfly':
+        pts = []
+        for k in range(180):
+            t = 2 * math.pi * k / 180
+            pts.append((math.sin(t) * (1.1 - 0.35 * math.cos(2 * t)),
+                        0.85 * math.cos(t) - 0.35 * math.cos(3 * t)))
+        rings = [pts]
     else:
         rings = [_circle()]
     return normalize(rings)

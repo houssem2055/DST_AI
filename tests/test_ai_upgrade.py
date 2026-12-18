@@ -312,9 +312,24 @@ def test_brain_v2_and_photo_ai():
         p_ct is not None and p_ct.stitch_count() >= 3000 and len(i_ct.get('similar_designs', [])) >= 1
         and p_dg is not None and p_dg.stitch_count() >= 300 and i_dg['fidelity']['fidelity_pct'] >= 75.0
     )
-    check('brain v2: ai_report + تغطية الكوتور الجديد + Critic loop + make_from_photo',
-          rep_ok and routing_ok and photo_ok,
-          str([(p, a) for p, _, a in outs]) + ' | dig_fid=%.1f%%' % i_dg['fidelity']['fidelity_pct'])
+
+    sugg = brain.suggest_prompts('كاراكو')
+    sugg_ok = isinstance(sugg, list) and len(sugg) >= 1 and any('كاراكو' in s for s in sugg)
+    vars3 = brain.make_variations('سترة كاراكو جديد كلياً', lib=None, count=3, use_llm=False)
+    scores = [v.get('score', 0) for v in vars3]
+    seeds = {v.get('info', {}).get('seed') for v in vars3}
+    vars_ok = (
+        len(vars3) == 3
+        and all(v.get('pattern') is not None and v['pattern'].stitch_count() >= 1500 for v in vars3)
+        and scores == sorted(scores, reverse=True)
+        and len(seeds) == 3 and None not in seeds
+    )
+    _, rep_opt = brain.repair_and_optimize(p_ct, fabric='velvet')
+    rep_opt_ok = rep_opt.get('ok') and rep_opt.get('verdict', {}).get('score', 0) >= 60
+    check('brain v2: ai_report + تغطية الكوتور الجديد + Critic loop + make_from_photo + variations + repair',
+          rep_ok and routing_ok and photo_ok and sugg_ok and vars_ok and rep_opt_ok,
+          str([(p, a) for p, _, a in outs]) + ' | dig_fid=%.1f%% | vars=%s' % (
+              i_dg['fidelity']['fidelity_pct'], [round(s, 1) for s in scores]))
 
 
 def test_notebooks_cli_and_mcp():

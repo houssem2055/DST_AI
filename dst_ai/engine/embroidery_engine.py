@@ -790,6 +790,39 @@ def rasterize_trueview(pat, W, H, scale, ox, oy, upto=None, bg=(43, 21, 32), sho
     return img
 
 
+def rasterize_heatmap(pat, W, H, scale, ox, oy, bg=(30, 18, 26)):
+    """خريطة كثافة الغرز (1×1 مم): أزرق=آمن (1–3)، ذهبي=كثيف (4–6)، أحمر=بؤرة تكدّس (>=7 غرز/مم²)."""
+    img = np.empty((H, W, 3), np.uint8)
+    img[:] = bg
+    K, X, Y = cmd_arrays(pat)
+    st = K == 0
+    if not st.any():
+        return img
+    sx, sy = X[st], Y[st]
+    ix = np.floor(sx).astype(np.int64)
+    iy = np.floor(sy).astype(np.int64)
+    ix0, iy0 = int(ix.min()), int(iy.min())
+    gw = max(1, int(ix.max()) - ix0 + 1)
+    gh = max(1, int(iy.max()) - iy0 + 1)
+    grid = np.zeros((gh, gw), np.int32)
+    np.add.at(grid, (iy - iy0, ix - ix0), 1)
+    cell_cnt = grid[iy - iy0, ix - ix0]
+
+    px = np.clip(np.round(ox + sx * scale).astype(np.int64), 1, W - 2)
+    py = np.clip(np.round(oy - sy * scale).astype(np.int64), 1, H - 2)
+    col = np.empty((len(cell_cnt), 3), np.uint8)
+    col[:] = (56, 189, 248)                      # سماوي آمن (1-3)
+    m_med = (cell_cnt >= 4) & (cell_cnt <= 6)
+    m_hot = cell_cnt >= 7
+    col[m_med] = (245, 180, 40)                  # ذهبي كثيف (4-6)
+    col[m_hot] = (239, 48, 56)                   # أحمر خطر (>=7)
+    r = max(1, min(2, int(round(scale * 0.45))))
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            img[py + dy, px + dx] = col
+    return img
+
+
 def png_bytes(img):
     H, W = img.shape[:2]
     raw = np.concatenate([np.zeros((H, 1), np.uint8), img.reshape(H, -1)], axis=1).tobytes()

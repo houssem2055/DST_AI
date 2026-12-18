@@ -365,7 +365,7 @@ class Preview(tk.Frame):
         self.empty_text = empty_text
         self.zoom, self.pan_x, self.pan_y = 1.0, 0.0, 0.0
         self._drag, self._hoop_mm = None, (200, 300)
-        self.trueview, self.show_overlays = False, False
+        self.trueview, self.show_overlays, self.heatmap = False, False, False
         self._scrub_guard = False
 
         tb = tk.Frame(self, bg=C['velvet2'], padx=10, pady=6)
@@ -374,11 +374,17 @@ class Preview(tk.Frame):
         self.sim_btn.pack(side='right')
         self.tv_btn = Pill(tb, '3D واقعي', self.toggle_trueview, kind='chip', radius=12, padx=9, pady=4, font=F['small'])
         self.tv_btn.pack(side='right', padx=(0, 6))
+        self.hm_btn = Pill(tb, 'خريطة الكثافة', self.toggle_heatmap, kind='chip', radius=12, padx=9, pady=4, font=F['small'])
+        self.hm_btn.pack(side='right', padx=(0, 4))
+        self.relieve_btn = Pill(tb, 'تخفيف الكثافة', self.relieve_density_now, kind='chip', radius=12, padx=8, pady=4, font=F['small'])
+        self.relieve_btn.pack(side='right', padx=(0, 4))
         self.ov_btn = Pill(tb, 'الطارة والقفزات', self.toggle_overlays, kind='chip', radius=12, padx=9, pady=4, font=F['small'])
         self.ov_btn.pack(side='right', padx=(0, 4))
         Pill(tb, 'احتواء 1:1', self.reset_view, kind='chip', radius=12, padx=8, pady=4, font=F['small']).pack(side='right', padx=(0, 4))
         self.tr_btn = Pill(tb, '↻ تحويل', self.transform_menu, kind='chip', radius=12, padx=8, pady=4, font=F['small'])
         self.tr_btn.pack(side='right', padx=(0, 4))
+        self.pal_btn = Pill(tb, '🎨 ألوان', self.palette_menu, kind='chip', radius=12, padx=8, pady=4, font=F['small'])
+        self.pal_btn.pack(side='right', padx=(0, 4))
         Pill(tb, '✎ تعديل يدوي', self.open_in_manual, kind='secondary', radius=12, padx=9, pady=4, font=F['small']).pack(side='right', padx=(0, 6))
         self.fab_lbl = tk.Label(tb, text='', font=F['small'], fg=C['on_velvet'], bg=C['velvet2'])
         self.fab_lbl.pack(side='right', padx=12)
@@ -437,8 +443,58 @@ class Preview(tk.Frame):
 
     def toggle_trueview(self):
         self.trueview = not self.trueview
+        if self.trueview:
+            self.heatmap = False
+            self.hm_btn.set(kind='chip')
         self.tv_btn.set(kind='chip_on' if self.trueview else 'chip')
         self.draw()
+
+    def toggle_heatmap(self):
+        self.heatmap = not self.heatmap
+        if self.heatmap:
+            self.trueview = False
+            self.tv_btn.set(kind='chip')
+        self.hm_btn.set(kind='chip_on' if self.heatmap else 'chip')
+        self.draw()
+
+    def relieve_density_now(self):
+        if not self.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return 0
+        removed = R.relieve_hotspots(self.pattern)
+        R.autofix(self.pattern)
+        self.show(self.pattern, name=self.name, fabric=self.fabric)
+        app = self._resolve_app()
+        if app:
+            app.set_status('✔ تم تخفيف %d غرزة من بؤر التكدّس' % removed if removed else '✔ الكثافة سليمة — لا توجد بؤر تكدّس')
+        return removed
+
+    def _apply_recolor(self, colors):
+        if not self.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return
+        from dst_ai.engine import production as P
+        out, _ = P.transform_pattern(self.pattern, recolor=colors, fabric=self.fabric or 'velvet')
+        self.show(out, name=self.name, fabric=self.fabric)
+        app = self._resolve_app()
+        if app:
+            app.set_status('✔ تم تغيير ألوان الخيوط بنجاح')
+
+    def palette_menu(self):
+        if not self.pattern:
+            messagebox.showinfo('تنبيه', 'صمّم شيئاً أولاً.')
+            return
+        m = tk.Menu(self, tearoff=0)
+        palettes = [
+            ('ذهبي ملكي', ['#C9A227']),
+            ('فتلة فضي', ['#B8BCC4']),
+            ('كاراكو ذهبي وعنابي', ['#C9A227', '#7A2335']),
+            ('قبائلي أصيل', ['#C9A227', '#15803D', '#1D4ED8', '#B91C1C']),
+            ('تارقي نيلي وفضي', ['#B8BCC4', '#1E3A8A']),
+        ]
+        for label_p, cols in palettes:
+            m.add_command(label=label_p, command=lambda c=cols: self._apply_recolor(c))
+        m.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
 
     def toggle_overlays(self):
         self.show_overlays = not self.show_overlays
@@ -537,7 +593,9 @@ class Preview(tk.Frame):
         s = base_s * self.zoom
         ox = W / 2 - (x0 + x1) / 2 * s + self.pan_x
         oy = H / 2 + (y0 + y1) / 2 * s + self.pan_y
-        if self.trueview or self.show_overlays:
+        if self.heatmap:
+            img = eng.rasterize_heatmap(self.pattern, W, H, s, ox, oy)
+        elif self.trueview or self.show_overlays:
             img = eng.rasterize_trueview(
                 self.pattern, W, H, s, ox, oy, upto=upto, bg=hex_rgb(bg),
                 show_jumps=self.show_overlays, hoop_mm=self._hoop_mm if self.show_overlays else None,
@@ -883,11 +941,18 @@ class DesignScreen(tk.Frame):
         acts.pack(fill='x', pady=14)
         self.go = Pill(acts, 'صمّم', self.design, kind='primary', icon='✦', pady=9)
         self.go.pack(side='right', fill='x', expand=True)
-        Pill(acts, 'تصميم آخر', self.another, kind='secondary', icon='⟳', pady=9).pack(side='left', padx=(0, 8))
+        Pill(acts, 'تصميم آخر', self.another, kind='secondary', icon='⟳', pady=9).pack(side='left', padx=(0, 6))
+        self.var_btn = Pill(acts, '3 اقتراحات', self.variations, kind='ghost', icon='◈', pady=9)
+        self.var_btn.pack(side='left', padx=(0, 6))
+        self.var_row = Flow(b)
+        self.var_row.pack(fill='x', pady=(0, 6))
         label(b, 'جرّب مثلاً', 'small', 'text2').pack(fill='x', pady=(4, 6))
         self.ex = Flow(b)
         self.ex.pack(fill='x')
         self.set_examples(DESIGN_EXAMPLES)
+        self._history = []
+        self.hist_row = Flow(b)
+        self.hist_row.pack(fill='x', pady=(4, 0))
         opt = card(b)
         opt.pack(fill='x', pady=16)
         tk.Label(opt, text='الإعدادات', font=F['bodym'], bg=C['surface'], fg=C['text'], anchor='e').pack(fill='x', pady=(0, 6))
@@ -935,6 +1000,68 @@ class DesignScreen(tk.Frame):
         self.seed = None
         self._run()
 
+    def _push_history(self, txt):
+        if txt in self._history:
+            self._history.remove(txt)
+        self._history.insert(0, txt)
+        self._history = self._history[:4]
+        self.hist_row.clear()
+        for h in self._history:
+            short = h[:22] + ('…' if len(h) > 22 else '')
+            self.hist_row.add(Pill(self.hist_row, '↺ ' + short, lambda s=h: self.use(s), kind='chip', radius=12, padx=8, pady=2, font=F['small']))
+
+    def variations(self):
+        self.text = self.txt.get('1.0', 'end').strip()
+        if not self.text or self.busy:
+            return
+        self.busy = True
+        self.var_btn.set(text='أولّد 3...', enabled=False)
+        self.app.set_status('⏳ يولّد الذكاء الاصطناعي 3 اقتراحات للمقارنة...')
+        text, lib, guides = self.text, self.app.lib, self.guides.get()
+        fab = fabric_key(self.fab.get())
+        dens = {'خفيفة': 'light', 'عادية': 'normal', 'كثيفة': 'dense'}[self.dens.get()]
+        font = self.font.get().strip() or 'Arial'
+        try:
+            size_cm = float(self.size.get().replace(',', '.')) if self.size.get().strip() else None
+        except ValueError:
+            size_cm = None
+
+        def work():
+            try:
+                cands = brain.make_variations(text, lib=lib, count=3, font=font, density=dens, fabric=fab, guides=guides, size_cm=size_cm)
+                self.after(0, lambda: self._vars_done(cands, None))
+            except Exception as ex:
+                self.after(0, lambda e=ex: self._vars_done([], e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _vars_done(self, cands, err):
+        self.busy = False
+        self.var_btn.set(text='3 اقتراحات', enabled=True)
+        self.var_row.clear()
+        if err or not cands:
+            self.app.set_status('تعذّر توليد الاقتراحات: %s' % (err or ''))
+            return
+        self._push_history(self.text)
+        for idx, c in enumerate(cands, 1):
+            lbl = '#%d · %d/100 · %sk' % (idx, c['score'], round(c['stitches'] / 1000.0, 1))
+            self.var_row.add(Pill(self.var_row, lbl, lambda cand=c: self._pick_variation(cand), kind='chip_on' if idx == 1 else 'chip', radius=12, padx=10, pady=3, font=F['small']))
+        self._pick_variation(cands[0])
+
+    def _pick_variation(self, c):
+        pat, u, name, fabric = c['pattern'], c['info'], c['name'], c['fabric']
+        self.tags.clear()
+        for t in plan_tags(u):
+            self.tags.add(Pill(self.tags, t, kind='tag', radius=14, padx=12, pady=4))
+        self.how.config(text='عبر: %s' % u.get('how', ''), fg=C['muted'], wraplength=320)
+        if u['mode'] == 'garment' and not getattr(pat, 'bg', None):
+            pat.bg = GARMENT_BG.get(u['garment'])
+        self.pv.show(pat, name, fabric)
+        summary = (c.get('summary') or '').split('\n')
+        method = '\n'.join(l for l in summary if l.strip() and not l.startswith('الحَكَم'))[:600]
+        self.insp.update_result(pat, u, method)
+        self.app.set_status('✔ اقتراح #%s (%d/100 · %s غرزة)' % (name, c['score'], format(c['stitches'], ',')))
+
     def _run(self):
         if self.busy:
             return
@@ -979,6 +1106,7 @@ class DesignScreen(tk.Frame):
             summary = (u.get('summary') or '').split('\n')
             method = '\n'.join(l for l in summary if l.strip() and not l.startswith('الحَكَم'))[:600]
             self.insp.update_result(pat, u, method)
+            self._push_history(text)
             self.app.set_status('✔ التصميم جاهز: %s' % name)
         threading.Thread(target=work, daemon=True).start()
 

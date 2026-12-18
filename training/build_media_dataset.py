@@ -23,6 +23,8 @@ from dst_ai.engine import embroidery_engine as eng
 TELEGRAM_EXPORTS = [
     ("3-karko", r"C:\Users\djall\Downloads\Telegram Desktop\3-karko", r"C:\Users\djall\Desktop\2026\converted_3karko"),
     ("4", r"C:\Users\djall\Downloads\Telegram Desktop\4", r"C:\Users\djall\Desktop\2026\converted_4"),
+    ("ChatExport_2026-12-11", r"C:\Users\djall\Downloads\Telegram Desktop\ChatExport_2026-12-11", r"C:\Users\djall\Desktop\2026\converted_2026_12_11"),
+    ("ChatExport_2026-12-13", r"C:\Users\djall\Downloads\Telegram Desktop\ChatExport_2026-12-13", r"C:\Users\djall\Desktop\2026\converted_2026_12_13"),
 ]
 STYLES_JSON = os.path.join(HERE, "motif_data", "styles.json")
 

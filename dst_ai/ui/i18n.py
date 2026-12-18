@@ -679,6 +679,15 @@ T = {
     'عزل خلفية الصورة تلقائياً': ('Détourage automatique du fond', 'Auto-remove background'),
     'صمّم كوتور مشابه بالذكاء': ('Créer une couture similaire par IA', 'Design couture from photo (AI)'),
     'تشغيل خادم عقل الفهم (LM Studio)': ('Démarrer le serveur IA locale (LM Studio)', 'Start local AI server (LM Studio)'),
+    'خريطة الكثافة': ('Carte de densité', 'Density map'),
+    'تخفيف الكثافة': ('Réduire densité', 'Relieve density'),
+    '🎨 ألوان': ('🎨 Couleurs', '🎨 Palettes'),
+    '3 اقتراحات': ('3 variantes', '3 variations'),
+    'ذهبي ملكي': ('Or royal', 'Royal gold'),
+    'فتلة فضي': ('Fetla argent', 'Silver fetla'),
+    'كاراكو ذهبي وعنابي': ('Karakou or et bordeaux', 'Karakou gold & burgundy'),
+    'قبائلي أصيل': ('Kabyle authentique', 'Authentic Kabyle'),
+    'تارقي نيلي وفضي': ('Touareg indigo et argent', 'Tuareg indigo & silver'),
 }
 
 _RX = []          # (regex, مفتاح عربي) للقوالب التي فيها %d/%s

@@ -88,8 +88,10 @@ def test_dynamic_paths_and_packaging():
 def test_trueview_and_thread_charts():
     pat = _sample_pat()
     img = eng.rasterize_trueview(pat, 360, 360, 5.0, 180.0, 180.0, show_jumps=True, hoop_mm=(200, 300))
-    check('rasterize_trueview ينتج صورة RGB ثلاثية الأبعاد بحدود الطارة والقفزات',
-          img.shape == (360, 360, 3) and img.dtype.name == 'uint8' and int(img.std()) > 5,
+    hm = eng.rasterize_heatmap(pat, 360, 360, 5.0, 180.0, 180.0)
+    check('rasterize_trueview و rasterize_heatmap ينتجان صور RGB بحدود الطارة وخريطة الكثافة',
+          img.shape == (360, 360, 3) and img.dtype.name == 'uint8' and int(img.std()) > 5
+          and hm.shape == (360, 360, 3) and hm.dtype.name == 'uint8' and int(hm.std()) > 3,
           str(img.shape))
 
     m_gold = P.match_thread('#C9A227', 'madeira_40')
@@ -170,14 +172,21 @@ def test_i18n_trilingual():
         i18n.LANG = 'fr'
         i18n._compile()
         fr_lbl = i18n.tr('كوتور جديد')
+        fr_hm = i18n.tr('خريطة الكثافة')
+        fr_rel = i18n.tr('تخفيف الكثافة')
         fr_sub = i18n.tr('15 زيّاً من كل الجهات — اختر زيّاً ثم قطعة، أو ولّد الطقم كاملاً (DST + معاينة لكل قطعة)')
         i18n.LANG = 'en'
         i18n._compile()
         en_lbl = i18n.tr('3D واقعي')
+        en_hm = i18n.tr('خريطة الكثافة')
+        en_rel = i18n.tr('تخفيف الكثافة')
+        en_v3 = i18n.tr('3 اقتراحات')
         en_q = i18n.tr('القشابية الجزائرية')
         check('i18n يترجم النصوص الجديدة بالفرنسية والإنجليزية',
-              fr_lbl == 'Haute couture' and '15 tenues' in fr_sub
-              and en_lbl == 'TrueView 3D' and en_q == 'Algerian qachabiya',
+              fr_lbl == 'Haute couture' and fr_hm == 'Carte de densité' and fr_rel == 'Réduire densité'
+              and '15 tenues' in fr_sub
+              and en_lbl == 'TrueView 3D' and en_hm == 'Density map' and en_rel == 'Relieve density'
+              and en_v3 == '3 variations' and en_q == 'Algerian qachabiya',
               'fr=%s | en=%s' % (fr_lbl, en_lbl))
     finally:
         i18n.LANG = old_lang
@@ -201,11 +210,16 @@ def test_cli_and_mcp():
         r_tr = subprocess.run([sys.executable, '-u', 'dst_cli.py', 'transform', src, '-o', tr_out, '--scale', '1.2', '--rotate', '90', '--threads'],
                               cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
         d_tr = json.loads(r_tr.stdout)
+        v_dir = os.path.join(tmp, 'vars')
+        r_var = subprocess.run([sys.executable, '-u', 'dst_cli.py', 'variations', 'سترة كاراكو جديد كلياً', '--count', '2', '-o', v_dir, '--no-llm'],
+                               cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+        d_var = json.loads(r_var.stdout)
 
-        check('CLI doctor / convert / transform تعمل بنجاح وتعيد JSON صريح',
+        check('CLI doctor / convert / transform / variations تعمل بنجاح وتعيد JSON صريح',
               r_doc.returncode == 0 and d_doc.get('ok') and d_doc['catalog']['unified_15']
               and r_conv.returncode == 0 and d_conv.get('converted_count') == 1
-              and r_tr.returncode == 0 and d_tr.get('ok') and len(d_tr.get('threads', [])) >= 1,
+              and r_tr.returncode == 0 and d_tr.get('ok') and len(d_tr.get('threads', [])) >= 1
+              and r_var.returncode == 0 and d_var.get('ok') and d_var.get('count') == 2,
               'cli_ver=%s' % d_doc.get('version'))
 
         init = mcp_server.handle({'id': 1, 'method': 'initialize', 'params': {}})
@@ -213,9 +227,10 @@ def test_cli_and_mcp():
         tnames = {t['name'] for t in tlist['tools']}
         m_doc = json.loads(mcp_server.handle({'id': 3, 'method': 'tools/call', 'params': {'name': 'doctor', 'arguments': {}}})['content'][0]['text'])
         m_tr = json.loads(mcp_server.handle({'id': 4, 'method': 'tools/call', 'params': {'name': 'transform_design', 'arguments': {'file': src, 'output_path': os.path.join(tmp, 'mcp_tr.dst'), 'scale': 1.1, 'mirror_x': True}}})['content'][0]['text'])
-        check('MCP initialize (2.0.0) و 20 أداة تشمل doctor / convert_format / transform_design',
+        check('MCP initialize (2.0.0) و 21 أداة تشمل doctor / convert_format / transform_design / generate_variations',
               init['serverInfo']['version'] == '2.0.0'
-              and {'doctor', 'convert_format', 'transform_design'} <= tnames
+              and {'doctor', 'convert_format', 'transform_design', 'generate_variations'} <= tnames
+              and len(tnames) == 21
               and m_doc.get('ok') and m_tr.get('ok'),
               'tools=%d' % len(tnames))
 
@@ -238,6 +253,11 @@ def test_ui_smoke():
         pat = _sample_pat()
         pv.show(pat, 'smoke_heart', 'velvet')
         pv.toggle_trueview()
+        tv_was = pv.trueview
+        pv.toggle_heatmap()
+        hm_now = pv.heatmap and not pv.trueview
+        rel_n = pv.relieve_density_now()
+        pv._apply_recolor(['#C9A227'])
         pv.toggle_overlays()
         pv._apply_transform(scale=1.1, mirror_x=True)
         pv.reset_view()
@@ -246,8 +266,8 @@ def test_ui_smoke():
         dummy_app = type('DummyApp', (), {'lib': None, 'settings': {}, 'set_status': lambda *a: None})()
         ms = ms_cls(root, dummy_app)
         loaded_n = ms.load_pattern(pat, name='smoke')
-        check('UI Smoke: Preview التفاعلية (3D/Overlays/Transform) + ManualScreen.load_pattern',
-              pv.trueview and pv.show_overlays and pv.zoom == 1.0 and loaded_n >= 1,
+        check('UI Smoke: Preview التفاعلية (3D/Heatmap/Relieve/Recolor/Overlays/Transform) + ManualScreen.load_pattern',
+              tv_was and hm_now and rel_n >= 0 and pv.show_overlays and pv.zoom == 1.0 and loaded_n >= 1,
               'loaded_objs=%d' % loaded_n)
     finally:
         root.destroy()

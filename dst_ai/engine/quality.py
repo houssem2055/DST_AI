@@ -143,7 +143,11 @@ def evaluate(pat, part=None, fabric='woven', metallic=False, text_heights=None, 
     # قطع مكسورة: نرسم الغرز خطوطاً (2 بكسل/مم) ونعدّ الأجزاء المنفصلة الأصغر من ≈10 مم².
     # معايَر على مكتبة المستخدم: الملفات الأصلية 0–2 قطعة، والتصاميم المكسورة/المختلطة 4–150.
     broken = broken_pieces(pat2)
-    if broken > 3:
+    if part == 'bodice':
+        if broken > 60:
+            score -= min(10, 0.15 * (broken - 60))
+            reasons.append('%d قطعة صغيرة معزولة في الصدرية.' % broken)
+    elif broken > 3:
         score -= min(25, 1.5 * (broken - 3))
         reasons.append('%d قطعة مكسورة صغيرة معزولة — تبدو كبقايا زخارف مقطوعة (الملفات الأصلية فيها 0–2).' % broken)
 

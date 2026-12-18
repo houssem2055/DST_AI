@@ -373,18 +373,22 @@ def cmd_couture(a):
 
 
 def cmd_optimize(a):
-    """تحسين ملف تطريز موجود: تقليل القصّات بأقرب جار + إصلاح الغرز + كشف بؤر التكدّس."""
+    """تحسين ملف تطريز موجود: تقليل القصّات بأقرب جار + إصلاح الغرز + تخفيف بؤر التكدّس."""
     from dst_ai.ui.app import pattern_from_dst
     pat = pattern_from_dst(a.file)
     before = R.check(pat)['stats']
     opt = R.optimize_trims(pat)
     fixed = R.autofix(opt)
+    hot_pre = R.density_hotspots(opt)
+    relieved = R.relieve_hotspots(opt) if hot_pre['hotspot_cells'] > 0 else 0
+    if relieved:
+        fixed += R.autofix(opt)
     after = R.check(opt)['stats']
     hot = R.density_hotspots(opt)
     dst_out = a.output or (os.path.splitext(a.file)[0] + '_opt.dst')
     path = save(opt, dst_out)
     out({'ok': True, 'file': path, 'before': before, 'after': after, 'autofixed': fixed,
-         'density_hotspots': hot, 'precision': PRECISION.get(path)})
+         'hotspots_relieved': relieved, 'density_hotspots': hot, 'precision': PRECISION.get(path)})
     return 0
 
 
@@ -565,6 +569,38 @@ def cmd_ai_test(a):
     return 0 if res['ok'] else 1
 
 
+def cmd_variations(a):
+    """توليد عدة اقتراحات تصميم مختلفة ومرتّبة حسب الجودة من نفس الطلب النصي."""
+    from dst_ai.ai import brain
+    lib = get_lib(a.library) if getattr(a, 'library', None) else None
+    vars_list = brain.make_variations(
+        a.text, lib=lib, count=max(1, min(6, int(a.count))),
+        density=a.density, fabric=a.fabric, use_llm=not a.no_llm, size_cm=a.width,
+    )
+    os.makedirs(a.output, exist_ok=True)
+    saved = []
+    for idx, v in enumerate(vars_list, 1):
+        dst_p = os.path.join(a.output, '%s_v%d.dst' % (v.get('name') or 'design', idx))
+        path = save(v['pattern'], dst_p)
+        png_p = None
+        if a.png:
+            png_p = os.path.splitext(path)[0] + '.png'
+            save_png(v['pattern'], png_p)
+        saved.append({
+            'rank': idx,
+            'file': path,
+            'png': png_p,
+            'score': v['score'],
+            'ok': v['ok'],
+            'stitches': v['stitches'],
+            'hotspots': v['hotspots'],
+            'seed': v.get('info', {}).get('seed'),
+            'summary': v['summary'],
+        })
+    out({'ok': bool(saved), 'count': len(saved), 'variations': saved})
+    return 0 if saved else 1
+
+
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -739,6 +775,16 @@ def main():
     dr.set_defaults(fn=cmd_doctor)
     at = sub.add_parser('ai-test', help='اختبار ذاتي سريع لجميع وحدات الذكاء الاصطناعي وتصحيح الأخطاء')
     at.set_defaults(fn=cmd_ai_test)
+    vr = sub.add_parser('variations', help='توليد عدة اقتراحات تصميم مرتّبة حسب الجودة من نفس الطلب')
+    vr.add_argument('text')
+    vr.add_argument('-o', '--output', required=True, help='مجلد حفظ الاقتراحات')
+    vr.add_argument('--count', type=int, default=3)
+    vr.add_argument('--width', type=float)
+    vr.add_argument('--density', default='normal', choices=['light', 'normal', 'dense'])
+    vr.add_argument('--fabric', choices=list(R.FABRICS))
+    vr.add_argument('--no-llm', action='store_true')
+    vr.add_argument('--png', action='store_true')
+    vr.set_defaults(fn=cmd_variations)
     a = p.parse_args()
     f = getattr(a, 'file', None)
     if f and not os.path.exists(f):
