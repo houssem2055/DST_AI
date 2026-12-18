@@ -226,7 +226,8 @@ def make_variations(text, lib=None, count=3, font='Arial', density='normal', fab
         return []
     fab = fabric or u['fabric']
     from dst_ai.engine import quality
-    part = u['req']['part'] if u['mode'] == 'karakou' else (('neck' if u.get('garment') in ('karakou', 'caftan', 'fergani', 'blouza', 'bedroun') else 'bodice') if u['mode'] == 'garment' else None)
+    part = ('bodice' if u['req'].get('jacket') else u['req']['part']) if u['mode'] == 'karakou' else (
+        ('neck' if u.get('garment') in ('karakou', 'caftan', 'fergani') else 'bodice') if u['mode'] == 'garment' else None)
     rng = random.SystemRandom()
     seen_sigs = set()
     cands = []
@@ -234,7 +235,11 @@ def make_variations(text, lib=None, count=3, font='Arial', density='normal', fab
     for att in range(max_rounds):
         sd = None if (att == 0 and u['mode'] == 'garment') else rng.randrange(1, 999999)
         pat, summary, name, meta, heights = _build_candidate(u, text, lib, sd, font, density, fab, guides, size_cm, attempt=att)
+        if u['mode'] in ('karakou', 'garment'):
+            R.merge_duplicate_color_blocks(pat)
+            pat = R.optimize_trims(pat)
         fixed = R.autofix(pat, min_stitch=0.6 if u['metallic'] else R.MIN_STITCH)
+        R.ensure_tie_ins(pat)
         sig = (pat.stitch_count(), tuple(round(v, 1) for v in pat.bounds()))
         if sig in seen_sigs and len(cands) > 0:
             continue
@@ -357,6 +362,9 @@ def _fuse_with_rules(text, out):
         return out
     if out.get('mode') == 'karakou':
         r = out['req']
+        if rule_req.get('jacket'):
+            r['jacket'] = True
+            r['part'] = 'neck'
         if rule_req.get('engine') and not r.get('engine'):
             r['engine'] = rule_req['engine']
         if rule_req.get('technique') and not r.get('technique'):
@@ -536,7 +544,8 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
             pass
 
     from dst_ai.engine import quality
-    part = u['req']['part'] if u['mode'] == 'karakou' else (('neck' if u.get('garment') in ('karakou', 'caftan', 'fergani', 'blouza', 'bedroun') else 'bodice') if u['mode'] == 'garment' else None)
+    part = ('bodice' if u['req'].get('jacket') else u['req']['part']) if u['mode'] == 'karakou' else (
+        ('neck' if u.get('garment') in ('karakou', 'caftan', 'fergani') else 'bodice') if u['mode'] == 'garment' else None)
     tries = max(1, int(max_tries)) if (seed is None and auto_refine and u['mode'] != 'simple') else 1
     score_hist = []
     best = None
@@ -545,7 +554,11 @@ def make(text, lib=None, seed=None, font='Arial', density='normal', fabric=None,
         pat, summary, name, meta, heights = _build_candidate(u, text, lib, cur_seed, font, density, fab, guides, size_cm, attempt=att)
         if compat_prefix:
             summary = compat_prefix + summary
+        if u['mode'] in ('karakou', 'garment'):
+            R.merge_duplicate_color_blocks(pat)
+            pat = R.optimize_trims(pat)
         fixed = R.autofix(pat, min_stitch=0.6 if u['metallic'] else R.MIN_STITCH)
+        R.ensure_tie_ins(pat)
         tsym = meta.get('symmetry') if u['mode'] in ('karakou', 'garment') and isinstance(meta, dict) else None
         ev = quality.evaluate(pat, part, fabric=fab, metallic=u['metallic'], text_heights=heights,
                               symmetric=False if u['mode'] == 'simple' or (tsym is not None and tsym < 0.6) else True)

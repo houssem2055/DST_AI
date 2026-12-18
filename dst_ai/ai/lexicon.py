@@ -23,6 +23,8 @@ SHAPES = {
     'arrow': ['flèche', 'fleche', 'flecha', 'ok işareti', 'pfeil', 'freccia'],
     'drop': ['goutte', 'gota', 'damla', 'tropfen', 'goccia'],
     'ring': ['anneau', 'anillo', 'halka', 'ring', 'anello'],
+    'crown': ['taj', 'couronne', 'couronnes', 'corona', 'taç', 'tac', 'krone', 'korona'],
+    'butterfly': ['faracha', 'papillon', 'papillons', 'mariposa', 'kelebek', 'schmetterling', 'farfalla'],
 }
 
 COLORS = {

@@ -84,16 +84,32 @@ model = FastVisionModel.get_peft_model(
 print("Model + LoRA ready on", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU")
 '''),
         code('''
-# 3) Prepare Multimodal Chat Samples (PIL Image loading with fallback)
+# 3) Prepare Multimodal Chat Samples (PIL Image loading with Kaggle/local path fallback)
+import glob as _glob
 from PIL import Image
+
+_IMG_INDEX = {}
+for _p in _glob.glob("/kaggle/input/**/*", recursive=True):
+    if _p.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+        _IMG_INDEX.setdefault(os.path.basename(_p), _p)
+
+def _resolve_img(p):
+    if p and os.path.exists(p):
+        return p
+    if p:
+        b = os.path.basename(p.replace("\\\\", "/").replace("\\", "/"))
+        if b in _IMG_INDEX:
+            return _IMG_INDEX[b]
+    return None
 
 def load_samples(items):
     out = []
     for r in items:
         msgs = r["messages"]
         user_content = msgs[1]["content"]
-        img_path = next((c.get("image") for c in user_content if isinstance(c, dict) and c.get("type") == "image"), None)
-        if not img_path or not os.path.exists(img_path):
+        raw_path = next((c.get("image") for c in user_content if isinstance(c, dict) and c.get("type") == "image"), None)
+        img_path = _resolve_img(raw_path)
+        if not img_path:
             continue
         try:
             im = Image.open(img_path).convert("RGB")
@@ -112,6 +128,7 @@ def load_samples(items):
 train_ds = load_samples(train_rows)
 val_ds = load_samples(val_rows)
 print(f"Loaded images: train={len(train_ds)}, val={len(val_ds)}")
+assert len(train_ds) > 0, "No training images found! Attach the vision images dataset alongside vision_chat_sft.jsonl in /kaggle/input/."
 '''),
         code('''
 # 4) Train SFT Vision Trainer
@@ -157,7 +174,7 @@ for sample in val_ds[:n_eval]:
     prompt = tokenizer.apply_chat_template(sample["messages"][:2], add_generation_prompt=True)
     inputs = tokenizer(im, prompt, add_special_tokens=False, return_tensors="pt").to("cuda")
     with torch.no_grad():
-        out = model.generate(**inputs, max_new_tokens=256, use_cache=True, temperature=0.0)
+        out = model.generate(**inputs, max_new_tokens=256, use_cache=True, do_sample=False)
     txt = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
     try:
         pred = json.loads(txt[txt.find("{"):txt.rfind("}") + 1])

@@ -20,6 +20,7 @@ TELEGRAM_SOURCES = [
     (r"C:\Users\djall\Downloads\Telegram Desktop\4", os.path.join(DESKTOP_LIB, "converted_4")),
     (r"C:\Users\djall\Downloads\Telegram Desktop\ChatExport_2026-12-11\files", os.path.join(DESKTOP_LIB, "converted_2026_12_11")),
     (r"C:\Users\djall\Downloads\Telegram Desktop\ChatExport_2026-12-13\files", os.path.join(DESKTOP_LIB, "converted_2026_12_13")),
+    (r"C:\Users\djall\Downloads\Telegram Desktop\ChatExport_2026-12-17\files", os.path.join(DESKTOP_LIB, "converted_2026_12_17")),
 ]
 SKIP_DIRS = ("DST_AI", "تصاميم_جديدة", ".git", "__pycache__")
 TARGET_EXTS = (".emb", ".pes", ".dsb", ".jef", ".vp3", ".xxx", ".dgt")

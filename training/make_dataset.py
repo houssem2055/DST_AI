@@ -153,6 +153,8 @@ SHAPE = {
     'square': {'msa': 'مربع', 'dz': 'مربع', 'arabizi': 'mrab3', 'mix': 'carré', 'eg': 'مربع', 'gulf': 'مربع', 'fr': 'carré', 'en': 'square', 'es': 'cuadrado', 'tr': 'kare', 'de': 'quadrat', 'it': 'quadrato'},
     'diamond': {'msa': 'معين', 'dz': 'لوزة', 'arabizi': 'losange', 'mix': 'losange', 'eg': 'معين', 'gulf': 'معين', 'fr': 'losange', 'en': 'diamond', 'es': 'rombo', 'tr': 'baklava', 'de': 'raute', 'it': 'rombo'},
     'triangle': {'msa': 'مثلث', 'dz': 'مثلوث', 'arabizi': 'mtelt', 'mix': 'triangle', 'eg': 'مثلث', 'gulf': 'مثلث', 'fr': 'triangle', 'en': 'triangle', 'es': 'triángulo', 'tr': 'üçgen', 'de': 'dreieck', 'it': 'triangolo'},
+    'crown': {'msa': 'تاج', 'dz': 'تاج', 'arabizi': 'taj', 'mix': 'couronne', 'eg': 'تاج', 'gulf': 'تاج', 'fr': 'couronne', 'en': 'crown', 'es': 'corona', 'tr': 'taç', 'de': 'krone', 'it': 'corona'},
+    'butterfly': {'msa': 'فراشة', 'dz': 'فراشة', 'arabizi': 'faracha', 'mix': 'papillon', 'eg': 'فراشة', 'gulf': 'فراشة', 'fr': 'papillon', 'en': 'butterfly', 'es': 'mariposa', 'tr': 'kelebek', 'de': 'schmetterling', 'it': 'farfalla'},
 }
 INSIDE = {'msa': 'داخل', 'dz': 'جوا', 'arabizi': 'dakhel', 'mix': 'dans', 'eg': 'جوه', 'gulf': 'داخل', 'fr': 'dans un', 'en': 'inside a',
           'es': 'dentro de un', 'tr': 'içinde', 'de': 'in einem', 'it': 'dentro un'}

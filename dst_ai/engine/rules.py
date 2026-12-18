@@ -255,6 +255,64 @@ def autofix(pat, min_stitch=MIN_STITCH):
     return fixed
 
 
+def ensure_tie_ins(pat, lock_len=0.8):
+    """إضافة غرزة ربط قصيرة (0.8 مم) بعد كل قص/تغيير لون إن لم توجد غرزة ربط لمنع انسلال الخيط."""
+    cmds = pat.cmds
+    out = []
+    after_cut = False
+    jn = 0
+    pos = None
+    run_idx = []
+    added = 0
+
+    def _maybe_lock():
+        nonlocal added
+        if not after_cut or len(run_idx) < LOCK_COUNT + 1:
+            return
+        pts = [out[i] for i in run_idx]
+        dists = [math.hypot(pts[j][1] - pts[j - 1][1], pts[j][2] - pts[j - 1][2]) for j in range(1, len(pts))]
+        if not any(d <= LOCK_MAX for d in dists):
+            p0, p1 = pts[0], pts[1]
+            dx, dy = p1[1] - p0[1], p1[2] - p0[2]
+            d = math.hypot(dx, dy)
+            if d > lock_len + 0.3:
+                ux, uy = dx / d, dy / d
+                ins = ('S', p0[1] + ux * lock_len, p0[2] + uy * lock_len)
+                out.insert(run_idx[0] + 1, ins)
+                added += 1
+
+    for c in cmds:
+        k = c[0]
+        if k == 'J':
+            _maybe_lock()
+            run_idx = []
+            jn += 1
+            if jn >= TRIM_JUMPS:
+                after_cut = True
+            pos = (c[1], c[2])
+            out.append(c)
+        elif k in ('T', 'C'):
+            _maybe_lock()
+            after_cut, run_idx, jn = True, [], 0
+            out.append(c)
+        elif k == 'S':
+            jn = 0
+            out.append(c)
+            if after_cut:
+                if pos is not None or len(run_idx) > 0:
+                    run_idx.append(len(out) - 1)
+                if len(run_idx) >= LOCK_COUNT + 1:
+                    _maybe_lock()
+                    after_cut, run_idx = False, []
+            pos = (c[1], c[2])
+        else:
+            _maybe_lock()
+            after_cut, run_idx, jn = False, [], 0
+            out.append(c)
+    pat.cmds = out
+    return added
+
+
 def satin_auto_split(pat, max_satin_mm=SATIN_SPLIT):
     """تقسيم تلقائي لغرز الساتان العريضة (>7 مم) بإزاحة متدرجة (Golden-ratio/brick) لمنع خط الانقسام الظاهر والتعلّق."""
     out = []
@@ -470,10 +528,19 @@ def optimize_trims(pat, travel_max=None, two_opt_passes=2):
                 cur_run = list(reversed(cur_run))
             ordered.append(cur_run)
         ordered = _two_opt_runs(ordered, passes=two_opt_passes)
+        prev_end = None
         for r in ordered:
-            new_pat.move_to(r[0][0], r[0][1])
+            sx, sy = r[0][0], r[0][1]
+            d_gap = math.hypot(sx - prev_end[0], sy - prev_end[1]) if prev_end is not None else 1e9
+            if prev_end is not None and d_gap <= NO_TRIM_BELOW:
+                new_pat.stitch(sx, sy)
+            elif prev_end is not None and d_gap <= UNTRIMMED_JUMP - 0.5:
+                new_pat.cmds.append(('J', sx, sy))
+            else:
+                new_pat.move_to(sx, sy)
             for x, y in r[1:]:
                 new_pat.stitch(x, y)
+            prev_end = r[-1]
     new_pat.finish()
     return new_pat
 
@@ -488,6 +555,7 @@ def auto_repair_all(pat, fabric='woven', metallic=False):
     pat.cmds = opt.cmds
     pat.colors = opt.colors
     fixed = autofix(pat, min_stitch=0.6 if metallic else MIN_STITCH)
+    ensure_tie_ins(pat)
     relieved = relieve_hotspots(pat)
     chk_after = check(pat, metallic=metallic, fabric=fabric)
     hot_after = density_hotspots(pat)['hotspot_cells']
