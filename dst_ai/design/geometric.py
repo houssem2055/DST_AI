@@ -81,8 +81,20 @@ def sym_comb():         # مشط
     return [r]
 
 
+def sym_meander():      # زخرفة أمازيغية حلزونية مربعة (كما في الجبة القبائلية الحديثة)
+    from shapely.geometry import LineString
+    pts = [
+        (-0.86, -0.86), (0.86, -0.86), (0.86, 0.86), (-0.52, 0.86),
+        (-0.52, -0.46), (0.46, -0.46), (0.46, 0.46), (-0.12, 0.46),
+        (-0.12, -0.06), (0.12, -0.06),
+    ]
+    g = LineString(pts).buffer(0.13, cap_style=2, join_style=2)
+    return [list(g.exterior.coords)] + [list(r.coords) for r in g.interiors]
+
+
 SYMBOLS = {'diamond': sym_diamond, 'eye': sym_eye, 'double_diamond': sym_double_diamond, 'hourglass': sym_hourglass,
-           'chevron': sym_chevron, 'agadez': sym_agadez, 'tisghnas': sym_cross_diamonds, 'comb': sym_comb}
+           'chevron': sym_chevron, 'agadez': sym_agadez, 'tisghnas': sym_cross_diamonds, 'comb': sym_comb,
+           'meander': sym_meander}
 
 STYLE_SYMBOLS = {
     'kabyle': ['eye', 'double_diamond', 'diamond', 'hourglass', 'chevron'],
@@ -132,6 +144,45 @@ def row_zigzag(x0, x1, y, h, t=1.6, pitch=None):
     pitch = (x1 - x0) / n
     top = [(x0 + i * pitch / 2, y + (h / 2 if i % 2 else -h / 2)) for i in range(2 * n + 1)]
     poly = [(x, yy + t / 2) for x, yy in top] + [(x, yy - t / 2) for x, yy in reversed(top)]
+    return [poly]
+
+
+def row_lattice(x0, x1, y, h, t=1.8, pitch=None):
+    """سلسلة معينات متشابكة (X-lattice) لشريط قبائلي كثيف."""
+    pitch = pitch or h * 1.15
+    n = max(2, int((x1 - x0) / pitch))
+    pitch = (x1 - x0) / n
+    rings = []
+    for i in range(n):
+        cx = x0 + (i + 0.5) * pitch
+        dx = pitch * 0.48
+        dy = h * 0.48
+        outer = [(cx, y + dy), (cx + dx, y), (cx, y - dy), (cx - dx, y)]
+        idx = max(1.2, dx - t * 1.35)
+        idy = max(1.2, dy - t * 1.35)
+        inner = [(cx, y + idy), (cx - idx, y), (cx, y - idy), (cx + idx, y)]
+        rings.extend([outer, inner])
+    return rings
+
+
+def col_teeth(x, y0, y1, w, right=True, pitch=None):
+    """صف أسنان مثلثية عمودي لإطارات الأعمدة الجانبية."""
+    pitch = pitch or w * 1.5
+    n = max(2, int(abs(y1 - y0) / pitch))
+    pitch = (y1 - y0) / n
+    base = max(0.8, w * 0.16)
+    if right:
+        poly = [(x - w / 2, y0)]
+        for i in range(n):
+            a, b = y0 + i * pitch, y0 + (i + 1) * pitch
+            poly += [(x - w / 2 + base, a), (x + w / 2, (a + b) / 2), (x - w / 2 + base, b)]
+        poly += [(x - w / 2, y1)]
+    else:
+        poly = [(x + w / 2, y0)]
+        for i in range(n):
+            a, b = y0 + i * pitch, y0 + (i + 1) * pitch
+            poly += [(x + w / 2 - base, a), (x - w / 2, (a + b) / 2), (x + w / 2 - base, b)]
+        poly += [(x + w / 2, y1)]
     return [poly]
 
 

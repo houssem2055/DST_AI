@@ -320,6 +320,16 @@ SET = {'msa': 'طقم كامل', 'dz': 'كامل', 'arabizi': 'kamel', 'mix': 'c
 ARABIC_LANGS = ('msa', 'dz', 'eg', 'gulf')
 
 
+KABYLE_ARCH_WORDS = {
+    'amazigh_meander': {'msa': ['حلزوني أمازيغي', 'حلزون مربع'], 'dz': ['حلزوني', 'امازيغي'], 'fr': ['meandre amazigh', 'spirale'], 'en': ['amazigh meander', 'spiral'], 'mix': ['amazigh meander حلزوني']},
+    'diamond_tapestry': {'msa': ['شبكة معينات', 'معينات متشابكة'], 'dz': ['شبكة معينات', 'معينات'], 'fr': ['tapisserie losanges'], 'en': ['diamond tapestry', 'lattice'], 'mix': ['diamond lattice شبكة']},
+    'trained_floral_u': {'msa': ['أغصان وورود', 'طرز زهري'], 'dz': ['بأغصان وورود', 'سيسي'], 'fr': ['floral kabyle', 'rinceaux'], 'en': ['floral kabyle vines'], 'mix': ['sissi floral أغصان']},
+    'trained_floral_v': {'msa': ['عصري V بأغصان وورود'], 'dz': ['عصري V بأغصان'], 'fr': ['col V floral moderne'], 'en': ['modern V floral'], 'mix': ['modern V floral عصري']},
+    'v_chevron_wings': {'msa': ['عصري V بأجنحة قبائلية'], 'dz': ['عصري بأجنحة V'], 'fr': ['col V chevrons'], 'en': ['modern V chevron wings'], 'mix': ['V chevron أجنحة']},
+    'layered_bands_classic': {'msa': ['أشرطة قبائلية تقليدية'], 'dz': ['أشرطة تقليدية كثيفة'], 'fr': ['bandes kabyles classiques'], 'en': ['classic kabyle bands'], 'mix': ['classic bands أشرطة']},
+}
+
+
 def gen_garment(lang):
     from dst_ai.design import garments as GM
     gk = random.choice([k for k in GM.G if k != 'karakou'])     # الكاراكو له وضع خاص (karakou)
@@ -327,20 +337,24 @@ def gen_garment(lang):
     ar = [w for w in g['words'] if not w.isascii()]
     la = [w for w in g['words'] if w.isascii()]
     name = random.choice(ar if (lang in ARABIC_LANGS or (lang == 'mix' and random.random() < 0.6)) and ar else (la or ar))
-    plan = {'mode': 'garment', 'garment': gk, 'family': g.get('family'), 'piece': None, 'set': False, 'color': None, 'width_cm': None}
+    plan = {'mode': 'garment', 'garment': gk, 'family': g.get('family'), 'piece': None, 'set': False, 'arch': None, 'color': None, 'width_cm': None}
     parts = [pick(lang, OPEN)]
     r = random.random()
-    if r < 0.45:
+    if r < 0.42:
         pk = random.choice(list(g['pieces']))
         pdef = g['pieces'][pk]
         w = pick(lang, PARTS['strip'] if pdef.get('part') == 'strip' else PIECE.get(pk, {}))
         if w and w not in name:
             plan['piece'] = pk
             parts.append(w)
-    elif r < 0.6:
+    elif r < 0.68:
         plan['set'] = True
         parts.append(SET[lang])
     parts.append(name)
+    if gk == 'kabyle' and random.random() < 0.7:
+        arch_k = random.choice(list(KABYLE_ARCH_WORDS))
+        plan['arch'] = arch_k
+        parts.append(pick(lang, KABYLE_ARCH_WORDS[arch_k]))
     if random.random() < 0.25:
         c = random.choice(['gold', 'silver', 'white', 'red'])
         plan['color'] = c

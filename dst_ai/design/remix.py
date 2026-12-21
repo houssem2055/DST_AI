@@ -314,9 +314,8 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
     mapping = {}      # توقيع ← زخرفة بديلة (لتوحيد التكرار)
     objs = []         # (segs, color, mirror?)
     stats = {'kept': 0, 'replaced': 0, 'removed': 0, 'fallback': 0, 'generated': 0}
-    from dst_ai.ai import motifgen
-    if gen_share is None:                 # مولّد الزخارف المدرَّب (إن وُجد models/motifgen.npz)
-        gen_share = 0.5 if motifgen.available() and tech in (None, 'terz') else 0.0
+    if gen_share is None:                 # تمت إزالة مولّد الزخارف المدرَّب من التوليد
+        gen_share = 0.0
 
     def try_replace(c):
         key = _sig(c)

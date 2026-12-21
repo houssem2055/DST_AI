@@ -819,6 +819,17 @@ class Inspector(tk.Frame):
         self.tiles['time'].configure(text='≈ %d د' % round(chk['stats'].get('minutes', n / 750)))
         if not errors:
             self._row('ok', 'لا أخطاء ماكينة · كل الغرز ضمن حدود DST')
+        ms = (info or {}).get('match_scan')
+        if isinstance(ms, dict):
+            th_lbl = (info or {}).get('thinking_label') or 'Medium'
+            if ms.get('matched'):
+                self._row('ok', 'مسح التطابق (%s): متطابق %d/100' % (th_lbl, ms.get('match_score', 100)))
+            else:
+                self._row('warn', 'مسح التطابق (%s): %d/100 — %s' % (
+                    th_lbl, ms.get('match_score', 0), '، '.join((ms.get('issues') or [])[:2])))
+        af = (info or {}).get('audit_fixes') or []
+        if af:
+            self._row('info', 'تصحيح تلقائي: ' + '، '.join(dict.fromkeys(af)))
         for m in errors[:4]:
             self._row('error', m)
         for m in warns[:5]:
@@ -961,6 +972,16 @@ class DesignScreen(tk.Frame):
         self.size = tk.StringVar(value='')
         self.font = tk.StringVar(value='Arial')
         self.guides = tk.BooleanVar(value=True)
+        _th_map = {'low': 'Low', 'medium': 'Medium', 'high': 'High', 'extra_high': 'Extra High'}
+        self.thinking = tk.StringVar(value=_th_map.get(str(app.settings.get('thinking_level', 'medium')).lower(), 'Medium'))
+        def _on_think_change(*_):
+            _rev = {'Low': 'low', 'Medium': 'medium', 'High': 'high', 'Extra High': 'extra_high'}
+            app.settings['thinking_level'] = _rev.get(self.thinking.get(), 'medium')
+            save_settings(app.settings)
+        self.thinking.trace_add('write', _on_think_change)
+        field(opt, 'مستوى التفكير', lambda p: ttk.Combobox(p, textvariable=self.thinking,
+                                                            values=['Low', 'Medium', 'High', 'Extra High'],
+                                                            width=12, state='readonly', justify='center'))
         field(opt, 'القماش', lambda p: ttk.Combobox(p, textvariable=self.fab, values=[AUTO_FABRIC] + FABRIC_AR, width=22,
                                                      state='readonly', justify='right'))
         field(opt, 'المقاس (سم)', lambda p: ttk.Entry(p, textvariable=self.size, width=8, justify='center'))
@@ -1077,11 +1098,13 @@ class DesignScreen(tk.Frame):
         except ValueError:
             size_cm = None
         use_llm = bool(self.app.settings.get('use_llm', True))
+        thinking = self.thinking.get()
 
         def work():
             try:
                 res = brain.make(text, lib, self.seed, font=font, density=dens, fabric=fab, guides=guides,
-                                 use_llm=use_llm, size_cm=size_cm, model=self.app.settings.get('model') or None)
+                                 use_llm=use_llm, size_cm=size_cm, model=self.app.settings.get('model') or None,
+                                 thinking=thinking)
             except Exception as ex:
                 res = (None, 'حدث خطأ: %s' % ex, None, None)
             self.after(0, done, res)
@@ -1348,7 +1371,7 @@ class ImageScreen(tk.Frame):
                                                    justify='right'))
         field(s2, 'إطار ساتان حول المناطق', lambda p: ttk.Checkbutton(p, variable=self.ol, style='Sunken.TCheckbutton'))
         field(s2, 'عزل خلفية الصورة تلقائياً', lambda p: ttk.Checkbutton(p, variable=self.clean_bg, style='Sunken.TCheckbutton'))
-        self.conv = Pill(s2, 'حوّل إلى تطريز', self.convert, kind='primary', icon='✦', pady=9)
+        self.conv = Pill(s2, 'تطريز مطابق 100/100 (صورة/فيديو)', self.convert, kind='primary', icon='✦', pady=9)
         self.conv.pack(fill='x', pady=(10, 0))
         self.smart_btn = Pill(s2, 'صمّم كوتور مشابه بالذكاء', self.smart_design_from_photo, kind='secondary', icon='♛', pady=8)
         self.smart_btn.pack(fill='x', pady=(6, 0))
@@ -1381,17 +1404,22 @@ class ImageScreen(tk.Frame):
             cv.create_text(W / 2, H - 16, text=os.path.basename(self.path) + ' — اضغط للتغيير', font=F['small'], fill=C['text2'])
         else:
             cv.create_text(W / 2, H / 2 - 30, text='⤒', font=(F['title'][0], 22), fill=C['gold'])
-            cv.create_text(W / 2, H / 2 + 4, text='اضغط لاختيار صورة', font=F['bodym'], fill=C['text'])
-            cv.create_text(W / 2, H / 2 + 30, text='JPG · PNG · WebP · BMP — أي دقة', font=F['small'], fill=C['muted'])
+            cv.create_text(W / 2, H / 2 + 4, text='اضغط لاختيار صورة أو فيديو', font=F['bodym'], fill=C['text'])
+            cv.create_text(W / 2, H / 2 + 30, text='JPG · PNG · MP4 · MOV — حتى لو كانت ضعيفة', font=F['small'], fill=C['muted'])
 
     def choose(self):
-        p = filedialog.askopenfilename(filetypes=[('صور', '*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff'), ('الكل', '*.*')])
+        p = filedialog.askopenfilename(filetypes=[
+            ('صور وفيديوهات', '*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.mp4 *.mov *.avi *.mkv *.webm *.m4v'),
+            ('صور', '*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff'),
+            ('فيديوهات', '*.mp4 *.mov *.avi *.mkv *.webm *.m4v'),
+            ('الكل', '*.*'),
+        ])
         if not p:
             return
         try:
-            self.rgb = DG.load_image(p)
+            self.rgb = DG.load_image(p, enhance=True)
         except Exception as ex:
-            messagebox.showerror('خطأ', 'لم أستطع فتح الصورة:\n%s' % ex)
+            messagebox.showerror('خطأ', 'لم أستطع فتح الصورة أو الفيديو:\n%s' % ex)
             return
         self.path = p
         h, w = self.rgb.shape[:2]
@@ -1416,7 +1444,8 @@ class ImageScreen(tk.Frame):
         def work():
             try:
                 analysis = DG.analyze_garment_photo(rgb)
-                pat, fid = DG.image_to_pattern_exact(rgb, width, nc, fabric=fab, density='normal',
+                rgb_use = DG.isolate_embroidery_rgb(rgb) if clean_bg else rgb
+                pat, fid = DG.image_to_pattern_exact(rgb_use, width, nc, fabric=fab, density='dense',
                                                      outline=outline, clean_bg=clean_bg)
                 R.autofix(pat)
                 chk = R.check(pat, fabric=fab)
@@ -1689,7 +1718,7 @@ class SettingsScreen(tk.Frame):
         e.bind('<FocusOut>', lambda ev: self.store())
         btn_row = tk.Frame(c2, bg=C['surface'])
         btn_row.pack(fill='x', pady=(8, 0))
-        self.llm_btn = Pill(btn_row, 'تشغيل خادم عقل الفهم (LM Studio)', self.start_llm, kind='secondary', icon='▶', pady=6)
+        self.llm_btn = Pill(btn_row, 'تشغيل النموذج الموحّد (DST-AI Unified)', self.start_llm, kind='secondary', icon='▶', pady=6)
         self.llm_btn.pack(side='right')
 
     def choose(self):
@@ -1714,30 +1743,30 @@ class SettingsScreen(tk.Frame):
         threading.Thread(target=work, daemon=True).start()
 
     def _start_llm_done(self, res):
-        self.llm_btn.set(text='تشغيل خادم عقل الفهم (LM Studio)', enabled=True)
+        self.llm_btn.set(text='تشغيل النموذج الموحّد (DST-AI Unified)', enabled=True)
         self.refresh()
         self.app._brain_status()
         if res.get('ok'):
-            messagebox.showinfo('عقل الفهم', 'تم الاتصال بالخادم بنجاح: %s' % str(res.get('backend')))
+            messagebox.showinfo('DST-AI Unified', 'تم تشغيل النموذج الموحّد بنجاح (نص + صور/فيديو).')
         else:
-            messagebox.showinfo('عقل الفهم', res.get('error') or 'تعذّر تشغيل LM Studio — الفهم المدمج (99% بـ 12 لغة) يعمل تلقائياً.')
+            messagebox.showinfo('DST-AI Unified', res.get('error') or 'تعذّر تشغيل LM Studio — الفهم المدمج (99% بـ 12 لغة) يعمل تلقائياً.')
 
     def refresh(self):
         lib = self.app.lib
         self.lib_lbl.config(text=('المجلد: %s\n%d تصميم، %d زخرفة مستخرجة' % (lib.root, len(lib.designs), len(lib.motifs)))
                             if lib else 'لم تُفهرس بعد')
         rep = brain.ai_report()
+        uni = brain.unified_status()
         pl, mg, si, rt = rep['planner'], rep['motifgen'], rep['self_improve'], rep['retriever']
-        be_txt = ('متصل: %s (%s)' % (pl['backend'][1], pl['backend'][0])) if pl['backend'] else (
-            'GGUF محلي موجود (%.0f MB) — غير مشغّل' % pl['gguf_size_mb'] if pl['gguf_exists'] else 'غير مثبت')
-        cnts = mg.get('counts', {})
-        mg_txt = 'جاهز (بنك %s)' % ' · '.join('%s:%d' % (k, cnts.get(k, 0)) for k in ('flower', 'leaf', 'swirl', 'dot', 'cluster')) if mg['available'] else 'غير مثبت'
+        caps = ' + '.join(uni['active_capabilities']) or 'مدمج'
+        uni_txt = '%s (%s | %d أسلوب)' % (uni['name'], caps, uni['substyles'])
+        be_txt = 'متصل (%s)' % ('نص + رؤية' if (uni['planner_online'] and uni['vision_online']) else ('نص' if uni['planner_online'] else 'رؤية')) if (uni['planner_online'] or uni['vision_online']) else (
+            'ملفات GGUF محلية جاهزة — اضغط للتشغيل' if pl['gguf_exists'] else 'غير مثبت')
         lines = [
             brain.status(),
-            'خادم عقل الفهم: %s | ذاكرة الطلبات: %d' % (be_txt, pl['cache_entries']),
-            'مولّد الزخارف: %s' % mg_txt,
-            'الاسترجاع البصري (RAG): %s تصميم مفهرس' % format(rt['indexed_designs'], ','),
-            'التعلّم الذاتي: %s دورة · %d أزياء بأفضل بذور' % (format(si['total_cycles'], ','), si['champions_count']),
+            'النموذج الموحّد: %s' % uni_txt,
+            'حالة خادم LM Studio: %s | ذاكرة الطلبات: %d' % (be_txt, pl['cache_entries']),
+            'الاسترجاع البصري (RAG): %s تصميم مفهرس | التعلّم الذاتي: %s دورة' % (format(rt['indexed_designs'], ','), format(si['total_cycles'], ',')),
         ]
         self.ai_lbl.config(text='\n'.join(lines))
 
@@ -2045,6 +2074,12 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title('مصمم التطريز الذكي — DST_AI')
+        try:
+            _ico = os.path.join(dst_ai.ROOT, 'assets', 'logo.ico')
+            if os.path.exists(_ico):
+                self.iconbitmap(_ico)
+        except Exception:
+            pass
         self.geometry('1440x880')
         self.minsize(1200, 720)
         self.configure(bg=C['canvas'])

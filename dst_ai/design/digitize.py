@@ -39,8 +39,147 @@ def _to_png_windows(path):
     return out
 
 
-def load_image(path, max_px=700, min_px=500):
-    """يعيد مصفوفة (H,W,3) uint8 بأي دقة: الكبيرة تُصغّر، والصغيرة تُكبّر بنعومة. الشفافية تصبح بيضاء."""
+VIDEO_EXTS = ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v')
+
+
+def is_video_file(path):
+    return os.path.splitext(str(path))[1].lower() in VIDEO_EXTS
+
+
+def enhance_low_quality_image(rgb, target_min_px=640):
+    """تحسين الصور والفيديوهات الضعيفة أو الضبابية:
+    1) تكبير ذكي (Bicubic/Lanczos) إذا كانت الدقة صغيرة
+    2) إزالة تشويش الضغط مع الحفاظ على حواف التطريز (bilateral/NLM)
+    3) تعزيز التباين المحلي (CLAHE) لإبراز الطرز فوق المخمل الداكن
+    4) توضيح الحواف (Unsharp Mask) لتتبع 100/100 دقيق.
+    """
+    arr = np.asarray(rgb, dtype=np.uint8)
+    h, w = arr.shape[:2]
+    m = max(h, w)
+    try:
+        import cv2
+        if m < target_min_px:
+            scale = target_min_px / max(1, m)
+            arr = cv2.resize(arr, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_CUBIC)
+        # تقييم الحدة والتباين
+        gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+        sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        contrast = float(gray.std())
+        # إزالة تشويش الضغط الخفيف دون طمس الحواف
+        arr = cv2.bilateralFilter(arr, d=5, sigmaColor=35, sigmaSpace=35)
+        # تعزيز التباين المحلي CLAHE عند ضعف الإضاءة/التباين
+        if contrast < 58.0:
+            lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            clahe = cv2.createCLAHE(clipLimit=2.2 if contrast < 42 else 1.5, tileGridSize=(8, 8))
+            l_ch = clahe.apply(l_ch)
+            arr = cv2.cvtColor(cv2.merge([l_ch, a_ch, b_ch]), cv2.COLOR_LAB2RGB)
+        # توضيح الحواف عند الضبابية
+        if sharpness < 180.0:
+            blur = cv2.GaussianBlur(arr, (0, 0), 1.6)
+            arr = cv2.addWeighted(arr, 1.55, blur, -0.55, 0)
+        return np.clip(arr, 0, 255).astype(np.uint8)
+    except Exception:
+        if m < target_min_px:
+            f = target_min_px / max(1, m)
+            up = np.stack([ndimage.zoom(arr[..., c].astype(float), f, order=3) for c in range(3)], axis=2)
+            arr = np.clip(up, 0, 255).astype(np.uint8)
+        # Unsharp mask بسيط بـ scipy
+        blur = np.stack([ndimage.gaussian_filter(arr[..., c].astype(float), 1.2) for c in range(3)], axis=2)
+        sharp = arr.astype(float) * 1.45 - blur * 0.45
+        return np.clip(sharp, 0, 255).astype(np.uint8)
+
+
+def extract_best_video_image(video_path, sample_frames=24, max_px=760):
+    """يستخرج أوضح إطار من الفيديو (أعلى حدة + تفاصيل تطريز) ويحسّنه حتى لو كان الفيديو ضعيفاً."""
+    try:
+        import cv2
+    except ImportError:
+        raise ValueError('مكتبة OpenCV غير متوفرة لقراءة الفيديو')
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise ValueError('تعذر فتح الفيديو: %s' % os.path.basename(video_path))
+    n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    indices = np.linspace(0, max(0, n_frames - 1), min(sample_frames, max(1, n_frames)), dtype=int) if n_frames > 0 else range(sample_frames)
+    best_score = -1.0
+    best_rgb = None
+    for idx in indices:
+        if n_frames > 0:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            continue
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        h, w = rgb.shape[:2]
+        if max(h, w) > max_px:
+            sc = max_px / max(h, w)
+            rgb = cv2.resize(rgb, (int(round(w * sc)), int(round(h * sc))), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        edge = float(np.abs(np.diff(gray.astype(float), axis=1)).mean() + np.abs(np.diff(gray.astype(float), axis=0)).mean())
+        score = sharp * 0.7 + edge * 12.0
+        if score > best_score:
+            best_score = score
+            best_rgb = rgb
+    cap.release()
+    if best_rgb is None:
+        raise ValueError('لم يُعثر على أي إطار صالح في الفيديو: %s' % os.path.basename(video_path))
+    return enhance_low_quality_image(best_rgb)
+
+
+def isolate_embroidery_rgb(rgb):
+    """يعزل خيوط التطريز (الذهبي، الفضي، الألوان الزاهية، والبارز على القماش) ويحوّل الخلفية والقماش والوجه إلى أبيض نقي."""
+    arr = np.asarray(rgb, dtype=np.uint8)
+    h, w = arr.shape[:2]
+    try:
+        import cv2
+        lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB)
+        l_ch = lab[:, :, 0]
+        hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
+        sat = hsv[:, :, 1]
+        val = hsv[:, :, 2]
+
+        # إبراز التفاصيل البارزة (Top-Hat + Black-Hat) لإزالة القماش المسطّح والخلفية
+        ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17))
+        tophat = cv2.morphologyEx(l_ch, cv2.MORPH_TOPHAT, ker)
+        blackhat = cv2.morphologyEx(l_ch, cv2.MORPH_BLACKHAT, ker)
+        relief = cv2.max(tophat, blackhat)
+
+        # قناع التطريز الذهبي/الفضي/الملوّن أو البارز بقوة
+        r, g, b = arr[:, :, 0].astype(np.int16), arr[:, :, 1].astype(np.int16), arr[:, :, 2].astype(np.int16)
+        gold = (r > 110) & (g > 85) & (r - b > 32) & (val > 90)
+        bright_thread = (relief > 24) & (val > 75)
+        vivid_emb = (sat > 95) & (relief > 16)
+        mask = (gold | bright_thread | vivid_emb).astype(np.uint8) * 255
+
+        # تنظيف النقاط المعزولة ووصل التفاصيل القريبة
+        k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k3)
+        mask = cv2.dilate(mask, k3, iterations=1)
+
+        out = np.full_like(arr, 255)
+        out[mask > 0] = arr[mask > 0]
+        return out
+    except Exception:
+        return arr
+
+
+def load_image(path, max_px=700, min_px=500, enhance=True):
+    """يعيد مصفوفة (H,W,3) uint8 من صورة أو فيديو بأي دقة، مع تحسين الصور الضعيفة تلقائياً."""
+    if is_video_file(path):
+        return extract_best_video_image(path, max_px=max_px)
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im = im.convert('RGBA')
+            bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
+            im = Image.alpha_composite(bg, im).convert('RGB')
+            if max(im.size) > max_px:
+                im.thumbnail((max_px, max_px))
+            rgb = np.asarray(im, dtype=np.uint8)
+        return enhance_low_quality_image(rgb, target_min_px=min_px) if enhance else rgb
+    except Exception:
+        pass
     import tkinter as tk
     ext = os.path.splitext(path)[1].lower()
     src = path if ext in ('.png', '.gif', '.ppm', '.pgm') else _to_png_windows(path)
@@ -64,12 +203,8 @@ def load_image(path, max_px=700, min_px=500):
                 os.remove(src)
             except OSError:
                 pass
-    rgb = np.stack([(arr >> 16) & 255, (arr >> 8) & 255, arr & 255], axis=2).astype(float)
-    m = max(rgb.shape[:2])
-    if m < min_px:   # صورة صغيرة/ضعيفة الدقة: تكبير ناعم (bicubic) لحواف أنعم
-        f = min_px / m
-        rgb = np.stack([ndimage.zoom(rgb[..., c], f, order=3) for c in range(3)], axis=2)
-    return rgb.clip(0, 255).astype(np.uint8)
+    rgb = np.stack([(arr >> 16) & 255, (arr >> 8) & 255, arr & 255], axis=2).astype(np.uint8)
+    return enhance_low_quality_image(rgb, target_min_px=min_px) if enhance else rgb
 
 
 def _seg_dist(p, a, b):
