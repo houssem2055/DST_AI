@@ -190,3 +190,14 @@ Fix real bugs in the DST_AI code and commit there. Details: `references/REFERENC
   smooth local warp so satin stays continuous; say that mirrored motifs are no longer identical. Joints where borders
   meet are usually intended: do not change them unasked.
 - Always write a new file; keep the user's original.
+
+## 10. Splitting a design for a smaller frame (two hoopings, same fabric)
+- Cut through the empty gap between motifs first. **Never cut a single piece (leaf, scroll, lattice tile) unless nothing
+  else works**; only lines that run the whole length may be cut. A straight geometric cut is not accepted.
+- One stitch run often chains several leaves: separate them at travel stitches and thin tips, then give each whole
+  piece to one part. Check each part drawn alone and zoomed; the two-colour overlay hides cuts.
+- The user may circle pieces on the preview to say which part they belong to: follow that exactly.
+- Both files start at the centre of the same registration cross (two crosses, a known distance apart, sewn in their own
+  colour blocks); add lock stitches at every new start; verify no source stitch is missing from the two parts together.
+- Explain the re-hooping: one backing kept throughout, auto-centre off, needle on cross 1, check cross 2, then start.
+- Report size per part, needed room around cross 1, and the number of trims. Say it was not tried on a machine.
