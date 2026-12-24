@@ -177,3 +177,16 @@ Read the error. Common: library still indexing (wait / run `index`), missing pac
   inside a string through a shell heredoc (it becomes a real line break) — use the Edit tool.
 - EMB: Wilcom not installed / other version → the file is saved as DST with the same name and `note` says so.
 Fix real bugs in the DST_AI code and commit there. Details: `references/REFERENCE.md` (read only when needed).
+
+## 9. Editing an existing file (learned on a 48 × 128 cm border panel)
+- «رشمة» (darija) = the design/pattern itself («رشمة 10F» = file 10F). If a name sounds odd, confirm which file is meant.
+- `check --fix` (autofix) removes short stitches. Always read `precision.ok` on the saved file; never hand over `ok:false`.
+  (Fixed bug: a DST whose first stitch is far from the centre was saved with real long stitches from the centre.)
+- Lengthen a repeating border: add whole repeat units, never stretch. Measure each part's period by self-matching
+  (inner scrolls and outer teeth can differ), split long satin lines by stitch midpoint, then look at the seam zoomed in.
+- Change only the width/height: scale that axis into a new file (pyembroidery units are 0.1 mm: 48 cm = 4800), then
+  remove the short stitches the shrink creates and re-check.
+- Remove overlap between colour blocks: compare the blocks as raster masks, then pull the offending motif away with a
+  smooth local warp so satin stays continuous; say that mirrored motifs are no longer identical. Joints where borders
+  meet are usually intended: do not change them unasked.
+- Always write a new file; keep the user's original.

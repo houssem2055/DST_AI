@@ -512,6 +512,13 @@ def write_dst(pat, path, label='DESIGN'):
     x0, y0, x1, y1 = pat.bounds()
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     K, X, Y = _drop_rounded_short(K, X, Y, cx, cy)
+    # ملف يبدأ بغرزة بعيدة عن مركز التصميم (ملفات مقروءة من DST غير موسّط): الانتقال من المركز
+    # إلى البداية يجب أن يكون قفزات، وإلا قُسّم إلى غرز حقيقية طويلة تُخاط عبر القماش.
+    first = np.where(K <= 1)[0]
+    if len(first):
+        f = first[0]
+        if K[f] == 0 and max(abs(X[f] - cx), abs(Y[f] - cy)) * 10 > 121:
+            K, X, Y = np.insert(K, f, 1), np.insert(X, f, X[f]), np.insert(Y, f, Y[f])
     mv = K <= 1
     UX = np.where(mv, np.round((X - cx) * 10), 0).astype(np.int64)
     UY = np.where(mv, np.round((Y - cy) * 10), 0).astype(np.int64)
