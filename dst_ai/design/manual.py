@@ -617,6 +617,81 @@ def knife(o, p0, p1):
                 n['name'] = o['name'] + ' %d' % (len(out) + 1)
                 out.append(n)
         return out if len(out) > 1 else [o]
+
+
+def offset_outline(objs, distance_mm=2.0, kind='run', color=None, count=1, width=2.2):
+    """إنشاء حدود متوازية (Offset Outlines) حول الكائنات المحددة بمسافة distance_mm (مثل Wilcom Outlines & Offsets)."""
+    if not objs:
+        raise ValueError('حدد كائناً واحداً على الأقل')
+    if kind not in ('run', 'satin', 'beads'):
+        raise ValueError('النوع المدعوم للإطار الموازي: run | satin | beads')
+    base = unary([_obj_geom(o) for o in objs])
+    if base.is_empty:
+        raise ValueError('لا توجد هندسة صالحة لإنشاء إطار موازٍ')
+    col = color or objs[0]['color']
+    out = []
+    for k in range(1, max(1, int(count)) + 1):
+        buf = base.buffer(float(distance_mm) * k, join_style=1)
+        rings = _geom_rings(buf)
+        for r in rings:
+            if len(r) < 3:
+                continue
+            closed_r = list(r) + [r[0]]
+            kw = {'width': float(width)} if kind == 'satin' else {}
+            out.append(new_obj(kind, [closed_r], col, name='إطار موازٍ %d' % k, **kw))
+    if not out:
+        raise ValueError('لم يُنتج الإطار أي مسار (تحقق من المسافة)')
+    return out
+
+
+def holes_punch(target, cutters):
+    """تفريغ ثقوب داخل كائن تعبئة/أبليك باستخدام كائنات قاطعة (Remove Interior / Punch Holes)."""
+    if target['type'] not in ('fill', 'applique'):
+        raise ValueError('الهدف يجب أن يكون تعبئة أو أبليك')
+    if not cutters:
+        raise ValueError('حدد كائناً قاطعاً واحداً على الأقل')
+    tg = _obj_geom(target)
+    cg = unary([_obj_geom(c) for c in cutters])
+    diff = tg.difference(cg)
+    rings = _geom_rings(diff)
+    if not rings:
+        raise ValueError('الشكل القاطع أزال الهدف بالكامل')
+    out = copy.deepcopy(target)
+    out['rings'] = [[list(q) for q in r] for r in rings]
+    out['name'] = target['name'] + ' (مفرّغ)'
+    return out
+
+
+def kaleidoscope(objs, n=6, cx=0.0, cy=0.0, radius_mm=0.0, mirror_alternating=True):
+    """كاليدوسكوب / نجمة متناظرة من N نسخ حول (cx, cy) مع خيار عكس النسخ الفردية لتشكيل ماندالا فورية."""
+    if not objs:
+        raise ValueError('حدد كائناً واحداً على الأقل')
+    n = max(2, int(n))
+    out = []
+    for i in range(n):
+        c = copy.deepcopy(objs)
+        if radius_mm:
+            move(c, float(radius_mm), 0.0)
+        if mirror_alternating and (i % 2 == 1):
+            flip(c, horizontal=False, about=(cx, cy))
+        rotate(c, 360.0 * i / n, about=(cx, cy))
+        for o in c:
+            o['name'] = '%s (%d/%d)' % (o['name'], i + 1, n)
+        out += c
+    return out
+
+
+def auto_branch(objs, travel_max=4.0):
+    """تجميع وتفريع مسارات الكائنات (Wilcom Branching): يوحّد ترتيب الألوان ويقلّل القفزات بتخطيط المسار."""
+    vis = [copy.deepcopy(o) for o in objs if not o.get('hidden')]
+    if not vis:
+        return []
+    order = []
+    for o in vis:
+        if o['color'] not in order:
+            order.append(o['color'])
+    grouped = sorted(vis, key=lambda o: order.index(o['color']))
+    return plan_path(grouped)
     out = []
     for r in o['rings']:                                 # خطوط/أعمدة: نقسم المسار عند تقاطعه مع السكين
         if len(r) < 2:
@@ -627,6 +702,81 @@ def knife(o, p0, p1):
             n['name'] = o['name'] + ' %d' % (len(out) + 1)
             out.append(n)
     return out if len(out) > 1 else [o]
+
+
+def offset_outline(objs, distance_mm=2.0, kind='run', color=None, count=1, width=2.2):
+    """إنشاء حدود متوازية (Offset Outlines) حول الكائنات المحددة بمسافة distance_mm (مثل Wilcom Outlines & Offsets)."""
+    if not objs:
+        raise ValueError('حدد كائناً واحداً على الأقل')
+    if kind not in ('run', 'satin', 'beads'):
+        raise ValueError('النوع المدعوم للإطار الموازي: run | satin | beads')
+    base = unary([_obj_geom(o) for o in objs])
+    if base.is_empty:
+        raise ValueError('لا توجد هندسة صالحة لإنشاء إطار موازٍ')
+    col = color or objs[0]['color']
+    out = []
+    for k in range(1, max(1, int(count)) + 1):
+        buf = base.buffer(float(distance_mm) * k, join_style=1)
+        rings = _geom_rings(buf)
+        for r in rings:
+            if len(r) < 3:
+                continue
+            closed_r = list(r) + [r[0]]
+            kw = {'width': float(width)} if kind == 'satin' else {}
+            out.append(new_obj(kind, [closed_r], col, name='إطار موازٍ %d' % k, **kw))
+    if not out:
+        raise ValueError('لم يُنتج الإطار أي مسار (تحقق من المسافة)')
+    return out
+
+
+def holes_punch(target, cutters):
+    """تفريغ ثقوب داخل كائن تعبئة/أبليك باستخدام كائنات قاطعة (Remove Interior / Punch Holes)."""
+    if target['type'] not in ('fill', 'applique'):
+        raise ValueError('الهدف يجب أن يكون تعبئة أو أبليك')
+    if not cutters:
+        raise ValueError('حدد كائناً قاطعاً واحداً على الأقل')
+    tg = _obj_geom(target)
+    cg = unary([_obj_geom(c) for c in cutters])
+    diff = tg.difference(cg)
+    rings = _geom_rings(diff)
+    if not rings:
+        raise ValueError('الشكل القاطع أزال الهدف بالكامل')
+    out = copy.deepcopy(target)
+    out['rings'] = [[list(q) for q in r] for r in rings]
+    out['name'] = target['name'] + ' (مفرّغ)'
+    return out
+
+
+def kaleidoscope(objs, n=6, cx=0.0, cy=0.0, radius_mm=0.0, mirror_alternating=True):
+    """كاليدوسكوب / نجمة متناظرة من N نسخ حول (cx, cy) مع خيار عكس النسخ الفردية لتشكيل ماندالا فورية."""
+    if not objs:
+        raise ValueError('حدد كائناً واحداً على الأقل')
+    n = max(2, int(n))
+    out = []
+    for i in range(n):
+        c = copy.deepcopy(objs)
+        if radius_mm:
+            move(c, float(radius_mm), 0.0)
+        if mirror_alternating and (i % 2 == 1):
+            flip(c, horizontal=False, about=(cx, cy))
+        rotate(c, 360.0 * i / n, about=(cx, cy))
+        for o in c:
+            o['name'] = '%s (%d/%d)' % (o['name'], i + 1, n)
+        out += c
+    return out
+
+
+def auto_branch(objs, travel_max=4.0):
+    """تجميع وتفريع مسارات الكائنات (Wilcom Branching): يوحّد ترتيب الألوان ويقلّل القفزات بتخطيط المسار."""
+    vis = [copy.deepcopy(o) for o in objs if not o.get('hidden')]
+    if not vis:
+        return []
+    order = []
+    for o in vis:
+        if o['color'] not in order:
+            order.append(o['color'])
+    grouped = sorted(vis, key=lambda o: order.index(o['color']))
+    return plan_path(grouped)
 
 
 # ----------------------------------------------------------------------------

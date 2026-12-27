@@ -141,10 +141,27 @@ def carnation(r, rng):
     return segs
 
 
+_PRIORS_CACHE = None
+
+
+def _prior(kind):
+    global _PRIORS_CACHE
+    if _PRIORS_CACHE is None:
+        try:
+            from dst_ai.ai import self_improve as SI
+            _PRIORS_CACHE = SI.load_state().get('learned_priors') or {}
+        except Exception:
+            _PRIORS_CACHE = {}
+    return _PRIORS_CACHE.get(kind) or {}
+
+
 def motif(kind, size, rng):
     r = size / 2
+    pr = _prior(kind)
     if kind == 'flower':
-        return flower(r, rng.choice([5, 6, 7, 8]), rng, layers=1 if r < 6 else rng.choice([1, 2]))
+        n_pet = int(pr.get('petals', rng.choice([5, 6, 7, 8]))) if (pr.get('petals') and rng.random() < 0.6) else rng.choice([5, 6, 7, 8])
+        lay = 1 if r < 6 else (int(pr.get('layers', 2)) if (pr.get('layers') and rng.random() < 0.6) else rng.choice([1, 2]))
+        return flower(r, n_pet, rng, layers=lay)
     if kind == 'tulip':
         return tulip(r, rng)
     if kind == 'pomegranate':
@@ -154,11 +171,13 @@ def motif(kind, size, rng):
     if kind == 'boteh':
         return boteh(r, rng.choice([-1, 1]))
     if kind == 'swirl':
-        return spiral(r, rng.uniform(1.2, 1.8), min(2.4, 0.25 * r + 0.8), 0.6, rng.choice([-1, 1]))
+        turns = float(pr.get('turns', rng.uniform(1.2, 1.8))) if (pr.get('turns') and rng.random() < 0.6) else rng.uniform(1.2, 1.8)
+        return spiral(r, turns, min(2.4, 0.25 * r + 0.8), 0.6, rng.choice([-1, 1]))
     if kind == 'bud':
         return bud(r, rng)
     if kind == 'leaf':
-        return [p - (r, 0) for p in leaf(size, size * rng.uniform(0.32, 0.45), rng.uniform(-0.2, 0.2))]
+        asp = float(pr.get('aspect', rng.uniform(0.32, 0.45))) if (pr.get('aspect') and rng.random() < 0.6) else rng.uniform(0.32, 0.45)
+        return [p - (r, 0) for p in leaf(size, size * asp, rng.uniform(-0.2, 0.2))]
     return dot(min(r, 2.2))
 
 

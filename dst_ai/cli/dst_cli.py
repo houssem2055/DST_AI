@@ -27,13 +27,10 @@ from dst_ai.engine import rules as R
 
 
 def lib_root(args):
-    if args.library:
+    if getattr(args, 'library', None):
         return args.library
-    try:
-        with open(os.path.join(HERE, 'cache', 'settings.json'), encoding='utf-8') as f:
-            return json.load(f).get('library') or os.path.dirname(HERE)
-    except Exception:
-        return os.path.dirname(HERE)
+    import dst_ai
+    return dst_ai.library_root()
 
 
 def out(obj):
@@ -100,7 +97,15 @@ def cmd_design(a):
     lib = None
     if not a.simple:
         u = brain.understand(a.text, use_llm=not a.no_llm)
-        if u and u['mode'] in ('karakou', 'garment'):
+        need_lib = False
+        if u and u['mode'] == 'karakou':
+            need_lib = u['req'].get('engine') not in ('new', 'classic')
+        elif u and u['mode'] == 'garment':
+            from dst_ai.design import garments as _G
+            _g = _G.G[u['garment']]
+            _pk = u['piece'] or next(iter(_g['pieces']))
+            need_lib = _g['pieces'][_pk].get('how') in ('library', 'classic')
+        if need_lib:
             lib = L.Library(lib_root(a)).build()
     text = a.text
     pat, summary, name, info = brain.make(text, lib, a.seed, font=a.font, density=a.density, fabric=a.fabric,
@@ -136,10 +141,12 @@ def cmd_design(a):
 
 def cmd_image(a):
     rgb = DG.load_image(a.file)
-    pat = DG.image_to_pattern(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven', density=a.density, outline=a.outline)
+    pat, fid = DG.image_to_pattern_exact(rgb, a.width * 10, a.colors, fabric=a.fabric or 'woven',
+                                         density=a.density, outline=a.outline)
     chk = verify(pat, fabric=a.fabric or 'woven')
     path = save(pat, a.output)
-    info = {'ok': True, 'mode': 'image', 'file': path, 'check': chk, 'precision': PRECISION.get(path), **stats(pat)}
+    info = {'ok': True, 'mode': 'image', 'file': path, 'shape_fidelity': fid,
+            'check': chk, 'precision': PRECISION.get(path), **stats(pat)}
     if a.png:
         png(pat, a.png)
         info['preview'] = os.path.abspath(a.png)
@@ -203,8 +210,13 @@ def cmd_check(a):
     pat = pattern_from_dst(a.file)
     fab = a.fabric or 'woven'
     fixed = 0
+    repair_info = None
     if a.fix:
-        fixed = R.autofix(pat)
+        if getattr(a, 'deep', False):
+            repair_info = R.auto_repair_all(pat, fabric=fab, metallic=a.metallic)
+            fixed = repair_info['autofixed']
+        else:
+            fixed = R.autofix(pat)
     ev = quality.evaluate(pat, None, fabric=fab, metallic=a.metallic, symmetric=False)
     chk = ev['check']
     res = {'ok': chk['ok'], 'file': os.path.abspath(a.file), 'fabric': fab, 'score': ev['score'], 'judge_ok': ev['ok'],
@@ -215,6 +227,8 @@ def cmd_check(a):
             out({'ok': False, 'error': 'refusing to overwrite the original file; give another -o'})
             return 1
         res['fixed_stitches'] = fixed
+        if repair_info:
+            res['auto_repair'] = {k: v for k, v in repair_info.items() if k != 'pattern'}
         res['fixed_file'] = save(pat, path)
         res['precision'] = PRECISION.get(res['fixed_file'])
     out(res)
@@ -288,6 +302,305 @@ def cmd_index(a):
     return 0
 
 
+def cmd_couture(a):
+    """تصميم كوتور جزائري جديد كلياً 100% (بلا تداخل، 0 غرزة في هامش الخياطة 12 مم)."""
+    from dst_ai.design import couture as CT
+    if getattr(a, 'full_set', False):
+        r = CT.couture_full_garment_set(a.kind, size=a.size, seed=a.seed, density=a.density, out_dir=a.output,
+                                        zipper=a.zipper or True, basting=getattr(a, 'basting', False), worksheet=True)
+        out({'ok': all(p['seam_violations'] == 0 and p['machine_ok'] for p in r['pieces']),
+             'mode': 'couture_full_set', 'garment': r['garment'], 'fabric': r['fabric'],
+             'size': r['size'], 'seed': r['seed'], 'out_dir': r['out_dir'], 'manifest': r.get('manifest'),
+             'pieces': [{k: v for k, v in p.items() if k != 'pattern'} for p in r['pieces']]})
+        return 0
+    if a.kind == 'karakou':
+        pat, meta = CT.karakou_jacket_new(size=a.size, seed=a.seed, density=a.density)
+        fab = 'velvet'
+    elif a.kind == 'karakou_sleeve':
+        pat, meta = CT.karakou_sleeve_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'karakou_back':
+        pat, meta = CT.karakou_back_new(size=a.size, seed=a.seed, zipper=a.zipper)
+        fab = 'velvet'
+    elif a.kind == 'caftan':
+        pat, meta = CT.caftan_front_new(size=a.size, seed=a.seed, density=a.density)
+        fab = 'velvet'
+    elif a.kind == 'fergani':
+        pat, meta = CT.fergani_bodice_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'blouza':
+        pat, meta = CT.blouza_yoke_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind == 'chedda':
+        pat, meta = CT.chedda_front_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'karakou_sarouel':
+        pat, meta = CT.karakou_sarouel_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'annabi':
+        pat, meta = CT.annabi_bodice_new(size=a.size, seed=a.seed)
+        fab = 'velvet'
+    elif a.kind == 'chaoui':
+        pat, meta = CT.chaoui_melhfa_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind == 'nailia':
+        pat, meta = CT.nailia_dress_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind == 'tuareg':
+        pat, meta = CT.tuareg_chest_new(size=a.size, seed=a.seed)
+        fab = 'light'
+    elif a.kind in ('qachabiya', 'burnous'):
+        pat, meta = CT.qachabiya_burnous_new(size=a.size, seed=a.seed, kind=a.kind)
+        fab = 'heavy'
+    elif a.kind == 'kabyle_modern':
+        pat, meta = CT.kabyle_bodice_rich(size=a.size, seed=a.seed, style='modern')
+        fab = 'velvet'
+    else:
+        pat, meta = CT.kabyle_bodice_rich(size=a.size, seed=a.seed, style='traditional')
+        fab = 'woven'
+    if a.optimize_trims:
+        pat = R.optimize_trims(pat)
+    chk = verify(pat, fabric=fab)
+    hot = R.density_hotspots(pat)
+    path = save(pat, a.output)
+    res = {'ok': True, 'mode': 'couture', 'kind': a.kind, 'meta': meta, 'file': path,
+           'precision': PRECISION.get(path), 'check': chk, 'density_hotspots': hot, **stats(pat)}
+    if a.png:
+        png(pat, a.png)
+        res['preview'] = os.path.abspath(a.png)
+    out(res)
+    return 0
+
+
+def cmd_optimize(a):
+    """تحسين ملف تطريز موجود: تقليل القصّات بأقرب جار + إصلاح الغرز + تخفيف بؤر التكدّس."""
+    from dst_ai.ui.app import pattern_from_dst
+    pat = pattern_from_dst(a.file)
+    before = R.check(pat)['stats']
+    opt = R.optimize_trims(pat)
+    fixed = R.autofix(opt)
+    hot_pre = R.density_hotspots(opt)
+    relieved = R.relieve_hotspots(opt) if hot_pre['hotspot_cells'] > 0 else 0
+    if relieved:
+        fixed += R.autofix(opt)
+    after = R.check(opt)['stats']
+    hot = R.density_hotspots(opt)
+    dst_out = a.output or (os.path.splitext(a.file)[0] + '_opt.dst')
+    path = save(opt, dst_out)
+    out({'ok': True, 'file': path, 'before': before, 'after': after, 'autofixed': fixed,
+         'hotspots_relieved': relieved, 'density_hotspots': hot, 'precision': PRECISION.get(path)})
+    return 0
+
+
+def cmd_compare(a):
+    """مقارنة دقيقة بين لباسين جزائريين: الفروق في الأجزاء، التقنيات، الأقمشة، والكثافة."""
+    from dst_ai.patterns import compatibility_matrix as CM
+    if a.garment2:
+        out({'ok': True, 'comparison': CM.compare_garments(a.garment1, a.garment2)})
+    else:
+        out({'ok': True, 'garment': CM.describe_garment(a.garment1)})
+    return 0
+
+
+def cmd_self_improve(a):
+    """تشغيل دورات التعلّم الذاتي المستمر (10,000 دورة افتراضياً) لتطوير الأداء وتعلّم أفضل البذور تلقائياً."""
+    from dst_ai.ai import self_improve as SI
+    res = SI.run_cycles(cycles=a.cycles, couture_probes=a.probes, seed=a.seed)
+    out({'ok': True, 'total_cycles': res['total_cycles'], 'last_run': res['last_run'],
+         'champions': {k: v[0] for k, v in res['champions'].items() if v}})
+    return 0
+
+
+def cmd_worksheet(a):
+    """توليد ورقة إنتاج HTML للورشة واختيارياً ملف متجهي SVG."""
+    from dst_ai.engine import production as P
+    from dst_ai.ui.app import pattern_from_dst
+    pat = pattern_from_dst(a.file)
+    hw, hh = (float(v) for v in a.hoop.lower().replace('×', 'x').split('x'))
+    title = os.path.splitext(os.path.basename(a.file))[0]
+    res = P.production_worksheet(pat, a.output, title=title, fabric=a.fabric or 'velvet', hoop=(hw, hh))
+    if a.svg:
+        P.export_svg(pat, a.svg)
+        res['svg'] = os.path.abspath(a.svg)
+    out({'ok': True, **res})
+    return 0
+
+
+def cmd_analyze_photo(a):
+    """تحليل صورة لباس/تطريز واقتراح اللباس والتقنية والقماش والألوان."""
+    rgb = DG.load_image(a.file)
+    info = DG.analyze_garment_photo(rgb)
+    out({'ok': True, 'file': os.path.abspath(a.file), **info})
+    return 0
+
+
+def cmd_ai_status(a):
+    """عرض تقرير حالة الذكاء الاصطناعي بالكامل مع خيار تشغيل خادم عقل الفهم LM Studio."""
+    from dst_ai.ai import brain
+    srv = brain.ensure_planner_server() if getattr(a, 'start_llm', False) else None
+    rep = brain.ai_report()
+    res = {'ok': True, **rep}
+    if srv is not None:
+        res['server_action'] = srv
+    out(res)
+    return 0
+
+
+def cmd_similar(a):
+    """البحث بالتشابه البصري والهيكلي عن أقرب تصاميم في المكتبة من ملف تطريز أو صورة."""
+    from dst_ai.ai import retriever as RET
+    ext = os.path.splitext(a.file)[1].lower()
+    ret = RET.get_retriever()
+    if ext in ('.png', '.jpg', '.jpeg', '.bmp', '.webp', '.gif', '.tif', '.tiff'):
+        rgb = DG.load_image(a.file)
+        hits = ret.search_by_image(rgb, top_k=a.top, family=a.family, piece=a.piece)
+    else:
+        from dst_ai.ui.app import pattern_from_dst
+        pat = pattern_from_dst(a.file)
+        hits = ret.search_by_pattern(pat, top_k=a.top, family=a.family, piece=a.piece,
+                                     exclude_name=os.path.splitext(os.path.basename(a.file))[0])
+    out({'ok': True, 'file': os.path.abspath(a.file), 'count': len(hits), 'matches': hits})
+    return 0
+
+
+def cmd_smart_photo(a):
+    """توليد تصميم ذكي متعدد الوسائط من صورة موديل + وصف اختياري (couture / digitize / library / auto)."""
+    from dst_ai.ai import brain
+    lib = L.Library(lib_root(a)).build() if a.mode in ('library', 'auto') and getattr(a, 'use_library', False) else None
+    pat, summary, name, info = brain.make_from_photo(
+        a.file, text=a.text or '', lib=lib, seed=a.seed, mode=a.mode, width_cm=a.width,
+    )
+    path = save(pat, a.output)
+    res = {
+        'ok': True,
+        'mode': info.get('mode'),
+        'how': info.get('how'),
+        'file': path,
+        'summary': summary,
+        'photo_analysis': info.get('photo_analysis'),
+        'similar_designs': info.get('similar_designs'),
+        'verdict': info.get('verdict'),
+        'precision': PRECISION.get(path),
+        **stats(pat),
+    }
+    if a.png:
+        png(pat, a.png)
+        res['preview'] = os.path.abspath(a.png)
+    out(res)
+    return 0
+
+
+def cmd_convert(a):
+    """تحويل دفعة/ملف تطريز بين الصيغ (DST/PES/JEF/EXP/VP3/EMB/SVG/PNG/HTML)."""
+    from dst_ai.engine import production as P
+    if not os.path.exists(a.input):
+        out({'ok': False, 'error': 'المسار غير موجود: %s' % a.input})
+        return 1
+    fmts = [x.strip().lower() for x in a.to.split(',') if x.strip()]
+    res = P.batch_convert(
+        a.input, a.output, formats=fmts, recursive=a.recursive,
+        auto_repair=a.repair, fabric=a.fabric, overwrite=a.overwrite,
+    )
+    out(res)
+    return 0 if res['ok'] else 1
+
+
+def cmd_transform(a):
+    """تكبير/تصغير/تدوير/مرآة/إعادة تلوين مع حماية كثافة الغرز وجدول خيوط Madeira/Isacord."""
+    from dst_ai.engine import production as P
+    pat = P.load_any_pattern(a.file)
+    recol = [x.strip() for x in a.recolor.split(',') if x.strip()] if a.recolor else None
+    out_pat, rep = P.transform_pattern(
+        pat, scale=a.scale, rotate_deg=a.rotate,
+        mirror_x=a.mirror_x, mirror_y=a.mirror_y, recolor=recol, fabric=a.fabric,
+    )
+    path = save(out_pat, a.output)
+    res = {'ok': rep['machine_ok'], 'file': path, 'transform': rep, 'precision': PRECISION.get(path), **stats(out_pat)}
+    if a.threads:
+        res['threads'] = P.palette_thread_table(out_pat)
+    if a.png:
+        png(out_pat, a.png)
+        res['preview'] = os.path.abspath(a.png)
+    out(res)
+    return 0
+
+
+def cmd_doctor(a):
+    """فحص شامل لجاهزية البرنامج، المحرك، Wilcom، الاعتماديات، الكتالوج (15 زياً)، والذكاء الاصطناعي."""
+    import dst_ai
+    from dst_ai.ai import brain
+    from dst_ai.design import garments as GM
+    from dst_ai.engine import wilcom
+    from dst_ai.patterns import compatibility_matrix as CM, full_set as FS
+
+    deps = {}
+    for mod_name in ('numpy', 'PIL', 'shapely', 'scipy', 'pyembroidery', 'onnxruntime'):
+        try:
+            m = __import__(mod_name)
+            deps[mod_name] = {'ok': True, 'version': getattr(m, '__version__', 'installed')}
+        except Exception as ex:
+            deps[mod_name] = {'ok': False, 'error': str(ex)}
+
+    lr = lib_root(a)
+    odir = os.path.join(lr, 'تصاميم_جديدة')
+    catalog_ok = (len(GM.G) == 15 and len(CM.MATRIX) == 15 and len(FS.PIECE_CUTS) == 15)
+    core_ok = all(deps[k]['ok'] for k in ('numpy', 'PIL', 'shapely', 'scipy', 'pyembroidery')) and catalog_ok
+    out({
+        'ok': bool(core_ok),
+        'version': dst_ai.__version__,
+        'python': sys.version.split()[0],
+        'platform': sys.platform,
+        'dependencies': deps,
+        'wilcom_available': wilcom.available(),
+        'library_root': lr,
+        'library_exists': os.path.isdir(lr),
+        'output_dir': odir,
+        'catalog': {'garments': len(GM.G), 'matrix': len(CM.MATRIX), 'full_set': len(FS.PIECE_CUTS), 'unified_15': catalog_ok},
+        'ai': brain.ai_report(),
+    })
+    return 0 if core_ok else 1
+
+
+def cmd_ai_test(a):
+    """تشغيل الفحص الذاتي الشامل لمنظومة الذكاء الاصطناعي وتصحيح الأخطاء."""
+    from dst_ai.ai import brain
+    res = brain.ai_self_test()
+    out(res)
+    return 0 if res['ok'] else 1
+
+
+def cmd_variations(a):
+    """توليد عدة اقتراحات تصميم مختلفة ومرتّبة حسب الجودة من نفس الطلب النصي."""
+    from dst_ai.ai import brain
+    lib = get_lib(a.library) if getattr(a, 'library', None) else None
+    vars_list = brain.make_variations(
+        a.text, lib=lib, count=max(1, min(6, int(a.count))),
+        density=a.density, fabric=a.fabric, use_llm=not a.no_llm, size_cm=a.width,
+    )
+    os.makedirs(a.output, exist_ok=True)
+    saved = []
+    for idx, v in enumerate(vars_list, 1):
+        dst_p = os.path.join(a.output, '%s_v%d.dst' % (v.get('name') or 'design', idx))
+        path = save(v['pattern'], dst_p)
+        png_p = None
+        if a.png:
+            png_p = os.path.splitext(path)[0] + '.png'
+            save_png(v['pattern'], png_p)
+        saved.append({
+            'rank': idx,
+            'file': path,
+            'png': png_p,
+            'score': v['score'],
+            'ok': v['ok'],
+            'stitches': v['stitches'],
+            'hotspots': v['hotspots'],
+            'seed': v.get('info', {}).get('seed'),
+            'summary': v['summary'],
+        })
+    out({'ok': bool(saved), 'count': len(saved), 'variations': saved})
+    return 0 if saved else 1
+
+
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -338,6 +651,7 @@ def main():
     ck.add_argument('--fabric', choices=list(R.FABRICS))
     ck.add_argument('--metallic', action='store_true', help='خيط معدني (ذهبي/فضي)')
     ck.add_argument('--fix', action='store_true', help='إصلاح الغرز القصيرة/الطويلة وحفظ نسخة جديدة (الأصل لا يُمسّ)')
+    ck.add_argument('--deep', action='store_true', help='إصلاح صناعي شامل مع --fix (دمج الألوان + 2-opt + تقسيم الساتان + تخفيف التكدّس)')
     ck.add_argument('-o', '--output', help='مسار النسخة المُصلحة (الافتراضي: <name>_fixed.dst)')
     ck.set_defaults(fn=cmd_check)
     fs = sub.add_parser('fullset', help='طقم كامل متناسق بالمقاس (كاراكو، قفطان، فرقاني، قبائلي...)')
@@ -382,6 +696,95 @@ def main():
     cp.set_defaults(fn=cmd_compat)
     ix = sub.add_parser('index', help='إعادة فهرسة المكتبة')
     ix.set_defaults(fn=cmd_index)
+    ct = sub.add_parser('couture', help='تصميم كوتور جزائري جديد كلياً (كل الألبسة الوطنية)')
+    ct.add_argument('kind', choices=['karakou', 'karakou_sleeve', 'karakou_back', 'karakou_sarouel', 'caftan', 'fergani', 'annabi', 'blouza', 'chedda', 'kabyle_traditional', 'kabyle_modern', 'chaoui', 'nailia', 'tuareg', 'qachabiya', 'burnous'])
+    ct.add_argument('--size', type=int, default=42, help='المقاس النسائي 36–54')
+    ct.add_argument('--density', default='normal', choices=['normal', 'dense'])
+    ct.add_argument('--zipper', action='store_true', help='ترك فراغ سحاب 20 مم في ظهر الكاراكو')
+    ct.add_argument('--seed', type=int)
+    ct.add_argument('--optimize-trims', action='store_true')
+    ct.add_argument('--full-set', action='store_true', help='توليد الطقم الكامل لكل القطع + ورقات الورشة داخل المجلد -o')
+    ct.add_argument('--basting', action='store_true', help='إضافة غرزة تثبيت في أول كل ملف مع --full-set')
+    ct.add_argument('-o', '--output', required=True)
+    ct.add_argument('--png')
+    ct.set_defaults(fn=cmd_couture)
+    op = sub.add_parser('optimize', help='تحسين مسار الغرز وتقليل القصّات في ملف DST موجود')
+    op.add_argument('file')
+    op.add_argument('-o', '--output')
+    op.set_defaults(fn=cmd_optimize)
+    si = sub.add_parser('self-improve', help='تعلّم ذاتي وتحسين تلقائي مستمر للذكاء الاصطناعي (10,000 دورة)')
+    si.add_argument('--cycles', type=int, default=10000)
+    si.add_argument('--probes', type=int, default=18)
+    si.add_argument('--seed', type=int, default=2026)
+    si.set_defaults(fn=cmd_self_improve)
+    cm_p = sub.add_parser('compare', help='مقارنة الفروق والأجزاء بين الألبسة الجزائرية (أو عرض تفاصيل لباس)')
+    cm_p.add_argument('garment1')
+    cm_p.add_argument('garment2', nargs='?')
+    cm_p.set_defaults(fn=cmd_compare)
+    ws = sub.add_parser('worksheet', help='ورقة إنتاج الورشة (HTML) + SVG متجهي اختياري')
+    ws.add_argument('file')
+    ws.add_argument('-o', '--output', required=True)
+    ws.add_argument('--svg', help='حفظ ملف SVG متجهي')
+    ws.add_argument('--fabric', choices=list(R.FABRICS), default='velvet')
+    ws.add_argument('--hoop', default='200x300')
+    ws.set_defaults(fn=cmd_worksheet)
+    ap_cmd = sub.add_parser('analyze-photo', help='تحليل صورة موديل/تطريز وتحديد أنسب لباس وتقنية وقماش')
+    ap_cmd.add_argument('file')
+    ap_cmd.set_defaults(fn=cmd_analyze_photo)
+    ai_st = sub.add_parser('ai-status', help='تقرير حالة الذكاء الاصطناعي بالكامل (GGUF، مولّد الزخارف، الاسترجاع البصري، والتعلم الذاتي)')
+    ai_st.add_argument('--start-llm', action='store_true', help='محاولة تشغيل خادم LM Studio وتحميل dst-ai-planner')
+    ai_st.set_defaults(fn=cmd_ai_status)
+    sim = sub.add_parser('similar', help='البحث بالتشابه البصري عن أقرب تصاميم من مكتبتك')
+    sim.add_argument('file')
+    sim.add_argument('--top', type=int, default=5)
+    sim.add_argument('--family')
+    sim.add_argument('--piece')
+    sim.set_defaults(fn=cmd_similar)
+    sp_p = sub.add_parser('smart-photo', help='توليد كوتور أو رقمنة ذكية انطلاقاً من صورة + نص')
+    sp_p.add_argument('file')
+    sp_p.add_argument('-o', '--output', required=True)
+    sp_p.add_argument('--text', default='')
+    sp_p.add_argument('--mode', default='auto', choices=['auto', 'couture', 'digitize', 'library'])
+    sp_p.add_argument('--width', type=float)
+    sp_p.add_argument('--seed', type=int)
+    sp_p.add_argument('--use-library', action='store_true')
+    sp_p.add_argument('--png')
+    sp_p.set_defaults(fn=cmd_smart_photo)
+    cv = sub.add_parser('convert', help='تحويل ملف أو مجلد تطريز (DST/PES/JEF/EXP/VP3/EMB) لصيغ متعددة')
+    cv.add_argument('input', help='ملف أو مجلد الإدخال')
+    cv.add_argument('-o', '--output', required=True, help='مجلد الحفظ')
+    cv.add_argument('--to', default='dst', help='صيغ الإخراج مفصولة بفاصلة: dst,pes,jef,exp,vp3,emb,svg,png,html')
+    cv.add_argument('--recursive', action='store_true')
+    cv.add_argument('--repair', action='store_true', help='تشغيل الإصلاح الصناعي الشامل قبل الحفظ')
+    cv.add_argument('--fabric', choices=list(R.FABRICS), default='velvet')
+    cv.add_argument('--overwrite', action='store_true')
+    cv.set_defaults(fn=cmd_convert)
+    tr = sub.add_parser('transform', help='تكبير/تصغير/تدوير/مرآة/إعادة تلوين مع حماية الغرز')
+    tr.add_argument('file')
+    tr.add_argument('-o', '--output', required=True)
+    tr.add_argument('--scale', type=float, default=1.0)
+    tr.add_argument('--rotate', type=float, default=0.0)
+    tr.add_argument('--mirror-x', action='store_true')
+    tr.add_argument('--mirror-y', action='store_true')
+    tr.add_argument('--recolor', help='ألوان hex مفصولة بفاصلة، مثل: #C9A227,#7A2335')
+    tr.add_argument('--fabric', choices=list(R.FABRICS), default='velvet')
+    tr.add_argument('--threads', action='store_true', help='تضمين جدول خيوط Madeira 40 و Isacord 40')
+    tr.add_argument('--png')
+    tr.set_defaults(fn=cmd_transform)
+    dr = sub.add_parser('doctor', help='فحص جاهزية البرنامج، المحرك، الاعتماديات، الأزياء الـ 15، والذكاء الاصطناعي')
+    dr.set_defaults(fn=cmd_doctor)
+    at = sub.add_parser('ai-test', help='اختبار ذاتي سريع لجميع وحدات الذكاء الاصطناعي وتصحيح الأخطاء')
+    at.set_defaults(fn=cmd_ai_test)
+    vr = sub.add_parser('variations', help='توليد عدة اقتراحات تصميم مرتّبة حسب الجودة من نفس الطلب')
+    vr.add_argument('text')
+    vr.add_argument('-o', '--output', required=True, help='مجلد حفظ الاقتراحات')
+    vr.add_argument('--count', type=int, default=3)
+    vr.add_argument('--width', type=float)
+    vr.add_argument('--density', default='normal', choices=['light', 'normal', 'dense'])
+    vr.add_argument('--fabric', choices=list(R.FABRICS))
+    vr.add_argument('--no-llm', action='store_true')
+    vr.add_argument('--png', action='store_true')
+    vr.set_defaults(fn=cmd_variations)
     a = p.parse_args()
     f = getattr(a, 'file', None)
     if f and not os.path.exists(f):

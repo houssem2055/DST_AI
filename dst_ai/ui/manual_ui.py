@@ -295,7 +295,9 @@ def screen_class(ns):
                     ('✺', 'تكرار دائري', self.repeat_circular), ('⊞', 'توسيط', self.center_sel),
                     ('⫷', 'محاذاة', self.align_menu), ('▲', 'تقديم', lambda: self.order(1)),
                     ('▼', 'تأخير', lambda: self.order(-1)), ('⤢', 'ملاءمة العرض', self.fit),
-                    ('⊕', 'دمج الأشكال', self.weld), ('◩', 'قص التداخل', self.trim), ('◎', 'معاينة واقعية', self.true_view),
+                    ('⊕', 'دمج الأشكال', self.weld), ('◩', 'قص التداخل', self.trim),
+                    ('⌾', 'إطار موازٍ', self.offset_sel), ('✿', 'كاليدوسكوب', self.kaleidoscope_sel),
+                    ('⊖', 'تفريغ ثقب', self.punch_hole_sel), ('◎', 'معاينة واقعية', self.true_view),
                     ('👥', 'أسماء الفريق', self.team_names), ('◇', 'قالب الأحجار', self.bling),
                     ('⊟', 'تقسيم حسب الطارة', self.split_hoop), ('💰', 'السعر والعرض', self.quote)]
             for ic, text, cmd in acts:          # تلتف على سطرين في الشاشات الضيقة
@@ -1323,6 +1325,54 @@ def screen_class(ns):
             messagebox.showinfo('قص التداخل', 'قُصّ %d كائن تحت كائنات أخرى (غرز أقل، نفس الشكل الظاهر)' % n, parent=self)
             self.changed()
 
+        def offset_sel(self):
+            if not self.sel:
+                messagebox.showinfo('إطار موازٍ', 'حدد كائناً واحداً على الأقل', parent=self)
+                return
+            d = simpledialog.askfloat('إطار موازٍ', 'المسافة بالمليمتر (مثال: 2.0):', initialvalue=2.0, minvalue=0.3, maxvalue=30.0, parent=self)
+            if d is None:
+                return
+            try:
+                out = M.offset_outline(self.sel, distance_mm=d, kind='satin' if d >= 1.5 else 'run')
+            except Exception as ex:
+                messagebox.showerror('إطار موازٍ', str(ex), parent=self)
+                return
+            self.commit()
+            self.objs += out
+            self.sel = out
+            self.changed()
+
+        def kaleidoscope_sel(self):
+            if not self.sel:
+                messagebox.showinfo('كاليدوسكوب', 'حدد كائناً أولاً', parent=self)
+                return
+            n = simpledialog.askinteger('كاليدوسكوب', 'عدد التكرارات الدائرية:', initialvalue=6, minvalue=2, maxvalue=24, parent=self)
+            if not n:
+                return
+            cx, cy = M.center(self.sel)
+            out = M.kaleidoscope(self.sel, n=n, cx=cx, cy=cy, radius_mm=18.0)
+            self.commit()
+            self.objs = [o for o in self.objs if not any(o is s for s in self.sel)] + out
+            self.sel = out
+            self.changed()
+
+        def punch_hole_sel(self):
+            if len(self.sel) < 2 or self.sel[0]['type'] not in ('fill', 'applique'):
+                messagebox.showinfo('تفريغ ثقب', 'حدد كائن التعبئة أولاً ثم الشكل القاطع (Shift + نقر)', parent=self)
+                return
+            target, cutters = self.sel[0], self.sel[1:]
+            try:
+                punched = M.holes_punch(target, cutters)
+            except Exception as ex:
+                messagebox.showerror('تفريغ ثقب', str(ex), parent=self)
+                return
+            self.commit()
+            idx = self.objs.index(target)
+            self.objs[idx] = punched
+            self.objs = [o for o in self.objs if not any(o is c for c in cutters)]
+            self.sel = [punched]
+            self.changed()
+
         def knife_cut(self, p0, p1):
             self.draft = []
             from shapely.geometry import LineString
@@ -1583,7 +1633,7 @@ def screen_class(ns):
             except Exception as ex:
                 messagebox.showinfo('حفظ', str(ex), parent=self)
                 return
-            out_dir = __import__('dst_ai').OUTPUT
+            out_dir = __import__('dst_ai').output_dir()
             os.makedirs(out_dir, exist_ok=True)
             types = [('Tajima DST', '*.dst'), ('Brother PES', '*.pes'), ('Janome JEF', '*.jef'), ('Melco EXP', '*.exp'),
                      ('Pfaff VP3', '*.vp3'), ('مشروع قابل للتعديل', '*' + M.PROJECT_EXT)]
@@ -1634,6 +1684,20 @@ def screen_class(ns):
                 self.hoop.set(meta['hoop'])
             self.cache.clear()
             self.changed(refit=True)
+
+        def load_pattern(self, pat, name='تصميم', clear_existing=False):
+            """استيراد Pattern من المعاينة أو المكتبة أو الكوتور إلى المحرر اليدوي مباشرة."""
+            self.commit()
+            if clear_existing:
+                self.objs = []
+            objs = M.from_pattern(pat, color=None, name=name or 'تصميم')
+            if objs:
+                M.move(objs, *[-v for v in M.center(objs)])
+                self.objs.extend(objs)
+                self.sel = list(objs)
+            self.set_tool('select')
+            self.changed(refit=True)
+            return len(objs)
 
         def simulate(self):
             try:

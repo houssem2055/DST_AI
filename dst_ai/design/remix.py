@@ -124,7 +124,9 @@ def pick_base(lib, part, rng, only_src=None, technique=None, width=None, family=
     for d in [d for d in ds if d['path'] not in qs][:6]:   # تعلّم تدريجي: نقيّم 6 ملفات جديدة كل مرة
         quality_of(d['path'], qs)
         known.append(d)
-    good = [d for d in known if qs[d['path']] >= 0.15]
+    # الفتلة خط متصل واحد (قلّة زخارف قابلة للاستبدال طبيعية فيها): لا نرفضها بعتبة الطرز، وإلا سقط الطلب
+    # إلى المؤلف الإجرائي فخرجت رقبة مفككة (65–100 جزء منفصل بدل 1–4 في ملفاتك)
+    good = [d for d in known if qs[d['path']] >= (0.0 if d.get('technique') == 'fetla' else 0.15)]
     if not good:
         return None
     w = [qs[d['path']] ** 0.5 for d in good]      # تنويع: لا نختار دائماً أعلى تصميم
@@ -312,9 +314,8 @@ def remix(lib, part='neck', width=None, height=None, seed=None, weights=None, on
     mapping = {}      # توقيع ← زخرفة بديلة (لتوحيد التكرار)
     objs = []         # (segs, color, mirror?)
     stats = {'kept': 0, 'replaced': 0, 'removed': 0, 'fallback': 0, 'generated': 0}
-    from dst_ai.ai import motifgen
-    if gen_share is None:                 # مولّد الزخارف المدرَّب (إن وُجد models/motifgen.npz)
-        gen_share = 0.5 if motifgen.available() and tech in (None, 'terz') else 0.0
+    if gen_share is None:                 # تمت إزالة مولّد الزخارف المدرَّب من التوليد
+        gen_share = 0.0
 
     def try_replace(c):
         key = _sig(c)

@@ -56,8 +56,41 @@ class GarmentPattern:
 
     def violations(self, pts):
         """عدد النقاط (غرز) خارج المنطقة الآمنة — يجب أن يكون 0."""
+        if not len(pts):
+            return 0
+        return int((~self.contains_points(pts)).sum())
+
+    def contains_points(self, xy):
+        """فحص متجهي سريع لمصفوفة نقاط (N, 2) بالمليمتر داخل المنطقة الآمنة — يُستعمل في motifgen.sample(safe_zone=gp)."""
+        arr = np.asarray(xy, float)
+        if arr.ndim == 1:
+            arr = arr[None, :]
+        if len(arr) == 0:
+            return np.zeros(0, bool)
         safe = self.safe.buffer(1e-6)
-        return int(sum(1 for q in pts if not safe.contains(Point(q))))
+        try:
+            import shapely
+            if hasattr(shapely, 'contains_xy'):
+                return np.asarray(shapely.contains_xy(safe, arr[:, 0], arr[:, 1]), bool)
+        except Exception:
+            pass
+        from shapely.prepared import prep
+        ps = prep(safe)
+        return np.array([ps.contains(Point(float(x), float(y))) for x, y in arr], bool)
+
+    def uv_to_xy(self, u, v=0.0):
+        """تحويل إحداثيات منحنية (u على طول المنحنى المرجعي، v للداخل) → (x, y, angle_rad)."""
+        if self.guide is None:
+            return (0.0, 0.0, 0.0)
+        line = self.guide if isinstance(self.guide, LineString) else max(self.guide.geoms, key=lambda g: g.length)
+        u = max(0.0, min(float(u), line.length))
+        eps = min(0.5, max(line.length * 0.005, 1e-3))
+        p0 = line.interpolate(max(0.0, u - eps))
+        p1 = line.interpolate(min(line.length, u + eps))
+        pm = line.interpolate(u)
+        ang = math.atan2(p1.y - p0.y, p1.x - p0.x)
+        nx, ny = -math.sin(ang), math.cos(ang)
+        return (pm.x + nx * v, pm.y + ny * v, ang)
 
     def to_objs(self):
         """الفصالة كخطوط إرشاد للتصميم اليدوي (لا تُطرّز): خط القص، حد المنطقة الآمنة، المنحنى المرجعي."""

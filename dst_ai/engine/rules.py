@@ -223,8 +223,8 @@ def report_text(res):
 # ----------------------------------------------------------------------------
 # الإصلاح التلقائي
 # ----------------------------------------------------------------------------
-def autofix(pat):
-    """يدمج الغرز الأقصر من MIN_STITCH ويقسم الأطول من MAX_STITCH. يعيد عدد الإصلاحات."""
+def autofix(pat, min_stitch=MIN_STITCH):
+    """يدمج الغرز الأقصر من min_stitch ويقسم الأطول من MAX_STITCH. يعيد عدد الإصلاحات."""
     out = []
     prev = None
     fixed = 0
@@ -233,11 +233,11 @@ def autofix(pat):
             p = (c[1], c[2])
             if prev is not None:
                 d = math.hypot(p[0] - prev[0], p[1] - prev[1])
-                if out and out[-1][0] == 'J' and d < MIN_STITCH:
+                if out and out[-1][0] == 'J' and d < min_stitch:
                     out.append(c)         # نزول الإبرة عند نهاية القفزة: يثبّت الخيط (لا يُحذف)
                     prev = p
                     continue
-                if d < MIN_STITCH:
+                if d < min_stitch:
                     fixed += 1
                     continue          # نتخطى الغرزة القصيرة جداً
                 if d > MAX_STITCH:
@@ -253,3 +253,322 @@ def autofix(pat):
             out.append(c)
     pat.cmds = out
     return fixed
+
+
+def ensure_tie_ins(pat, lock_len=0.8):
+    """إضافة غرزة ربط قصيرة (0.8 مم) بعد كل قص/تغيير لون إن لم توجد غرزة ربط لمنع انسلال الخيط."""
+    cmds = pat.cmds
+    out = []
+    after_cut = False
+    jn = 0
+    pos = None
+    run_idx = []
+    added = 0
+
+    def _maybe_lock():
+        nonlocal added
+        if not after_cut or len(run_idx) < LOCK_COUNT + 1:
+            return
+        pts = [out[i] for i in run_idx]
+        dists = [math.hypot(pts[j][1] - pts[j - 1][1], pts[j][2] - pts[j - 1][2]) for j in range(1, len(pts))]
+        if not any(d <= LOCK_MAX for d in dists):
+            p0, p1 = pts[0], pts[1]
+            dx, dy = p1[1] - p0[1], p1[2] - p0[2]
+            d = math.hypot(dx, dy)
+            if d > lock_len + 0.3:
+                ux, uy = dx / d, dy / d
+                ins = ('S', p0[1] + ux * lock_len, p0[2] + uy * lock_len)
+                out.insert(run_idx[0] + 1, ins)
+                added += 1
+
+    for c in cmds:
+        k = c[0]
+        if k == 'J':
+            _maybe_lock()
+            run_idx = []
+            jn += 1
+            if jn >= TRIM_JUMPS:
+                after_cut = True
+            pos = (c[1], c[2])
+            out.append(c)
+        elif k in ('T', 'C'):
+            _maybe_lock()
+            after_cut, run_idx, jn = True, [], 0
+            out.append(c)
+        elif k == 'S':
+            jn = 0
+            out.append(c)
+            if after_cut:
+                if pos is not None or len(run_idx) > 0:
+                    run_idx.append(len(out) - 1)
+                if len(run_idx) >= LOCK_COUNT + 1:
+                    _maybe_lock()
+                    after_cut, run_idx = False, []
+            pos = (c[1], c[2])
+        else:
+            _maybe_lock()
+            after_cut, run_idx, jn = False, [], 0
+            out.append(c)
+    pat.cmds = out
+    return added
+
+
+def satin_auto_split(pat, max_satin_mm=SATIN_SPLIT):
+    """تقسيم تلقائي لغرز الساتان العريضة (>7 مم) بإزاحة متدرجة (Golden-ratio/brick) لمنع خط الانقسام الظاهر والتعلّق."""
+    out = []
+    prev = None
+    splits = 0
+    phase_idx = 0
+    for c in pat.cmds:
+        if c[0] == 'S':
+            p = (c[1], c[2])
+            if prev is not None:
+                d = math.hypot(p[0] - prev[0], p[1] - prev[1])
+                if d > max_satin_mm:
+                    k = max(2, int(math.ceil(d / max_satin_mm)))
+                    # إزاحة متبادلة للغرز المتتالية حتى لا يصطفّ خط الثقب في المنتصف
+                    offset = 0.38 if (phase_idx % 2 == 0) else 0.62
+                    for i in range(1, k):
+                        if k == 2:
+                            t = offset
+                        else:
+                            t = min(0.92, max(0.08, (i - 0.15 + 0.3 * (phase_idx % 2)) / k))
+                        out.append(('S', prev[0] + (p[0] - prev[0]) * t, prev[1] + (p[1] - prev[1]) * t))
+                    phase_idx += 1
+                    splits += 1
+            out.append(c)
+            prev = p
+        else:
+            if c[0] == 'J':
+                prev = (c[1], c[2])
+            out.append(c)
+    pat.cmds = out
+    return splits
+
+
+def relieve_hotspots(pat, cell_mm=2.0, max_stitches=45, thin_step_mm=0.8):
+    """تخفيف بؤر التكدّس (>45 غرزة في 2×2 مم) بحذف الغرز الوسيطة المجهرية مع الحفاظ على أطراف المسار."""
+    import collections
+    counts = collections.Counter()
+    for c in pat.cmds:
+        if c[0] == 'S':
+            counts[(int(math.floor(c[1] / cell_mm)), int(math.floor(c[2] / cell_mm)))] += 1
+    hot_cells = {cell for cell, v in counts.items() if v > max_stitches}
+    if not hot_cells:
+        return 0
+    cmds = pat.cmds
+    n = len(cmds)
+    out = []
+    prev = None
+    removed = 0
+    for idx, c in enumerate(cmds):
+        if c[0] == 'S':
+            p = (c[1], c[2])
+            cell = (int(math.floor(p[0] / cell_mm)), int(math.floor(p[1] / cell_mm)))
+            nxt_is_s = (idx + 1 < n and cmds[idx + 1][0] == 'S')
+            prev_is_s = (idx > 0 and cmds[idx - 1][0] == 'S')
+            if (cell in hot_cells and prev_is_s and nxt_is_s and prev is not None
+                    and counts[cell] > max_stitches and math.hypot(p[0] - prev[0], p[1] - prev[1]) < thin_step_mm):
+                counts[cell] -= 1
+                removed += 1
+                continue
+            out.append(c)
+            prev = p
+        else:
+            if c[0] == 'J':
+                prev = (c[1], c[2])
+            elif c[0] in ('T', 'C'):
+                prev = None
+            out.append(c)
+    pat.cmds = out
+    return removed
+
+
+def merge_duplicate_color_blocks(pat):
+    """دمج كتل الألوان المتجاورة ذات نفس اللون لإزالة التوقفات الزائدة."""
+    if not pat.cmds:
+        return 0
+    new_cmds = []
+    new_colors = []
+    ci = 0
+    last_col = None
+    merged = 0
+    cur_col = pat.colors[0] if pat.colors else '#000000'
+    new_colors.append(cur_col)
+    last_col = cur_col
+    for c in pat.cmds:
+        if c[0] == 'C':
+            ci += 1
+            nxt_col = pat.colors[min(ci, len(pat.colors) - 1)] if pat.colors else '#000000'
+            if nxt_col == last_col:
+                merged += 1
+                continue
+            new_colors.append(nxt_col)
+            last_col = nxt_col
+            new_cmds.append(c)
+        else:
+            new_cmds.append(c)
+    if merged:
+        pat.cmds = new_cmds
+        pat.colors = new_colors
+    return merged
+
+
+def density_hotspots(pat, cell_mm=2.0, max_stitches=45):
+    """كشف بؤر التكدّس (خطر انكسار الإبرة): عدد الغرز في كل خلية 2×2 مم."""
+    import collections
+    counts = collections.Counter()
+    for c in pat.cmds:
+        if c[0] == 'S':
+            counts[(int(math.floor(c[1] / cell_mm)), int(math.floor(c[2] / cell_mm)))] += 1
+    if not counts:
+        return {'hotspot_cells': 0, 'max_cell_stitches': 0, 'ok': True}
+    mx = max(counts.values())
+    hot = sum(1 for v in counts.values() if v > max_stitches)
+    return {'hotspot_cells': hot, 'max_cell_stitches': mx, 'ok': hot == 0}
+
+
+def check_mega(pat, max_stitches=3_000_000, hoop=(300, 400)):
+    """فحص التصاميم العملاقة والطويلة (حتى 3 ملايين غرزة): سعة صيغة DST + الحاجة لتقسيم الطارة."""
+    n = pat.stitch_count()
+    x0, y0, x1, y1 = pat.bounds()
+    w_mm, h_mm = round(x1 - x0, 1), round(y1 - y0, 1)
+    need_split = (w_mm > hoop[0] - 20) or (h_mm > hoop[1] - 20)
+    dst_ok = n <= 9_999_999
+    return {
+        'ok': dst_ok and n <= max_stitches,
+        'stitches': n,
+        'max_supported_stitches': max_stitches,
+        'dst_format_limit': 9_999_999,
+        'size_mm': (w_mm, h_mm),
+        'needs_multi_hoop_split': need_split,
+        'estimated_hours_800spm': round(n / 800.0 / 60.0, 2),
+    }
+
+
+def _two_opt_runs(ordered, passes=2):
+    """تحسين ترتيب المسارات بخوارزمية 2-opt لتقليل إجمالي القفزات (مع إمكانية عكس المسارات)."""
+    m = len(ordered)
+    if m < 4 or m > 250 or passes <= 0:
+        return ordered
+    dist = lambda a, b: math.hypot(b[0] - a[0], b[1] - a[1])
+    for _ in range(passes):
+        improved = False
+        for i in range(m - 2):
+            a_end = ordered[i][-1]
+            b_start = ordered[i + 1][0]
+            for k in range(i + 2, m):
+                c_end = ordered[k][-1]
+                if k + 1 < m:
+                    d_start = ordered[k + 1][0]
+                    before = dist(a_end, b_start) + dist(c_end, d_start)
+                    after = dist(a_end, c_end) + dist(b_start, d_start)
+                else:
+                    before = dist(a_end, b_start)
+                    after = dist(a_end, c_end)
+                if after + 1e-3 < before:
+                    ordered[i + 1:k + 1] = [list(reversed(r)) for r in reversed(ordered[i + 1:k + 1])]
+                    b_start = ordered[i + 1][0]
+                    improved = True
+        if not improved:
+            break
+    return ordered
+
+
+def optimize_trims(pat, travel_max=None, two_opt_passes=2):
+    """إعادة ترتيب المسارات المنفصلة داخل كل لون بأقرب جار + 2-opt (مع عكس المسار) لتقليل القصّات والقفزات."""
+    from dst_ai.engine import embroidery_engine as eng
+    # استخراج المسارات مجمّعة حسب ترتيب الألوان
+    blocks = []  # [(color_hex, [run_points, ...])]
+    ci = 0
+    runs = []
+    cur = []
+    for c in pat.cmds:
+        k = c[0]
+        if k == 'S':
+            cur.append((c[1], c[2]))
+        else:
+            if len(cur) > 1:
+                runs.append(cur)
+            cur = [(c[1], c[2])] if k == 'J' else []
+            if k == 'C':
+                col = pat.colors[min(ci, len(pat.colors) - 1)] if pat.colors else '#000000'
+                if runs:
+                    blocks.append((col, runs))
+                runs = []
+                ci += 1
+    if len(cur) > 1:
+        runs.append(cur)
+    if runs:
+        col = pat.colors[min(ci, len(pat.colors) - 1)] if pat.colors else '#000000'
+        blocks.append((col, runs))
+    if not blocks:
+        return pat
+
+    new_pat = eng.Pattern(travel_max=travel_max or pat.travel_max, max_stitch=pat.max_stitch)
+    for col, col_runs in blocks:
+        new_pat.set_color(col)
+        pool = list(col_runs)
+        if not pool:
+            continue
+        cur_run = pool.pop(0)
+        ordered = [cur_run]
+        while pool:
+            ex, ey = cur_run[-1]
+            best_i, best_d, best_rev = 0, 1e18, False
+            for i, r in enumerate(pool):
+                d0 = (r[0][0] - ex) ** 2 + (r[0][1] - ey) ** 2
+                d1 = (r[-1][0] - ex) ** 2 + (r[-1][1] - ey) ** 2
+                if d0 < best_d:
+                    best_i, best_d, best_rev = i, d0, False
+                if d1 < best_d:
+                    best_i, best_d, best_rev = i, d1, True
+            cur_run = pool.pop(best_i)
+            if best_rev:
+                cur_run = list(reversed(cur_run))
+            ordered.append(cur_run)
+        ordered = _two_opt_runs(ordered, passes=two_opt_passes)
+        prev_end = None
+        for r in ordered:
+            sx, sy = r[0][0], r[0][1]
+            d_gap = math.hypot(sx - prev_end[0], sy - prev_end[1]) if prev_end is not None else 1e9
+            if prev_end is not None and d_gap <= NO_TRIM_BELOW:
+                new_pat.stitch(sx, sy)
+            elif prev_end is not None and d_gap <= UNTRIMMED_JUMP - 0.5:
+                new_pat.cmds.append(('J', sx, sy))
+            else:
+                new_pat.move_to(sx, sy)
+            for x, y in r[1:]:
+                new_pat.stitch(x, y)
+            prev_end = r[-1]
+    new_pat.finish()
+    return new_pat
+
+
+def auto_repair_all(pat, fabric='woven', metallic=False):
+    """إصلاح صناعي شامل في المكان: دمج الألوان المتكررة ← تقسيم الساتان ← 2-opt للقصّات ← تنظيف ← تخفيف التكدّس."""
+    before = check(pat, metallic=metallic, fabric=fabric)['stats']
+    hot_before = density_hotspots(pat)['hotspot_cells']
+    colors_merged = merge_duplicate_color_blocks(pat)
+    splits = satin_auto_split(pat, max_satin_mm=SATIN_SPLIT)
+    opt = optimize_trims(pat, two_opt_passes=2)
+    pat.cmds = opt.cmds
+    pat.colors = opt.colors
+    fixed = autofix(pat, min_stitch=0.6 if metallic else MIN_STITCH)
+    ensure_tie_ins(pat)
+    relieved = relieve_hotspots(pat)
+    chk_after = check(pat, metallic=metallic, fabric=fabric)
+    hot_after = density_hotspots(pat)['hotspot_cells']
+    return {
+        'ok': chk_after['ok'],
+        'before': before,
+        'after': chk_after['stats'],
+        'trims_saved': before['trims'] - chk_after['stats']['trims'],
+        'colors_merged': colors_merged,
+        'satin_splits': splits,
+        'autofixed': fixed,
+        'hotspots_relieved': relieved,
+        'hotspots_before': hot_before,
+        'hotspots_after': hot_after,
+        'pattern': pat,
+    }

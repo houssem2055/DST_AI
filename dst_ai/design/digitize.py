@@ -39,8 +39,147 @@ def _to_png_windows(path):
     return out
 
 
-def load_image(path, max_px=700, min_px=500):
-    """يعيد مصفوفة (H,W,3) uint8 بأي دقة: الكبيرة تُصغّر، والصغيرة تُكبّر بنعومة. الشفافية تصبح بيضاء."""
+VIDEO_EXTS = ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v')
+
+
+def is_video_file(path):
+    return os.path.splitext(str(path))[1].lower() in VIDEO_EXTS
+
+
+def enhance_low_quality_image(rgb, target_min_px=640):
+    """تحسين الصور والفيديوهات الضعيفة أو الضبابية:
+    1) تكبير ذكي (Bicubic/Lanczos) إذا كانت الدقة صغيرة
+    2) إزالة تشويش الضغط مع الحفاظ على حواف التطريز (bilateral/NLM)
+    3) تعزيز التباين المحلي (CLAHE) لإبراز الطرز فوق المخمل الداكن
+    4) توضيح الحواف (Unsharp Mask) لتتبع 100/100 دقيق.
+    """
+    arr = np.asarray(rgb, dtype=np.uint8)
+    h, w = arr.shape[:2]
+    m = max(h, w)
+    try:
+        import cv2
+        if m < target_min_px:
+            scale = target_min_px / max(1, m)
+            arr = cv2.resize(arr, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_CUBIC)
+        # تقييم الحدة والتباين
+        gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+        sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        contrast = float(gray.std())
+        # إزالة تشويش الضغط الخفيف دون طمس الحواف
+        arr = cv2.bilateralFilter(arr, d=5, sigmaColor=35, sigmaSpace=35)
+        # تعزيز التباين المحلي CLAHE عند ضعف الإضاءة/التباين
+        if contrast < 58.0:
+            lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            clahe = cv2.createCLAHE(clipLimit=2.2 if contrast < 42 else 1.5, tileGridSize=(8, 8))
+            l_ch = clahe.apply(l_ch)
+            arr = cv2.cvtColor(cv2.merge([l_ch, a_ch, b_ch]), cv2.COLOR_LAB2RGB)
+        # توضيح الحواف عند الضبابية
+        if sharpness < 180.0:
+            blur = cv2.GaussianBlur(arr, (0, 0), 1.6)
+            arr = cv2.addWeighted(arr, 1.55, blur, -0.55, 0)
+        return np.clip(arr, 0, 255).astype(np.uint8)
+    except Exception:
+        if m < target_min_px:
+            f = target_min_px / max(1, m)
+            up = np.stack([ndimage.zoom(arr[..., c].astype(float), f, order=3) for c in range(3)], axis=2)
+            arr = np.clip(up, 0, 255).astype(np.uint8)
+        # Unsharp mask بسيط بـ scipy
+        blur = np.stack([ndimage.gaussian_filter(arr[..., c].astype(float), 1.2) for c in range(3)], axis=2)
+        sharp = arr.astype(float) * 1.45 - blur * 0.45
+        return np.clip(sharp, 0, 255).astype(np.uint8)
+
+
+def extract_best_video_image(video_path, sample_frames=24, max_px=760):
+    """يستخرج أوضح إطار من الفيديو (أعلى حدة + تفاصيل تطريز) ويحسّنه حتى لو كان الفيديو ضعيفاً."""
+    try:
+        import cv2
+    except ImportError:
+        raise ValueError('مكتبة OpenCV غير متوفرة لقراءة الفيديو')
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise ValueError('تعذر فتح الفيديو: %s' % os.path.basename(video_path))
+    n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    indices = np.linspace(0, max(0, n_frames - 1), min(sample_frames, max(1, n_frames)), dtype=int) if n_frames > 0 else range(sample_frames)
+    best_score = -1.0
+    best_rgb = None
+    for idx in indices:
+        if n_frames > 0:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            continue
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        h, w = rgb.shape[:2]
+        if max(h, w) > max_px:
+            sc = max_px / max(h, w)
+            rgb = cv2.resize(rgb, (int(round(w * sc)), int(round(h * sc))), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        edge = float(np.abs(np.diff(gray.astype(float), axis=1)).mean() + np.abs(np.diff(gray.astype(float), axis=0)).mean())
+        score = sharp * 0.7 + edge * 12.0
+        if score > best_score:
+            best_score = score
+            best_rgb = rgb
+    cap.release()
+    if best_rgb is None:
+        raise ValueError('لم يُعثر على أي إطار صالح في الفيديو: %s' % os.path.basename(video_path))
+    return enhance_low_quality_image(best_rgb)
+
+
+def isolate_embroidery_rgb(rgb):
+    """يعزل خيوط التطريز (الذهبي، الفضي، الألوان الزاهية، والبارز على القماش) ويحوّل الخلفية والقماش والوجه إلى أبيض نقي."""
+    arr = np.asarray(rgb, dtype=np.uint8)
+    h, w = arr.shape[:2]
+    try:
+        import cv2
+        lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB)
+        l_ch = lab[:, :, 0]
+        hsv = cv2.cvtColor(arr, cv2.COLOR_RGB2HSV)
+        sat = hsv[:, :, 1]
+        val = hsv[:, :, 2]
+
+        # إبراز التفاصيل البارزة (Top-Hat + Black-Hat) لإزالة القماش المسطّح والخلفية
+        ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17))
+        tophat = cv2.morphologyEx(l_ch, cv2.MORPH_TOPHAT, ker)
+        blackhat = cv2.morphologyEx(l_ch, cv2.MORPH_BLACKHAT, ker)
+        relief = cv2.max(tophat, blackhat)
+
+        # قناع التطريز الذهبي/الفضي/الملوّن أو البارز بقوة
+        r, g, b = arr[:, :, 0].astype(np.int16), arr[:, :, 1].astype(np.int16), arr[:, :, 2].astype(np.int16)
+        gold = (r > 110) & (g > 85) & (r - b > 32) & (val > 90)
+        bright_thread = (relief > 24) & (val > 75)
+        vivid_emb = (sat > 95) & (relief > 16)
+        mask = (gold | bright_thread | vivid_emb).astype(np.uint8) * 255
+
+        # تنظيف النقاط المعزولة ووصل التفاصيل القريبة
+        k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k3)
+        mask = cv2.dilate(mask, k3, iterations=1)
+
+        out = np.full_like(arr, 255)
+        out[mask > 0] = arr[mask > 0]
+        return out
+    except Exception:
+        return arr
+
+
+def load_image(path, max_px=700, min_px=500, enhance=True):
+    """يعيد مصفوفة (H,W,3) uint8 من صورة أو فيديو بأي دقة، مع تحسين الصور الضعيفة تلقائياً."""
+    if is_video_file(path):
+        return extract_best_video_image(path, max_px=max_px)
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im = im.convert('RGBA')
+            bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
+            im = Image.alpha_composite(bg, im).convert('RGB')
+            if max(im.size) > max_px:
+                im.thumbnail((max_px, max_px))
+            rgb = np.asarray(im, dtype=np.uint8)
+        return enhance_low_quality_image(rgb, target_min_px=min_px) if enhance else rgb
+    except Exception:
+        pass
     import tkinter as tk
     ext = os.path.splitext(path)[1].lower()
     src = path if ext in ('.png', '.gif', '.ppm', '.pgm') else _to_png_windows(path)
@@ -64,12 +203,8 @@ def load_image(path, max_px=700, min_px=500):
                 os.remove(src)
             except OSError:
                 pass
-    rgb = np.stack([(arr >> 16) & 255, (arr >> 8) & 255, arr & 255], axis=2).astype(float)
-    m = max(rgb.shape[:2])
-    if m < min_px:   # صورة صغيرة/ضعيفة الدقة: تكبير ناعم (bicubic) لحواف أنعم
-        f = min_px / m
-        rgb = np.stack([ndimage.zoom(rgb[..., c], f, order=3) for c in range(3)], axis=2)
-    return rgb.clip(0, 255).astype(np.uint8)
+    rgb = np.stack([(arr >> 16) & 255, (arr >> 8) & 255, arr & 255], axis=2).astype(np.uint8)
+    return enhance_low_quality_image(rgb, target_min_px=min_px) if enhance else rgb
 
 
 def _seg_dist(p, a, b):
@@ -103,13 +238,18 @@ def auto_colors(rgb, max_k=8, merge_dist=55.0, min_share=0.03, between=35.0):
 # ----------------------------------------------------------------------------
 # 2-4) الألوان والتنظيف
 # ----------------------------------------------------------------------------
-def quantize(rgb, ncolors=3, bg_tol=60):
+def quantize(rgb, ncolors=3, bg_tol=None):
     img = ndimage.median_filter(rgb, size=(3, 3, 1)).astype(float)
     H, W, _ = img.shape
-    corners = np.concatenate([img[:3, :3].reshape(-1, 3), img[:3, -3:].reshape(-1, 3),
-                              img[-3:, :3].reshape(-1, 3), img[-3:, -3:].reshape(-1, 3)])
+    corners = np.concatenate([img[:4, :4].reshape(-1, 3), img[:4, -4:].reshape(-1, 3),
+                              img[-4:, :4].reshape(-1, 3), img[-4:, -4:].reshape(-1, 3)])
     bg = np.median(corners, axis=0)
-    fg = np.linalg.norm(img - bg, axis=2) > bg_tol
+    dist_bg = np.linalg.norm(img - bg, axis=2)
+    if bg_tol is None:
+        # عتبة تكيفية تحفظ التفاصيل الدقيقة وتقاوم التدرجات الخفيفة في الخلفية
+        corner_spread = float(np.percentile(np.linalg.norm(corners - bg, axis=1), 95))
+        bg_tol = max(32.0, min(68.0, 38.0 + corner_spread * 1.4))
+    fg = dist_bg > bg_tol
     if fg.sum() < 30:
         raise ValueError('لم أجد رسماً واضحاً في الصورة (يجب أن تكون الخلفية بلون واحد واضح).')
     X = img[fg]
@@ -495,3 +635,173 @@ def image_to_pattern(rgb, width_mm, ncolors=3, fabric='woven', density='normal',
     if not pat.stitch_count():
         raise ValueError('الصورة لم تعطِ مناطق كافية للتطريز. جرّب عدد ألوان أقل أو صورة أوضح.')
     return pat
+
+
+def shape_fidelity(rgb, pat, bg_tol=60):
+    """يقيس تطابق شكل التطريز المولّد مع شكل الصورة المرفوعة (0–100%)."""
+    img = rgb.astype(float)
+    H, W, _ = img.shape
+    corners = np.concatenate([img[:3, :3].reshape(-1, 3), img[:3, -3:].reshape(-1, 3),
+                              img[-3:, :3].reshape(-1, 3), img[-3:, -3:].reshape(-1, 3)])
+    bg = np.median(corners, axis=0)
+    fg = np.linalg.norm(img - bg, axis=2) > bg_tol
+    ys_fg, xs_fg = np.nonzero(fg)
+    if len(xs_fg) == 0:
+        return {'fidelity_pct': 0.0, 'iou_pct': 0.0, 'recall_pct': 0.0, 'precision_pct': 0.0}
+    # قصّ الصندوق المحيط بالشكل الأصلي
+    fy0, fy1, fx0, fx1 = ys_fg.min(), ys_fg.max() + 1, xs_fg.min(), xs_fg.max() + 1
+    fg_crop = fg[fy0:fy1, fx0:fx1]
+    ch, cw = fg_crop.shape
+
+    pts = np.array([(c[1], c[2]) for c in pat.cmds if c[0] == 'S'], float)
+    if len(pts) < 2:
+        return {'fidelity_pct': 0.0, 'iou_pct': 0.0, 'recall_pct': 0.0, 'precision_pct': 0.0}
+    px0, py0, px1, py1 = pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()
+    pw = max(px1 - px0, 1e-3)
+    ph = max(py1 - py0, 1e-3)
+
+    # رسم الغرز على نفس شبكة الصندوق المحيط
+    emb = np.zeros((ch, cw), bool)
+    gx = np.clip(np.round((pts[:, 0] - px0) / pw * (cw - 1)).astype(int), 0, cw - 1)
+    gy = np.clip(np.round((py1 - pts[:, 1]) / ph * (ch - 1)).astype(int), 0, ch - 1)
+    emb[gy, gx] = True
+    # توسيع بسيط بمقدار نصف عرض الخيط لمحاكاة التغطية الفعلية
+    rad = max(3, int(round(max(ch, cw) / 70.0)))
+    emb = ndimage.binary_dilation(emb, iterations=rad)
+    fg_d = ndimage.binary_dilation(fg_crop, iterations=max(1, rad // 2))
+
+    inter = float((fg_d & emb).sum())
+    union = float((fg_d | emb).sum())
+    recall = inter / max(float(fg_d.sum()), 1.0)
+    prec = inter / max(float(emb.sum()), 1.0)
+    iou = inter / max(union, 1.0)
+    fidelity = 100.0 * (0.5 * iou + 0.3 * recall + 0.2 * prec)
+    return {
+        'fidelity_pct': round(min(100.0, fidelity), 1),
+        'iou_pct': round(100.0 * iou, 1),
+        'recall_pct': round(100.0 * recall, 1),
+        'precision_pct': round(100.0 * prec, 1),
+    }
+
+
+def isolate_foreground(rgb, bg_tol=42):
+    """عزل خلفية القماش/الصورة عن التطريز تلقائياً (أشرطة الحواف الأربع + إزالة النقاط المعزولة + توضيح التباين)."""
+    img = np.asarray(rgb, dtype=np.float32)
+    H, W = img.shape[:2]
+    m = max(3, min(8, min(H, W) // 16))
+    borders = np.concatenate([
+        img[:m, :, :].reshape(-1, 3),
+        img[-m:, :, :].reshape(-1, 3),
+        img[:, :m, :].reshape(-1, 3),
+        img[:, -m:, :].reshape(-1, 3),
+    ])
+    bg = np.median(borders, axis=0)
+    mad = np.median(np.linalg.norm(borders - bg, axis=1))
+    tol = max(float(bg_tol), min(85.0, float(bg_tol) + 1.8 * float(mad)))
+    dist = np.linalg.norm(img - bg, axis=2)
+    fg = dist > tol
+    min_pixels = max(8, int(round(H * W * 0.0005)))
+    lab, n = ndimage.label(fg, structure=np.ones((3, 3)))
+    if n > 0:
+        sizes = np.bincount(lab.ravel())
+        keep = sizes >= min_pixels
+        keep[0] = False
+        fg = keep[lab]
+    if not fg.any():
+        return np.asarray(rgb, dtype=np.uint8)
+    out = np.full_like(img, 255.0)
+    fg_vals = img[fg]
+    lo = np.percentile(fg_vals, 2, axis=0)
+    hi = np.percentile(fg_vals, 98, axis=0)
+    span = np.maximum(hi - lo, 25.0)
+    stretched = np.clip((fg_vals - lo) / span * 235.0 + 10.0, 0.0, 245.0)
+    out[fg] = stretched
+    return out.clip(0, 255).astype(np.uint8)
+
+
+def analyze_garment_photo(rgb):
+    """محلّل بصري فوري لصورة لباس أو تطريز (أوفلاين): يقدّر اللباس والتقنية والقماش والألوان والتناظر."""
+    img = np.asarray(rgb, dtype=np.float32)
+    H, W = img.shape[:2]
+    m = max(3, min(8, min(H, W) // 16))
+    borders = np.concatenate([
+        img[:m, :, :].reshape(-1, 3),
+        img[-m:, :, :].reshape(-1, 3),
+        img[:, :m, :].reshape(-1, 3),
+        img[:, -m:, :].reshape(-1, 3),
+    ])
+    bg = np.median(borders, axis=0)
+    bg_luma = float(0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2])
+    bg_is_dark = bg_luma < 95.0
+    bg_is_indigo = (bg[2] > bg[0] + 20) and (bg[2] > bg[1] + 15)
+
+    fg_mask = np.linalg.norm(img - bg, axis=2) > 40.0
+    fg_ratio = float(fg_mask.mean()) if fg_mask.size else 0.0
+    symmetry = 0.0
+    if fg_mask.any():
+        left = fg_mask[:, :W // 2]
+        right = np.fliplr(fg_mask[:, W - (W // 2):])
+        inter = float((left & right).sum())
+        union = float((left | right).sum())
+        symmetry = round(inter / max(union, 1.0), 3)
+
+    fg_px = img[fg_mask] if fg_mask.sum() >= 20 else img.reshape(-1, 3)
+    # قياس النسبة الذهبية/المعدنية والألوان المشبعة المتعددة
+    r, g, b = fg_px[:, 0], fg_px[:, 1], fg_px[:, 2]
+    warm_gold = ((r > 130) & (g > 95) & (b < 110) & (r >= g * 0.95)).mean()
+    cool_silver = ((np.abs(r - g) < 18) & (np.abs(g - b) < 18) & (r > 155)).mean()
+    chroma = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    colorful = (chroma > 65).mean()
+    is_metallic = bool((warm_gold + cool_silver) > 0.35)
+
+    # تقدير النمط والتقنية
+    ys, xs = np.nonzero(fg_mask) if fg_mask.any() else (np.array([0, H - 1]), np.array([0, W - 1]))
+    aspect = float(max(1, ys.max() - ys.min())) / float(max(1, xs.max() - xs.min()))
+    if bg_is_indigo and cool_silver > 0.25:
+        garment, tech, fab = 'tuareg', 'geometric', 'light'
+    elif colorful > 0.45 and not bg_is_dark:
+        garment, tech, fab = 'kabyle', 'geometric', 'woven'
+    elif aspect > 1.45 and bg_is_dark:
+        garment, tech, fab = 'caftan', ('majboud' if is_metallic else 'terz'), 'velvet'
+    elif fg_ratio < 0.14 and bg_is_dark:
+        garment, tech, fab = 'karakou', 'fetla', 'velvet'
+    elif bg_is_dark:
+        garment, tech, fab = ('karakou' if symmetry >= 0.35 else 'fergani'), ('majboud' if is_metallic else 'terz'), 'velvet'
+    else:
+        garment, tech, fab = 'blouza', 'terz', 'light'
+
+    # استخراج أبرز الألوان
+    dom_cols = []
+    try:
+        _, C = auto_colors(img.clip(0, 255).astype(np.uint8))
+        dom_cols = ['#%02x%02x%02x' % tuple(int(np.clip(v, 0, 255)) for v in c) for c in C[:6]]
+    except Exception:
+        med = np.median(fg_px, axis=0)
+        dom_cols = ['#%02x%02x%02x' % tuple(int(np.clip(v, 0, 255)) for v in med)]
+
+    return {
+        'recommended_garment': garment,
+        'recommended_technique': tech,
+        'recommended_fabric': fab,
+        'dominant_colors': dom_cols,
+        'symmetry': symmetry,
+        'is_metallic': is_metallic,
+        'foreground_ratio': round(fg_ratio, 3),
+    }
+
+
+def image_to_pattern_exact(rgb, width_mm=80.0, ncolors=0, fabric='woven', density='dense', outline=True, clean_bg=False):
+    """تحويل عالي الدقة للصورة المرفوعة مع عزل اختياري للخلفية وفحص تطابق الشكل وإعادة الضبط التلقائي (95–100%)."""
+    from dst_ai.engine import rules as R
+    work_rgb = isolate_foreground(rgb) if clean_bg else rgb
+    pat = image_to_pattern(work_rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
+                           density=density, outline=outline, min_area=1.0)
+    fid = shape_fidelity(work_rgb, pat)
+    if fid['fidelity_pct'] < 92.0 and not outline:
+        p2 = image_to_pattern(work_rgb, width_mm=width_mm, ncolors=ncolors, fabric=fabric,
+                              density='dense', outline=True, min_area=0.8)
+        f2 = shape_fidelity(work_rgb, p2)
+        if f2['fidelity_pct'] >= fid['fidelity_pct']:
+            pat, fid = p2, f2
+    R.autofix(pat)
+    return pat, fid

@@ -25,25 +25,39 @@ FAST_SAMPLER = '''
 # 5a) Fast sampling with a key/value cache (each new token is computed once, not the whole sequence again)
 import time
 @torch.no_grad()
-def gen_batch(k, size_mm, B=128, temp=0.75, top_k=40, max_new=1600):
+def gen_batch(k, size_mm, B=128, temp=0.75, top_k=40, top_p=0.92, max_new=1600):
     model.eval()
     x = torch.tensor([[M.BOS, M.KIND0 + M.KINDS.index(k), M.size_token(size_mm)]] * B, device=dev)
     max_new = min(max_new, N_CTX - x.shape[1])
     cache, pos, inp = [None] * len(model.h), 0, x
     done = torch.zeros(B, dtype=torch.bool, device=dev)
-    for _ in range(max_new):
+    prev_jump = torch.zeros(B, dtype=torch.bool, device=dev)
+    for step in range(max_new):
         with torch.autocast("cuda", dtype=torch.float16, enabled=dev == "cuda"):
             lg = step_logits(inp, pos, cache)
         pos += inp.shape[1]
         lg = lg.float() / temp
         lg[:, [M.BOS, M.PAD]] = -1e9; lg[:, M.KIND0:] = -1e9
+        lg[prev_jump, M.JUMP] = -1e9
+        lg[~prev_jump, M.R * M.SIDE + M.R] = -1e9
+        if step < (6 if k == "dot" else 24):
+            lg[:, M.EOS] = -1e9
         v, _ = torch.topk(lg, top_k); lg[lg < v[:, [-1]]] = -1e9
-        t = torch.multinomial(F.softmax(lg, -1), 1)[:, 0]
+        probs = F.softmax(lg, -1)
+        if 0.0 < top_p < 1.0:
+            sp, si = torch.sort(probs, descending=True, dim=-1)
+            csum = torch.cumsum(sp, dim=-1)
+            drop = (csum - sp) > top_p
+            sp[drop] = 0.0
+            probs = torch.zeros_like(probs).scatter(-1, si, sp)
+            probs = probs / probs.sum(-1, keepdim=True).clamp_min(1e-9)
+        t = torch.multinomial(probs, 1)[:, 0]
         t[done] = M.PAD
+        prev_jump = (t == M.JUMP)
         x = torch.cat([x, t[:, None]], 1); done |= t == M.EOS
         inp = t[:, None]
         if done.all(): break
-    return [M.detokenize(r) for r in x.tolist()]
+    return [M.detokenize(r, clean=True) for r in x.tolist()]
 def step_logits(inp, pos, cache):
     """Logits of the last position for the new tokens inp, appending their keys/values to cache."""
     B, T = inp.shape
@@ -77,24 +91,36 @@ assert err < 1e-2, "cached sampling disagrees with the model"
 FAST_BANK = '''
 # 5b) Motif bank: generate many motifs on the GPU, keep only those that pass the checks
 #     One progress line per batch; each kind has a time budget so the run never nears Kaggle's 12-hour limit.
-BANK_MINUTES = 90            # total time for the whole bank (split between the 5 kinds)
+BANK_MINUTES = 90            # total time for the whole bank (weighted so flower & cluster get more budget)
+BANK_WEIGHTS = {"flower": 2.2, "cluster": 2.2, "leaf": 1.0, "swirl": 1.0, "dot": 0.6}
 SIZES = {"flower": [10, 15, 20, 28, 38], "leaf": [10, 15, 20, 28], "swirl": [15, 20, 28, 38], "dot": [4, 6, 8], "cluster": [50, 60]}
 bank, t_bank = [], time.time()
+tot_w = sum(BANK_WEIGHTS[k] for k in M.KINDS)
+cum_w = 0.0
 for j, k in enumerate(M.KINDS):
+    cum_w += BANK_WEIGHTS[k]
     # generation can stop at the length of the longest real motifs of this kind (dots are short)
     max_new = int(min(1600, 1.2 * np.percentile(lens[kind == j], 99) + 10))
-    deadline = t_bank + BANK_MINUTES * 60 * (j + 1) / len(M.KINDS)
+    deadline = t_bank + BANK_MINUTES * 60 * (cum_w / tot_w)
     got, tries, shape_rejected, t0 = 0, 0, 0, time.time()
-    while got < BANK_PER_KIND and tries < 60 and time.time() < deadline:
+    while got < BANK_PER_KIND and tries < 150 and time.time() < deadline:
         tries += 1
         s_mm = SIZES[k][tries % len(SIZES[k])]
         for pcs in gen_batch(k, s_mm, max_new=max_new):
-            sc, why = M.score_motif(pcs, s_mm)
-            if sc < 70 or got >= BANK_PER_KIND:
-                continue
-            if not MJ.acceptable(pcs, k):        # صالحة للماكينة لكن لا تشبه زخارف مكتبتك (خربشة)
-                shape_rejected += 1
-                continue
+            q = MJ.composite_quality(pcs, k, s_mm) if hasattr(MJ, "composite_quality") else None
+            if q is not None:
+                if not q["acceptable"] or got >= BANK_PER_KIND:
+                    if not q["acceptable"]:
+                        shape_rejected += 1
+                    continue
+                sc = q["total"]
+            else:
+                sc, why = M.score_motif(pcs, s_mm)
+                if sc < 70 or got >= BANK_PER_KIND:
+                    continue
+                if not MJ.acceptable(pcs, k):        # صالحة للماكينة لكن لا تشبه زخارف مكتبتك (خربشة)
+                    shape_rejected += 1
+                    continue
             bank.append((k, pcs, sc)); got += 1
         print("  %s batch %d: %d/%d kept, %d rejected by shape, %.0fs" % (k, tries, got, BANK_PER_KIND,
                                                                        shape_rejected, time.time() - t0), flush=True)

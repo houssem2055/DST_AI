@@ -13,10 +13,37 @@ DST_AI — مصمم تطريز ذكي يعمل دون إنترنت.
 """
 import os
 
+__version__ = '2.0.0'
+
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(PKG_DIR)                       # مجلد البرنامج DST_AI
 CACHE = os.path.join(ROOT, 'cache')
 MODELS = os.path.join(ROOT, 'models')
 DATA = os.path.join(ROOT, 'data')
 TRAINING = os.path.join(ROOT, 'training')
-OUTPUT = os.path.join(os.path.dirname(ROOT), 'تصاميم_جديدة')   # مجلد التصاميم الجديدة بجانب المكتبة
+
+
+def library_root():
+    """مجلد مكتبة التصاميم: من DST_AI_LIBRARY أو cache/settings.json («library»)، وإلا المجلد الأب."""
+    env_lib = os.environ.get('DST_AI_LIBRARY')
+    if env_lib and os.path.isdir(env_lib):
+        return os.path.abspath(env_lib)
+    try:
+        import json
+        with open(os.path.join(CACHE, 'settings.json'), encoding='utf-8') as f:
+            lib = json.load(f).get('library')
+        if lib and os.path.isdir(lib):
+            return lib
+    except Exception:
+        pass
+    return os.path.dirname(ROOT)
+
+
+def output_dir():
+    """مجلد التصاميم الجديدة يتحدث تلقائياً عند تغيير مجلد المكتبة في الإعدادات أو البيئة."""
+    global OUTPUT
+    OUTPUT = os.path.join(library_root(), 'تصاميم_جديدة')
+    return OUTPUT
+
+
+OUTPUT = output_dir()                                 # للتوافق الخلفي مع الاستيراد المباشر

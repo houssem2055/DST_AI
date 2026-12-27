@@ -14,9 +14,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-LIB = os.path.dirname(ROOT)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
+from dst_ai import library_root  # noqa: E402
+LIB = library_root()
 import garment_analysis as GA      # noqa: E402
 
 TOKEN = {'neck': 'rakba', 'chest': 'rakba', 'back': 'dhar', 'sleeve': 'monche', 'dfara': 'dfara', 'bottom': 'dfara',

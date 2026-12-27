@@ -1,12 +1,12 @@
 ---
 name: dst-designer
-description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3, and Wilcom EMB through the locally installed Wilcom engine) offline with the user's local DST_AI program - Algerian karakou pieces (neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) built from the user's own DST library, or entirely new generated designs («جديد كلياً»), the 13 Algerian traditional garments (fergani, annabi, kabyle, chedda, caftan...), shapes and lettering, image/logo to embroidery, EMB↔DST conversion, and machine-safety checks of existing files. Use for any embroidery / تطريز / طرز / brodage / broderie / DST / EMB / Wilcom / كاراكو / قندورة request, in any language or dialect.
+description: Design, check and fix machine-embroidery files (DST/PES/JEF/EXP/VP3, and Wilcom EMB through the locally installed Wilcom engine) offline with the user's local DST_AI program - Algerian karakou pieces (neck/رقبة, sleeve/كم, braid/ضفيرة, back/ظهر, trousers/سروال) built from the user's own DST library, collision-free brand-new couture pieces across all 15 Algerian traditional garments (karakou, caftan, fergani, annabi, kabyle, chedda, blouza, chaoui, nailia, tuareg, qachabiya, burnous...), mega panels up to 3M stitches, shapes and lettering, high-fidelity image/logo to embroidery (with shape_fidelity %), trim optimization, garment comparison, EMB↔DST conversion, autonomous 10,000-cycle self-improvement, and machine-safety checks. Use for any embroidery / تطريز / طرز / brodage / broderie / DST / EMB / Wilcom / كاراكو / قندورة request, in any language or dialect.
 ---
 
 # DST designer (DST_AI)
 
-The user's program is at `C:\Users\djall\Desktop\2026\DST_AI` (offline, git repo). Their design library is the parent
-folder `C:\Users\djall\Desktop\2026`. Always use the program; never hand-write stitch data.
+The user's program is at `C:\Users\djall\Desktop\DST-AI` (offline, git repo; the old copy in `Desktop\2026\DST_AI`
+is no longer the working folder). Their design library is `C:\Users\djall\Desktop\2026` (set in `cache\settings.json`). Always use the program; never hand-write stitch data.
 
 **Tools:** prefer the `dst-ai` MCP server when connected. Otherwise run the CLI from the DST_AI folder:
 `PYTHONIOENCODING=utf-8 python dst_cli.py <command> ...` (prints one JSON object).
@@ -16,10 +16,26 @@ folder `C:\Users\djall\Desktop\2026`. Always use the program; never hand-write s
 | The user wants | MCP | CLI |
 |---|---|---|
 | A karakou piece / any free request | `design {text}` | `design "<text>" -o <out.dst> --png <out.png>` |
+| Brand-new collision-free couture (0 seam/overlap) | `couture {kind, size, density, zipper?}` | `couture <kind> --size 42 -o <out.dst> --png <out.png>` |
+| Full multi-piece couture set + worksheets | `couture_full_set {garment, size, basting?}` | `couture <garment> --full-set --size 42 -o <dir>` |
 | An Algerian garment (all pieces, or one) | `garment {name, piece?}` | `garment "<name>"` (no name = catalogue) |
+| Full size-graded set (36–54) + basting | — | `fullset <garment> --size 42 --basting -o <dir>` |
+| Compare two garments (parts/tech/diffs) | `compare_garments {garment1, garment2?}` | `compare <garment1> [<garment2>]` |
 | Shapes, hearts, stars, names, short text | `design {text}` (auto) | `design "<text>" ... [--simple] [--font "Sakkal Majalla"]` |
-| Picture / logo → embroidery | `image_to_design {image_path, width_cm, colors:0}` | `image "<img>" -o <out.dst> --width 8 --colors 0 --outline --png <out.png>` |
-| Check (and fix) an existing file | `check_design {file, fabric, metallic}` | `check "<file>" [--fabric velvet] [--metallic] [--fix -o <new.dst>]` |
+| Picture / logo → embroidery (with `shape_fidelity`) | `image_to_design {image_path, width_cm, colors:0}` | `image "<img>" -o <out.dst> --width 8 --colors 0 --outline --png <out.png>` |
+| Analyze garment photo (type/technique/palette) | `analyze_photo {image_path}` | `analyze-photo "<img>"` |
+| Multimodal smart photo → couture/library/digitized | `design_from_photo {image_path, text?, mode?}` | `smart-photo "<img>" -o <out.dst> [--mode auto] [--text "..."]` |
+| Find visually similar designs (Visual RAG) | `find_similar {file, top_k?, family?, piece?}` | `similar "<file_or_img>" [--top 5] [--family karakou]` |
+| Full AI status (Planner, MotifGen, RAG, Bandit) & self-test | `ai_status {start_llm?, run_self_test?}` | `ai-status [--start-llm]` / `ai-test` |
+| Check (and deep auto-repair) an existing file | `check_design {file, fabric, metallic}` | `check "<file>" [--fabric velvet] [--metallic] [--fix --deep -o <new.dst>]` |
+| Optimize trims/jumps & detect needle hotspots | `optimize_design {file}` | `optimize "<file>" -o <opt.dst>` |
+| Workshop HTML tech-sheet + vector SVG | `production_worksheet {file, fabric?, hoop?}` | `worksheet "<file>" -o <out.html> --svg <out.svg>` |
+| Split oversized design for hoop (+ marks) | `split_hoop {file, hoop?}` | `split "<file>" --hoop 200x300 -o <dir>` |
+| Quote (price/time/thread) + customer mockup | — | `quote "<file>" --mockup <out.png> --fabric-color "قطيفة عنابية"` |
+| Batch/single convert formats (DST/PES/JEF/EXP/VP3/EMB/SVG/PNG/HTML) | `convert_format {input_path, formats, output_dir?}` | `convert "<in>" -o <dir> --to dst,pes,svg,png [--recursive] [--repair]` |
+| Scale/rotate/mirror/recolor + Madeira/Isacord charts | `transform_design {file, scale?, rotate_deg?, mirror_x?, recolor?}` | `transform "<file>" -o <out.dst> --scale 1.2 --rotate 90 --threads` |
+| System, dependencies, Wilcom, 15-garment & AI check | `doctor {}` | `doctor` |
+| Autonomous AI self-improvement (10,000 cycles) | `self_improve {cycles:10000}` | `self-improve --cycles 10000` |
 | Find their own designs | `search_library {part, search}` | `library --part neck --search rakba` |
 | See an existing file | `preview {file, preview:true}` | `preview "<file>" -o <out.png>` |
 | Convert EMB ↔ DST/PES | — | `python -m dst_ai.engine.wilcom "<in.emb>" "<out.dst>"` (or the reverse; §5) |
@@ -137,10 +153,11 @@ Details: `docs/GARMENTS_AR.md`.
   judge (`motif_judge.py`: k-NN against the library's real motifs of the same kind; scribbles are rejected), else a
   library motif is used. Filter a fresh Colab bank: `python motif_judge.py filter <motif_bank.npz>`.
 - **Planner «عقل الفهم»** (Qwen3-4B + LoRA `dst-ai-planner`, LM Studio or Ollama) understands the request first;
-  without it the built-in multilingual parser is used. `understood_by` in the result says which one.
+  without it the built-in multilingual parser achieves **99.5% EXACT** across 12 languages (`evaluate.py --backend rules`). `understood_by` in the result says which one.
+- **Autonomous Self-Improvement** (`dst_ai/ai/self_improve.py`): runs 10,000+ cycles offline to evolve and cache the highest-scoring champion seeds per garment (`cache/self_improve_state.json`), automatically used by `couture.py`.
+- **Mega Designs (up to 3,000,000 stitches):** `couture.mega_heritage_panel(target_stitches=...)` + `rules.check_mega()` + `production.split_hoop()`.
 - Status: `python -c "from dst_ai.ai import brain, motifgen; print(brain.status()); print(motifgen.available())"`.
-- Retrain both with `training/train_all_colab.ipynb` (README §28–29) after re-running `training/select_designs.py` and
-  `training/extract_motifs.py` (both use all CPU cores).
+- Retrain on **Kaggle** with `training/train_all_kaggle.ipynb` (built by `training/build_kaggle_notebook.py`, dataset staged via `training/prepare_kaggle_dataset.py` — do not train unless asked).
 
 ## 7. Limits — say them honestly
 - By default whole pieces are composed on templates from the user's library; «جديد كلياً» makes an entirely generated
@@ -160,3 +177,27 @@ Read the error. Common: library still indexing (wait / run `index`), missing pac
   inside a string through a shell heredoc (it becomes a real line break) — use the Edit tool.
 - EMB: Wilcom not installed / other version → the file is saved as DST with the same name and `note` says so.
 Fix real bugs in the DST_AI code and commit there. Details: `references/REFERENCE.md` (read only when needed).
+
+## 9. Editing an existing file (learned on a 48 × 128 cm border panel)
+- «رشمة» (darija) = the design/pattern itself («رشمة 10F» = file 10F). If a name sounds odd, confirm which file is meant.
+- `check --fix` (autofix) removes short stitches. Always read `precision.ok` on the saved file; never hand over `ok:false`.
+  (Fixed bug: a DST whose first stitch is far from the centre was saved with real long stitches from the centre.)
+- Lengthen a repeating border: add whole repeat units, never stretch. Measure each part's period by self-matching
+  (inner scrolls and outer teeth can differ), split long satin lines by stitch midpoint, then look at the seam zoomed in.
+- Change only the width/height: scale that axis into a new file (pyembroidery units are 0.1 mm: 48 cm = 4800), then
+  remove the short stitches the shrink creates and re-check.
+- Remove overlap between colour blocks: compare the blocks as raster masks, then pull the offending motif away with a
+  smooth local warp so satin stays continuous; say that mirrored motifs are no longer identical. Joints where borders
+  meet are usually intended: do not change them unasked.
+- Always write a new file; keep the user's original.
+
+## 10. Splitting a design for a smaller frame (two hoopings, same fabric)
+- Cut through the empty gap between motifs first. **Never cut a single piece (leaf, scroll, lattice tile) unless nothing
+  else works**; only lines that run the whole length may be cut. A straight geometric cut is not accepted.
+- One stitch run often chains several leaves: separate them at travel stitches and thin tips, then give each whole
+  piece to one part. Check each part drawn alone and zoomed; the two-colour overlay hides cuts.
+- The user may circle pieces on the preview to say which part they belong to: follow that exactly.
+- Both files start at the centre of the same registration cross (two crosses, a known distance apart, sewn in their own
+  colour blocks); add lock stitches at every new start; verify no source stitch is missing from the two parts together.
+- Explain the re-hooping: one backing kept throughout, auto-centre off, needle on cross 1, check cross 2, then start.
+- Report size per part, needed room around cross 1, and the number of trims. Say it was not tried on a machine.

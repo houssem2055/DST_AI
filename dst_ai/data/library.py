@@ -362,7 +362,7 @@ class Library:
     def files(self):
         out = []
         for dp, dns, fs in os.walk(self.root):
-            dns[:] = [d for d in dns if d not in ('DST_AI', 'cache', 'تصاميم_جديدة')]
+            dns[:] = [d for d in dns if d not in ('DST_AI', 'DST-AI', 'cache', 'تصاميم_جديدة')]
             for f in fs:
                 if f.lower().endswith('.dst'):
                     out.append(os.path.join(dp, f))
@@ -545,10 +545,14 @@ class Library:
         return {'count': len(ds), 'w': float(np.median([d['w'] for d in ds])), 'h': float(np.median([d['h'] for d in ds])),
                 'n': int(np.median([d['n'] for d in ds]))}
 
-    def search(self, part=None, min_w=None, max_w=None, text=None):
+    def search(self, part=None, min_w=None, max_w=None, text=None, family=None, technique=None):
         out = []
         for d in self.designs:
             if part and d['part'] != part:
+                continue
+            if family and d.get('family') != family:
+                continue
+            if technique and d.get('technique') != technique:
                 continue
             if min_w and d['w'] < min_w:
                 continue

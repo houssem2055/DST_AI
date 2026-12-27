@@ -52,11 +52,13 @@ SHAPES = _d({
     'arrow': ['سهم', 'اسهم', 'arrow', 'arrows'],
     'drop': ['قطرة', 'drop', 'droplet', 'teardrop'],
     'ring': ['حلقة', 'خاتم', 'ring', 'donut'],
+    'crown': ['تاج', 'تيجان', 'crown', 'crowns', 'couronne'],
+    'butterfly': ['فراشة', 'فراشات', 'butterfly', 'butterflies', 'papillon'],
 })
 SHAPE_AR = {'circle': 'دائرة', 'oval': 'بيضاوي', 'square': 'مربع', 'rectangle': 'مستطيل', 'triangle': 'مثلث',
             'star': 'نجمة', 'heart': 'قلب', 'hexagon': 'سداسي', 'pentagon': 'خماسي', 'octagon': 'ثماني',
             'diamond': 'معين', 'flower': 'وردة', 'crescent': 'هلال', 'cross': 'صليب', 'arrow': 'سهم',
-            'drop': 'قطرة', 'ring': 'حلقة'}
+            'drop': 'قطرة', 'ring': 'حلقة', 'crown': 'تاج', 'butterfly': 'فراشة'}
 
 COLORS = {  # key: (hex, arabic name, words)
     'red': ('#d62828', 'أحمر', ['احمر', 'حمراء', 'red']),
@@ -188,7 +190,7 @@ def understand(text):
         return ' __TXT%d__ ' % (len(quoted) - 1)
     t2 = re.sub(r'"([^"]+)"|“([^”]+)”|«([^»]+)»|\'([^\']+)\'|‘([^’]+)’', _q, text)
 
-    raw = re.findall(r'__TXT\d+__|\d+(?:[.,٫]\d+)?|[^\W\d_]+', t2)
+    raw = re.findall(r'__TXT\d+__|[a-zA-Z]*[a-zA-Z][0-9][a-zA-Z0-9]*|[0-9]+[a-zA-Z][a-zA-Z0-9]*|\d+(?:[.,٫]\d+)?|[^\W\d_]+', t2)
     toks = [norm(r) for r in raw]
     n = len(toks)
     els = spec['elements']
@@ -205,12 +207,15 @@ def understand(text):
         for j in range(i + 1, min(n, i + 1 + k)):
             if toks[j].startswith('__txt') or _lookup(toks[j], SHAPES)[0] or toks[j] in TEXT_WORDS:
                 return True
+            if j + 1 < n and (toks[j] + ' ' + toks[j + 1]) in SHAPES:
+                return True
         return False
 
     def new_el(e):
         nonlocal pending_color
         if pending_color:
             e['color'] = pending_color
+            e['_explicit_color'] = True
             pending_color = None
         els.append(e)
         return e
@@ -225,12 +230,13 @@ def understand(text):
             i += 1
             continue
         # رقم
-        if re.match(r'^\d', t) or t in NUM_WORDS:
-            val = float(t.replace(',', '.').replace('٫', '.')) if re.match(r'^\d', t) else NUM_WORDS[t]
+        if re.match(r'^\d+(?:[.,٫]\d+)?$', t) or t in NUM_WORDS:
+            val = float(t.replace(',', '.').replace('٫', '.')) if re.match(r'^\d+(?:[.,٫]\d+)?$', t) else NUM_WORDS[t]
             nxt = toks[i + 1] if i + 1 < n else ''
             unit, _ = _lookup(nxt, UNITS)
             if unit:
                 spec['size_mm'] = val * unit
+                spec['_explicit_size'] = True
                 i += 2
                 continue
             if nxt in POINT_WORDS or _lookup(nxt, {w: 1 for w in POINT_WORDS})[0]:
@@ -242,20 +248,29 @@ def understand(text):
                 i += 2
                 continue
             shp, _ = _lookup(nxt, SHAPES)
-            if shp:
+            nxt2 = toks[i + 2] if i + 2 < n else ''
+            if shp or (_lookup(nxt, COLOR_WORDS)[0] and _lookup(nxt2, SHAPES)[0]):
                 spec['_count'] = int(val)
                 i += 1
                 continue
             if i > 0 and toks[i - 1] in SIZE_LEAD:
                 spec['size_mm'] = val * 10 if val <= 40 else val
+                spec['_explicit_size'] = True
             i += 1
             continue
-        # شكل
-        shp, dual = _lookup(t, SHAPES)
+        # شكل (الكلمة rose بعد شكل بلا لون تعني اللون الوردي وليست وردة ثانية)
+        bi_s = (t + ' ' + toks[i + 1]) if i + 1 < n else ''
+        if bi_s in SHAPES:
+            shp, dual, step_s = SHAPES[bi_s], False, 2
+        else:
+            shp, dual = _lookup(t, SHAPES)
+            step_s = 1
+        if shp == 'flower' and t == 'rose' and last_el() is not None and 'color' not in last_el():
+            shp = None
         if shp:
             le = last_el()
             # "نجمة سداسية" = نجمة بستة رؤوس
-            if shp in ('hexagon', 'pentagon', 'octagon') and le and le.get('shape') == 'star' and le.get('_tok') == i - 1:
+            if step_s == 1 and shp in ('hexagon', 'pentagon', 'octagon') and le and le.get('shape') == 'star' and le.get('_tok') == i - 1:
                 le['points'] = {'hexagon': 6, 'pentagon': 5, 'octagon': 8}[shp]
                 i += 1
                 continue
@@ -263,22 +278,31 @@ def understand(text):
                         'count': 2 if dual else spec.pop('_count', 1)})
             if shp == 'star' and '_points' in spec:
                 e['points'] = spec.pop('_points')
-            i += 1
+            i += step_s
             continue
-        # لون
-        col, _ = _lookup(t, COLOR_WORDS)
+        # لون (يدعم الألوان المركّبة من كلمتين مثل bleu marine / بلو مارين / azul marino / blu navy)
+        bi = (t + ' ' + toks[i + 1]) if i + 1 < n else ''
+        if bi in COLOR_WORDS:
+            col, step, tok_c = COLOR_WORDS[bi], 2, bi
+        else:
+            col, _ = _lookup(t, COLOR_WORDS)
+            step, tok_c = 1, t
         if col:
             le = last_el()
             if expect_outline is not None:
                 expect_outline['outline_color'] = col
                 expect_outline = None
-            elif (_is_arabic(r) or t in POST_COLOR) and le is not None and 'color' not in le:
+            elif le is not None and le.get('type') == 'text' and 'color' not in le and not next_is_element(i):
                 le['color'] = col
+                le['_explicit_color'] = True
+            elif (_is_arabic(r) or tok_c in POST_COLOR) and le is not None and 'color' not in le:
+                le['color'] = col
+                le['_explicit_color'] = True
             elif _is_arabic(r) and le is None:
                 pending_color = col
             else:
                 pending_color = col
-            i += 1
+            i += step
             continue
         tv, _ = _lookup(t, {w: w for w in FILL_WORDS})
         if tv:
@@ -380,6 +404,7 @@ def understand(text):
         for e in reversed(els):
             if 'color' not in e:
                 e['color'] = pending_color
+                e['_explicit_color'] = True
                 break
     for e in els:
         if e.pop('_outline_takes_color', False) and 'color' in e:
@@ -387,18 +412,19 @@ def understand(text):
         e.pop('_tok', None)
 
     shapes = [e for e in els if e['type'] == 'shape']
-    if inside and (len(shapes) >= 2 or (shapes and any(e['type'] == 'text' for e in els))):
+    texts = [e for e in els if e['type'] == 'text']
+    if inside and (len(shapes) >= 2 or (shapes and texts)):
         spec['layout'] = 'nested'
         if inside == 'A_in_B' and len(shapes) >= 2:
             # "نجمة داخل دائرة": الخارجي هو الأخير
             order = list(reversed(shapes))
-            texts = [e for e in els if e['type'] == 'text']
             spec['elements'] = order + texts
     elif column:
         spec['layout'] = 'column'
         if column == 'reverse':
-            texts = [e for e in els if e['type'] == 'text']
             spec['elements'] = list(reversed(shapes)) + texts
+    elif shapes and texts and (spec.get('text_pos') in ('below', 'above') or any(w in toks for w in BELOW | ABOVE | TEXT_WORDS)):
+        spec['layout'] = 'column'
     return finalize(spec)
 
 
@@ -441,13 +467,16 @@ def finalize(spec):
         if e.get('outline_color') not in COLORS:
             e.pop('outline_color', None)
         prev_color = e['color']
-    # في التصميم المتداخل: لا تجعل الداخلي بنفس لون الخارجي المملوء
+    # في التصميم المتداخل: لا تجعل الداخلي بنفس لون الخارجي المملوء إلا إذا طلب المستخدم اللون صراحةً
     if spec.get('layout') == 'nested':
         shapes = [e for e in els if e['type'] == 'shape']
         texts = [e for e in els if e['type'] == 'text']
-        for outer, inner in zip(shapes, shapes[1:] + texts[:1]):
-            if outer.get('fill', True) and inner['color'] == outer['color']:
+        inners = shapes[1:] + ([] if spec.get('text_pos') in ('below', 'above') else texts[:1])
+        for outer, inner in zip(shapes, inners):
+            if outer.get('fill', True) and inner['color'] == outer['color'] and not inner.get('_explicit_color'):
                 inner['color'] = 'white' if outer['color'] in ('black', 'navy', 'blue', 'red', 'purple', 'green', 'brown') else 'black'
+    for e in els:
+        e.pop('_explicit_color', None)
     if not spec.get('size_mm'):
         spec['size_mm'] = 80.0
     spec['size_mm'] = float(max(10, min(spec['size_mm'], 400)))
@@ -598,6 +627,16 @@ def shape_rings(shape, points=5):
         rings = [pts]
     elif shape == 'ring':
         rings = [_circle(), _circle(rx=0.55, ry=0.55)[::-1]]
+    elif shape == 'crown':
+        rings = [[(-0.85, -0.55), (-1.0, 0.45), (-0.45, -0.05), (0.0, 0.65),
+                  (0.45, -0.05), (1.0, 0.45), (0.85, -0.55)]]
+    elif shape == 'butterfly':
+        pts = []
+        for k in range(180):
+            t = 2 * math.pi * k / 180
+            pts.append((math.sin(t) * (1.1 - 0.35 * math.cos(2 * t)),
+                        0.85 * math.cos(t) - 0.35 * math.cos(3 * t)))
+        rings = [pts]
     else:
         rings = [_circle()]
     return normalize(rings)

@@ -15,7 +15,7 @@ G = {
     'fergani': {
         'family': 'gandoura',
         'ar': 'القندورة القسنطينية (الفرقاني)', 'region': 'الشرق',
-        'words': ['قندورة قسنطينية', 'القندورة القسنطينية', 'قسنطينية', 'قسنطيني', 'فرقاني', 'الفرقاني', 'gandoura constantinoise', 'fergani', 'constantinoise'],
+        'words': ['قندورة قسنطينية', 'القندورة القسنطينية', 'قسنطينية', 'قسنطيية', 'قسنطيني', 'فرقاني', 'الفرقاني', 'gandoura constantinoise', 'fergani', 'constantinoise'],
         'fabric': 'velvet', 'color': 'gold', 'metallic': True,
         'note': 'قطيفة + خيوط ذهبية (المجبود/الفتلة)، تطريز كثيف',
         'pieces': {
@@ -103,7 +103,7 @@ G = {
     'kabyle': {
         'family': 'kabyle',
         'ar': 'الجبة القبائلية', 'region': 'القبائل',
-        'words': ['جبة قبائلية', 'الجبة القبائلية', 'قبائلية', 'القبائلية', 'قبايلية', 'robe kabyle', 'kabyle', 'kabyle dress', 'taqendurt'],
+        'words': ['جبة قبائلية', 'الجبة القبائلية', 'قبائلية', 'القبائلية', 'قبائلي', 'القبائلي', 'قبايلية', 'قبايلي', 'robe kabyle', 'kabyle', 'kabyle dress', 'taqendurt'],
         'fabric': 'woven', 'style': 'kabyle', 'technique': 'geometric',
         'note': 'ألوان زاهية ورموز أمازيغية هندسية (أشرطة)',
         'pieces': {
@@ -133,7 +133,7 @@ G = {
     'melhfa_nailia': {
         'family': 'chaoui',
         'ar': 'الملحفة النايلية', 'region': 'أولاد نايل',
-        'words': ['نايلية', 'النايلية', 'ملحفة نايلية', 'اولاد نايل', 'أولاد نايل', 'nailia', 'naili'],
+        'words': ['نايلية', 'النايلية', 'نايلي', 'النايلي', 'فستان نايلي', 'ملحفة نايلية', 'اولاد نايل', 'أولاد نايل', 'nailia', 'naili'],
         'fabric': 'light', 'style': 'nailia',
         'note': 'طبقات فضفاضة وحلي كبيرة — تطريز هندسي على الأطراف',
         'pieces': {'border': {'ar': 'شريط الطرف', 'how': 'band', 'size': (600, 80)}}},
@@ -149,25 +149,46 @@ G = {
             'sleeve': {'ar': 'الكم', 'how': 'library', 'part': 'sleeve'},
             'border': {'ar': 'حافة الأمام (تُطرَّز مرتين: يمين ويسار الفتحة)', 'how': 'library', 'part': 'strip'},
         }},
+    'qachabiya': {
+        'family': 'caftan',
+        'ar': 'القشابية الجزائرية', 'region': 'الأوراس',
+        'words': ['قشابية', 'القشابية', 'ڨشابية', 'qachabiya', 'kachabia', 'gachabiya', 'djellaba'],
+        'fabric': 'heavy', 'color': 'gold', 'bg': '#4A3728',
+        'note': 'صوف ووبر الجمل — سفية وعقاد وتطريز متين حول الفتحة والرقبة',
+        'pieces': {
+            'front': {'ar': 'فتحة الصدر والسفية', 'how': 'band', 'style': 'chaoui', 'size': (380, 75)},
+            'border': {'ar': 'حاشية الكم والطرف', 'how': 'band', 'style': 'chaoui', 'size': (300, 50)},
+        }},
+    'burnous': {
+        'family': 'caftan',
+        'ar': 'البرنوس الجزائري', 'region': 'كل المناطق',
+        'words': ['برنوس', 'البرنوس', 'برنس', 'burnous', 'bornous', 'barnous'],
+        'fabric': 'heavy', 'color': 'gold', 'bg': '#3B2F2F',
+        'note': 'صوف خالص أبيض أو وبري — حاشية وسفية تقليدية متينة على الواجهة والقبعة',
+        'pieces': {
+            'front': {'ar': 'واجهة البرنوس والسفية', 'how': 'band', 'style': 'kabyle', 'size': (450, 65)},
+            'shoulder': {'ar': 'حاشية الكتف والقبعة', 'how': 'band', 'style': 'kabyle', 'size': (340, 50)},
+        }},
 }
 
 PIECE_WORDS = {
-    'chest': ['صدر', 'الصدر', 'صدرية', 'الصدرية', 'poitrine', 'plastron', 'chest'],
-    'neck': ['رقبة', 'الرقبة', 'col', 'neck'],
-    'sleeve': ['كم', 'الكم', 'كمام', 'manche', 'sleeve'],
-    'back': ['ظهر', 'الظهر', 'dos', 'back'],
-    'hem': ['حاشية', 'الحاشية', 'ذيل', 'الذيل', 'ourlet', 'hem'],
-    'border': ['طرف', 'الطرف', 'شريط', 'حاشية', 'bordure', 'border'],
-    'dlala': ['دلالة', 'الدلالة'],
-    'ajar': ['عجار', 'العجار'],
+    'chest': ['صدر', 'الصدر', 'صدرية', 'الصدرية', 'sder', 'sdar', 'poitrine', 'plastron', 'chest', 'pecho', 'brust', 'göğüs', 'gogus'],
+    'neck': ['رقبة', 'الرقبة', 'rakba', 'ra9ba', 'col', 'neck', 'cuello', 'yaka', 'kragen', 'collo'],
+    'sleeve': ['كم', 'الكم', 'كمام', 'لكمام', 'kmam', 'kom', 'manche', 'manches', 'sleeve', 'manga', 'mangas', 'kol', 'ärmel', 'armel', 'manica'],
+    'back': ['ظهر', 'الظهر', 'ضهر', 'dhar', 'dos', 'back', 'espalda', 'sırt', 'sirt', 'rücken', 'schiena'],
+    'hem': ['حاشية', 'الحاشية', 'ذيل', 'الذيل', 'ourlet', 'hem', 'saum'],
+    'border': ['طرف', 'الطرف', 'tarf', 'شريط', 'حاشية', 'حافة', 'الحافة', 'فتحة', 'الفتحة', 'hafa', 'fente', 'spacco',
+               'bordure', 'border', 'bordo', 'borde', 'kenar', 'bordüre'],
+    'dlala': ['دلالة', 'الدلالة', 'dlala'],
+    'ajar': ['عجار', 'العجار', 'adjar', 'ajar'],
     'fouta': ['فوطة', 'الفوطة', 'fouta'],
-    'trousers': ['سروال', 'السروال', 'pantalon'],
-    'front': ['واجهة', 'الواجهة', 'devant', 'front'],
-    'caftan_front': ['واجهة', 'الواجهة', 'قفطان'],
-    'shoulder': ['كتف', 'الكتف', 'خلال', 'epaule'],
-    'dfara': ['ضفيرة', 'الضفيرة'],
+    'trousers': ['سروال', 'السروال', 'sirwal', 'serwal', 'pantalon', 'pantalón', 'pants', 'trousers', 'hose', 'pantolon'],
+    'front': ['واجهة', 'الواجهة', 'wajha', 'devant', 'front', 'vorderteil', 'سفية', 'السفية', 'عقاد', 'sfifa', 'placket'],
+    'caftan_front': ['واجهة', 'الواجهة', 'wajha', 'devant', 'front', 'قفطان'],
+    'shoulder': ['كتف', 'الكتف', 'خلال', 'قبعة', 'epaule', 'épaule', 'shoulder'],
+    'dfara': ['ضفيرة', 'الضفيرة', 'dfara', 'dhfira'],
 }
-SET_WORDS = ['طقم', 'كامل', 'كاملة', 'كل القطع', 'جميع القطع', 'complet', 'ensemble', 'set', 'full']
+SET_WORDS = ['طقم', 'كامل', 'كاملة', 'kamel', 'كل القطع', 'جميع القطع', 'complet', 'ensemble', 'conjunto', 'komplettes', 'set', 'full']
 
 
 def understand(text):
@@ -192,6 +213,8 @@ def understand(text):
         if piece:
             break
     want_set = any(dz.norm(w) in t for w in SET_WORDS)
+    if gk == 'haik' and piece == 'ajar' and 'حايك' not in t and 'hayek' not in t:
+        piece = None
     return gk, piece, want_set
 
 
